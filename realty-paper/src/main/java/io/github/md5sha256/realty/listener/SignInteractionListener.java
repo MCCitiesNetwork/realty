@@ -148,7 +148,8 @@ public class SignInteractionListener implements Listener {
         int chunkX = event.getChunk().getX();
         int chunkZ = event.getChunk().getZ();
         executorState.dbExec().execute(() -> signTextApplicator.loadAndApplyChunkSigns(
-                event.getWorld(), chunkX, chunkZ, executorState.mainThreadExec()));
+                event.getWorld(), chunkX, chunkZ,
+                executorState.mainThreadExec(), executorState.dbExec()));
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
