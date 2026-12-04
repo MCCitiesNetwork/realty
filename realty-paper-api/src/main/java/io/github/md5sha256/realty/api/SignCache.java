@@ -12,11 +12,19 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Thread-safe in-memory cache mapping block positions to their realty region info.
  * Used to avoid DB lookups on sign click events and to track registered signs.
+ *
+ * <p>Holds the signs of loaded chunks only: a chunk's signs are added when it loads and
+ * evicted when it unloads. The database stays the record of which signs exist.</p>
+ *
+ * <p>Each position's entry is written inside {@link ConcurrentHashMap#compute}, which
+ * serialises a put and a remove of the same position, so the region and chunk indexes cannot
+ * keep a position the main map has dropped, nor drop one it still holds.</p>
  */
 public class SignCache {
 
     private final ConcurrentHashMap<BlockPosition, SignCacheEntry> cache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<RegionKey, Set<BlockPosition>> regionToSigns = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<ChunkKey, Set<BlockPosition>> chunkToSigns = new ConcurrentHashMap<>();
 
     /**
      * Adds or updates a sign in the cache.
@@ -24,9 +32,15 @@ public class SignCache {
     public void put(@NotNull UUID worldId, int blockX, int blockY, int blockZ,
                     int realtyRegionId, @NotNull String worldGuardRegionId, @NotNull UUID regionWorldId) {
         BlockPosition pos = new BlockPosition(worldId, blockX, blockY, blockZ);
-        cache.put(pos, new SignCacheEntry(realtyRegionId, worldGuardRegionId, regionWorldId));
-        regionToSigns.computeIfAbsent(new RegionKey(worldGuardRegionId, regionWorldId),
-                k -> ConcurrentHashMap.newKeySet()).add(pos);
+        SignCacheEntry entry = new SignCacheEntry(realtyRegionId, worldGuardRegionId, regionWorldId);
+        cache.compute(pos, (key, previous) -> {
+            if (previous != null) {
+                unindexRegion(key, previous);
+            }
+            regionToSigns.computeIfAbsent(entry.regionKey(), k -> ConcurrentHashMap.newKeySet()).add(key);
+            chunkToSigns.computeIfAbsent(ChunkKey.of(key), k -> ConcurrentHashMap.newKeySet()).add(key);
+            return entry;
+        });
     }
 
     /**
@@ -44,16 +58,45 @@ public class SignCache {
      * @return the removed entry, or null if it was not cached
      */
     public @Nullable SignCacheEntry remove(@NotNull UUID worldId, int blockX, int blockY, int blockZ) {
-        BlockPosition pos = new BlockPosition(worldId, blockX, blockY, blockZ);
-        SignCacheEntry removed = cache.remove(pos);
-        if (removed != null) {
-            Set<BlockPosition> positions = regionToSigns.get(
-                    new RegionKey(removed.worldGuardRegionId(), removed.regionWorldId()));
-            if (positions != null) {
-                positions.remove(pos);
+        return remove(new BlockPosition(worldId, blockX, blockY, blockZ));
+    }
+
+    private @Nullable SignCacheEntry remove(@NotNull BlockPosition pos) {
+        SignCacheEntry[] removed = new SignCacheEntry[1];
+        cache.computeIfPresent(pos, (key, entry) -> {
+            unindexRegion(key, entry);
+            Set<BlockPosition> inChunk = chunkToSigns.get(ChunkKey.of(key));
+            if (inChunk != null) {
+                inChunk.remove(key);
+            }
+            removed[0] = entry;
+            return null;
+        });
+        return removed[0];
+    }
+
+    private void unindexRegion(@NotNull BlockPosition pos, @NotNull SignCacheEntry entry) {
+        Set<BlockPosition> positions = regionToSigns.get(entry.regionKey());
+        if (positions != null) {
+            positions.remove(pos);
+        }
+    }
+
+    /**
+     * Removes every sign of a region, for a region that was deleted: its sign rows went with it.
+     */
+    public void removeRegion(@NotNull String worldGuardRegionId, @NotNull UUID worldId) {
+        RegionKey region = new RegionKey(worldGuardRegionId, worldId);
+        Set<BlockPosition> positions = regionToSigns.get(region);
+        if (positions == null) {
+            return;
+        }
+        for (BlockPosition pos : List.copyOf(positions)) {
+            SignCacheEntry entry = cache.get(pos);
+            if (entry != null && entry.regionKey().equals(region)) {
+                remove(pos);
             }
         }
-        return removed;
     }
 
     /**
@@ -76,21 +119,13 @@ public class SignCache {
      * Evicts all cached signs within a given chunk.
      */
     public void evictChunk(@NotNull UUID worldId, int chunkX, int chunkZ) {
-        cache.entrySet().removeIf(entry -> {
-            BlockPosition pos = entry.getKey();
-            if (pos.worldId().equals(worldId)
-                    && Math.floorDiv(pos.x(), 16) == chunkX
-                    && Math.floorDiv(pos.z(), 16) == chunkZ) {
-                SignCacheEntry value = entry.getValue();
-                Set<BlockPosition> positions = regionToSigns.get(
-                        new RegionKey(value.worldGuardRegionId(), value.regionWorldId()));
-                if (positions != null) {
-                    positions.remove(pos);
-                }
-                return true;
-            }
-            return false;
-        });
+        Set<BlockPosition> positions = chunkToSigns.remove(new ChunkKey(worldId, chunkX, chunkZ));
+        if (positions == null) {
+            return;
+        }
+        for (BlockPosition pos : positions) {
+            remove(pos);
+        }
     }
 
     /**
@@ -116,10 +151,23 @@ public class SignCache {
      */
     public record SignCacheEntry(int realtyRegionId,
                                   @NotNull String worldGuardRegionId,
-                                  @NotNull UUID regionWorldId) {}
+                                  @NotNull UUID regionWorldId) {
+
+        @NotNull RegionKey regionKey() {
+            return new RegionKey(worldGuardRegionId, regionWorldId);
+        }
+    }
 
     /**
      * Key for the region-to-signs reverse index.
      */
     public record RegionKey(@NotNull String worldGuardRegionId, @NotNull UUID worldId) {}
+
+    /** Key for the chunk-to-signs index, so evicting a chunk does not scan the whole cache. */
+    private record ChunkKey(@NotNull UUID worldId, int chunkX, int chunkZ) {
+
+        static @NotNull ChunkKey of(@NotNull BlockPosition pos) {
+            return new ChunkKey(pos.worldId(), Math.floorDiv(pos.x(), 16), Math.floorDiv(pos.z(), 16));
+        }
+    }
 }

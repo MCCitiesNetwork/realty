@@ -1449,6 +1449,8 @@ public class RealtyPaperApiImpl implements RealtyPaperApi {
             if (!(result instanceof DeleteResult.Success)) {
                 return CompletableFuture.completedFuture(result);
             }
+            // The region's sign rows went with it, by ON DELETE CASCADE.
+            signCache.removeRegion(regionId, worldId);
             if (!includeWorldGuard) {
                 regionProfileService.clearAllFlags(current);
                 return CompletableFuture.completedFuture(result);
@@ -1497,9 +1499,12 @@ public class RealtyPaperApiImpl implements RealtyPaperApi {
             @NotNull WorldGuardRegion region, @NotNull String regionId, @NotNull UUID worldId,
             @NotNull ActorContext ctx, @NotNull RealtyBackend.DeleteLeaseholdResult deleted) {
         return switch (deleted) {
-            case RealtyBackend.DeleteLeaseholdResult.Success ignored -> done(worldGuardRegionRemoval.remove(region)
-                    .<DeleteSubregionResult>map(DeleteSubregionResult.WorldGuardSaveError::new)
-                    .orElseGet(DeleteSubregionResult.Deleted::new));
+            case RealtyBackend.DeleteLeaseholdResult.Success ignored -> {
+                signCache.removeRegion(regionId, worldId);
+                yield done(worldGuardRegionRemoval.remove(region)
+                        .<DeleteSubregionResult>map(DeleteSubregionResult.WorldGuardSaveError::new)
+                        .orElseGet(DeleteSubregionResult.Deleted::new));
+            }
             case RealtyBackend.DeleteLeaseholdResult.NoLeaseholdContract ignored ->
                     done(new DeleteSubregionResult.NotSubregion());
             case RealtyBackend.DeleteLeaseholdResult.NotAuthorized ignored ->
@@ -1838,6 +1843,8 @@ public class RealtyPaperApiImpl implements RealtyPaperApi {
         String regionId = deleted.worldGuardRegionId();
         UUID worldId = deleted.worldId();
         return logFailure(this.<Void>serializeByRegion(regionId, worldId, () -> onMainThread(() -> {
+            // Whether or not WorldGuard still has the region, its sign rows are gone.
+            signCache.removeRegion(regionId, worldId);
             ifInWorldGuard(regionId, worldId, "Subregion " + regionId + " was deleted", region -> {
                 worldGuardRegionRemoval.remove(region).ifPresent(saveError -> logger.warning("Subregion "
                         + regionId + " was deleted, but WorldGuard could not save its removal: " + saveError));

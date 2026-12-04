@@ -1,6 +1,8 @@
 package io.github.md5sha256.realty.database.maria.mapper;
 
+import io.github.md5sha256.realty.database.ChunkBounds;
 import io.github.md5sha256.realty.database.entity.RealtySignEntity;
+import io.github.md5sha256.realty.database.entity.RealtySignRegionEntity;
 import io.github.md5sha256.realty.database.mapper.RealtySignMapper;
 import org.apache.ibatis.annotations.Arg;
 import org.apache.ibatis.annotations.ConstructorArgs;
@@ -59,22 +61,28 @@ public interface MariaRealtySignMapper extends RealtySignMapper {
 
     @Override
     @Select("""
-            SELECT worldId, blockX, blockY, blockZ, realtyRegionId
-            FROM RealtySign
-            WHERE worldId = #{worldId}
-            AND FLOOR(blockX / 16) = #{chunkX}
-            AND FLOOR(blockZ / 16) = #{chunkZ}
+            <script>
+            SELECT rs.worldId, rs.blockX, rs.blockY, rs.blockZ, rs.realtyRegionId,
+                   rr.worldGuardRegionId, rr.worldId AS regionWorldId
+            FROM RealtySign rs
+            INNER JOIN RealtyRegion rr ON rr.realtyRegionId = rs.realtyRegionId
+            WHERE rs.worldId = #{worldId}
+            <foreach item="c" collection="chunks" open="AND (" separator=" OR " close=")">
+                (rs.blockX BETWEEN #{c.minX} AND #{c.maxX} AND rs.blockZ BETWEEN #{c.minZ} AND #{c.maxZ})
+            </foreach>
+            </script>
             """)
     @ConstructorArgs({
             @Arg(column = "worldId", javaType = UUID.class),
             @Arg(column = "blockX", javaType = int.class),
             @Arg(column = "blockY", javaType = int.class),
             @Arg(column = "blockZ", javaType = int.class),
-            @Arg(column = "realtyRegionId", javaType = int.class)
+            @Arg(column = "realtyRegionId", javaType = int.class),
+            @Arg(column = "worldGuardRegionId", javaType = String.class),
+            @Arg(column = "regionWorldId", javaType = UUID.class)
     })
-    @NotNull List<RealtySignEntity> selectByChunk(@Param("worldId") @NotNull UUID worldId,
-                                                   @Param("chunkX") int chunkX,
-                                                   @Param("chunkZ") int chunkZ);
+    @NotNull List<RealtySignRegionEntity> selectByChunks(@Param("worldId") @NotNull UUID worldId,
+                                                         @Param("chunks") @NotNull List<ChunkBounds> chunks);
 
     @Override
     @Select("""

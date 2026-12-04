@@ -9,6 +9,7 @@ import com.sk89q.worldguard.WorldGuard;
 import com.sk89q.worldguard.protection.regions.RegionContainer;
 import io.github.md5sha256.realty.api.CurrencyFormatter;
 import io.github.md5sha256.realty.auth.ActorContexts;
+import io.github.md5sha256.realty.api.ChunkSignBatcher;
 import io.github.md5sha256.realty.api.ExecutorState;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.schematic.CaptureCooldown;
@@ -388,7 +389,9 @@ public final class Realty extends JavaPlugin {
         getServer().getPluginManager().registerEvents(
                 new SignInteractionListener(this.database, this.logic,
                         this.regionProfileService, this.executorState, this.signCache,
-                        this.signTextApplicator, this.messageContainer), this);
+                        new ChunkSignBatcher(this.signTextApplicator, this.executorState.mainThreadExec(),
+                                this.executorState.dbExec()),
+                        this.messageContainer), this);
         WorldRegistrar worldRegistrar = new WorldRegistrar(this.database, this.executorState.dbExec(), getLogger());
         getServer().getPluginManager().registerEvents(worldRegistrar, this);
         worldRegistrar.syncLoadedWorlds(getServer().getWorlds());
