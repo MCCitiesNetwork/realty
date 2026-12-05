@@ -6,13 +6,13 @@
 #
 # The performance schema is on so the specs can count the sign queries Realty sends and the rows
 # each one reads (events_statements_summary_by_digest).
-name: realty-e2e
+name: realty-paper-e2e
 
 services:
   mariadb:
     # The same image the Testcontainers-backed tests and the dev database use.
     image: mariadb:11.7
-    container_name: realty-e2e-mariadb
+    container_name: realty-paper-e2e-mariadb
     command: ["--performance-schema=ON"]
     environment:
       MARIADB_DATABASE: realty

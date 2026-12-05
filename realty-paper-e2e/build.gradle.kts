@@ -15,10 +15,10 @@ plugins {
  * (the `rte` command, which sets regions and signs up and reports what the server sees), and
  * src/test/e2e holds the plugwright specs.
  *
- *     ./gradlew :realty-e2e:plugwrightTestLocal                         every spec
- *     ./gradlew :realty-e2e:plugwrightTestLocal -PtestFiles=signs       one file
- *     ./gradlew :realty-e2e:plugwrightRunServerLocal                    the server alone
- *     ./gradlew :realty-e2e:plugwrightCleanLocal                        wipe its data
+ *     ./gradlew :realty-paper-e2e:plugwrightTestLocal                         every spec
+ *     ./gradlew :realty-paper-e2e:plugwrightTestLocal -PtestFiles=signs       one file
+ *     ./gradlew :realty-paper-e2e:plugwrightRunServerLocal                    the server alone
+ *     ./gradlew :realty-paper-e2e:plugwrightCleanLocal                        wipe its data
  *
  * Needs Docker (a throwaway MariaDB, see compose.e2e.yml) and Node.js. Never wired into test,
  * check or build: it downloads a server and its plugins and takes minutes.

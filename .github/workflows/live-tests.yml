@@ -1,6 +1,6 @@
 name: Live-server tests
 
-# Starts a real Paper 26.3 server with Realty and drives it with bots (realty-e2e). Long, and a
+# Starts a real Paper 26.3 server with Realty and drives it with bots (realty-paper-e2e). Long, and a
 # server download, so it is not part of Build and nothing starts it on its own: run it by hand
 # against any branch (Actions -> Live-server tests -> Run workflow).
 on:
@@ -41,7 +41,7 @@ jobs:
       - name: Run the live-server tests
         run: |
           chmod +x ./gradlew
-          ./gradlew :realty-e2e:plugwrightTestLocal
+          ./gradlew :realty-paper-e2e:plugwrightTestLocal
         env:
           # A hosted runner starts the server and generates chunks far slower than a desk does.
           TEST_TIMEOUT: "600000"
@@ -53,6 +53,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: live-server-log
-          path: realty-e2e/src/test/e2e/generated/local/run/logs/latest.log
+          path: realty-paper-e2e/src/test/e2e/generated/local/run/logs/latest.log
           if-no-files-found: warn
           retention-days: 7
