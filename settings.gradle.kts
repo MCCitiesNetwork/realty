@@ -16,3 +16,5 @@ include("realty-paper-adapters:chat-adapter")
 include("realty-paper-adapters:essentials-adapter")
 include("realty-paper-adapters:player-notifications-adapter")
 include("realty-paper-adapters:query-service")
+// Live-server tests: a test-only companion plugin and the plugwright specs. Never shipped.
+include("realty-e2e")
