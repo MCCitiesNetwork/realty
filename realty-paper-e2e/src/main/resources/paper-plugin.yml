@@ -1,0 +1,16 @@
+name: RealtyE2E
+version: "1"
+main: io.github.md5sha256.realty.e2e.RealtyE2EPlugin
+api-version: "26.1.2"
+description: Test-only companion for Realty's live-server tests. Never install it on a real server.
+dependencies:
+  server:
+    # Joins Realty's classpath to call RealtyPaperApi, which the Realty jar carries.
+    Realty:
+      load: BEFORE
+      join-classpath: true
+      required: true
+    WorldGuard:
+      load: BEFORE
+      join-classpath: true
+      required: true

@@ -1,0 +1,58 @@
+name: Live-server tests
+
+# Starts a real Paper 26.3 server with Realty and drives it with bots (realty-paper-e2e). Long, and a
+# server download, so it is not part of Build and nothing starts it on its own: run it by hand
+# against any branch (Actions -> Live-server tests -> Run workflow).
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  live-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      # Minecraft 26.x requires Java 25: the plugin targets it and the test server runs on it.
+      - name: Set up JDK 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      # The specs are TypeScript and the bots are a Node library.
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      # The runner has Docker, which startE2eDb uses for the test MariaDB.
+      - name: Run the live-server tests
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :realty-paper-e2e:plugwrightTestLocal
+        env:
+          # A hosted runner starts the server and generates chunks far slower than a desk does.
+          TEST_TIMEOUT: "600000"
+
+      # A failed spec's cause is usually in the server log, not in the spec's own output.
+      - name: Publish the server log
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-server-log
+          path: realty-paper-e2e/src/test/e2e/generated/local/run/logs/latest.log
+          if-no-files-found: warn
+          retention-days: 7

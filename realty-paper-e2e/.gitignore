@@ -1,0 +1,4 @@
+# Plugwright writes the test server, its npm install and the compiled specs here.
+src/test/e2e/generated/
+src/test/e2e/node_modules/
+src/test/e2e/dist/

@@ -1,0 +1,4 @@
+# The live-server tests' MariaDB, started from compose.e2e.yml.
+url: 'mariadb://127.0.0.1:3317/realty'
+username: 'realty'
+password: 'realty'

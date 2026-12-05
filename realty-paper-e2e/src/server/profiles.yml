@@ -1,0 +1,10 @@
+# Sign profiles for the live-server tests. Styled text on purpose: a sign's text comes back from
+# the world through NBT, and an unchanged sign is only skipped if the two still compare equal.
+global:
+  FOR_SALE:
+    flags: {}
+    sign:
+      lines:
+        - "<green><bold>[For Sale]"
+        - "<region>"
+        - "<gray>e2e"
