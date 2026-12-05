@@ -1,19 +1,25 @@
 package io.github.md5sha256.realty.api;
 
+import io.github.md5sha256.realty.database.ChunkBounds;
 import io.github.md5sha256.realty.database.Database;
 import io.github.md5sha256.realty.database.SqlSessionWrapper;
-import io.github.md5sha256.realty.database.entity.RealtyRegionEntity;
-import io.github.md5sha256.realty.database.entity.RealtySignEntity;
+import io.github.md5sha256.realty.database.entity.RealtySignRegionEntity;
 import net.kyori.adventure.text.Component;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.Sign;
 import org.bukkit.block.sign.Side;
+import org.bukkit.block.sign.SignSide;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.Executor;
 import java.util.logging.Logger;
 
 /**
@@ -23,6 +29,12 @@ import java.util.logging.Logger;
  * {@link io.github.md5sha256.realty.listener.SignInteractionListener}.
  */
 public class SignTextApplicator {
+
+    /**
+     * The most chunks one sign query names. A login or teleport can load hundreds of chunks in a
+     * tick; past this many {@code OR}ed ranges the optimiser may give up on the index.
+     */
+    static final int MAX_CHUNKS_PER_QUERY = 64;
 
     private final RegionProfileService regionProfileService;
     private final RealtyBackend logic;
@@ -49,50 +61,57 @@ public class SignTextApplicator {
      * @param profile the resolved sign profile with placeholder-substituted lines
      */
     public static void applyLines(@NotNull Sign sign, @NotNull RegionProfileService.ResolvedSignProfile profile) {
-        List<Component> lines = profile.lines();
-        for (int i = 0; i < 4; i++) {
-            sign.getSide(Side.FRONT).line(i, i < lines.size() ? lines.get(i) : Component.empty());
-        }
-        sign.update();
+        writeFront(sign, profile.lines());
     }
 
     /**
      * Clears all text from a sign's front side.
      */
     public static void clearLines(@NotNull Sign sign) {
-        for (int i = 0; i < 4; i++) {
-            sign.getSide(Side.FRONT).line(i, Component.empty());
-        }
-        sign.update();
+        writeFront(sign, List.of());
     }
 
     /**
-     * Resolves the sign profile for a region, then applies it to the sign block.
-     * Returns false if the block at the sign entity's position is no longer a sign.
-     * Must be called on the main thread.
+     * Writes {@code lines} to the sign's front, blank past their end, and updates the block only
+     * if a line changed. {@link Sign#update()} marks the chunk unsaved and queues block updates
+     * even when the text is the same, so a chunk reloading an unchanged sign would be saved again
+     * for nothing.
+     */
+    private static void writeFront(@NotNull Sign sign, @NotNull List<Component> lines) {
+        SignSide front = sign.getSide(Side.FRONT);
+        boolean changed = false;
+        for (int i = 0; i < 4; i++) {
+            Component wanted = i < lines.size() ? lines.get(i) : Component.empty();
+            // Compacted, because the sign's copy has been through NBT and back.
+            if (!front.line(i).compact().equals(wanted.compact())) {
+                front.line(i, wanted);
+                changed = true;
+            }
+        }
+        if (changed) {
+            sign.update();
+        }
+    }
+
+    /**
+     * Resolves the sign profile for a region, then applies it to the sign block if its chunk is
+     * loaded: a sign in an unloaded chunk is left alone, since reading its block would load the
+     * chunk synchronously. Must be called on the main thread.
      *
      * @param world      the world containing the sign
      * @param signEntity the sign entity from the database
      * @param regionId   the WorldGuard region ID
      * @param state      the region's current state
      * @param placeholders the resolved placeholders for the region
-     * @return true if the sign text was applied, false if the block is no longer a sign
+     * @return false only if the block is loaded and no longer a sign
      */
     public boolean applySignText(@NotNull World world,
                                   int blockX, int blockY, int blockZ,
                                   @NotNull String regionId,
                                   @NotNull RegionState state,
-                                  @NotNull java.util.Map<String, String> placeholders) {
-        Block block = world.getBlockAt(blockX, blockY, blockZ);
-        if (!(block.getState(false) instanceof Sign sign)) {
-            return false;
-        }
-        RegionProfileService.ResolvedSignProfile profile =
-                regionProfileService.resolveSignProfile(regionId, state, placeholders);
-        if (profile != null) {
-            applyLines(sign, profile);
-        }
-        return true;
+                                  @NotNull Map<String, String> placeholders) {
+        return applySignTextIfLoaded(world, blockX, blockY, blockZ, regionId, state, placeholders)
+                != ApplyResult.FAILED;
     }
 
     public enum ApplyResult {
@@ -106,10 +125,8 @@ public class SignTextApplicator {
                                  int blockX, int blockY, int blockZ,
                                  @NotNull String regionId,
                                  @NotNull RegionState state,
-                                 @NotNull java.util.Map<String, String> placeholders) {
-        int chunkX = blockX >> 4;
-        int chunkZ = blockZ >> 4;
-        if (!world.isChunkLoaded(chunkX, chunkZ)) {
+                                 @NotNull Map<String, String> placeholders) {
+        if (!world.isChunkLoaded(Math.floorDiv(blockX, 16), Math.floorDiv(blockZ, 16))) {
             return ApplyResult.BLOCK_NOT_LOADED;
         }
         Block block = world.getBlockAt(blockX, blockY, blockZ);
@@ -136,7 +153,7 @@ public class SignTextApplicator {
     public void updateLoadedSigns(@NotNull World world,
                                    @NotNull String regionId,
                                    @NotNull RegionState state,
-                                   @NotNull java.util.Map<String, String> placeholders) {
+                                   @NotNull Map<String, String> placeholders) {
         List<SignCache.BlockPosition> positions = signCache.getSignsByRegion(regionId, world.getUID());
         for (SignCache.BlockPosition pos : positions) {
             applySignText(world, pos.x(), pos.y(), pos.z(), regionId, state, placeholders);
@@ -153,7 +170,7 @@ public class SignTextApplicator {
     public ApplyResult applyResolvedIfLoaded(@NotNull World world,
                                              int blockX, int blockY, int blockZ,
                                              @Nullable RegionProfileService.ResolvedSignProfile profile) {
-        if (!world.isChunkLoaded(blockX >> 4, blockZ >> 4)) {
+        if (!world.isChunkLoaded(Math.floorDiv(blockX, 16), Math.floorDiv(blockZ, 16))) {
             return ApplyResult.BLOCK_NOT_LOADED;
         }
         Block block = world.getBlockAt(blockX, blockY, blockZ);
@@ -167,65 +184,77 @@ public class SignTextApplicator {
     }
 
     /**
-     * Fetches sign entities for a chunk from the database, populates the cache,
-     * resolves each sign's profile (all off the main thread), and applies sign text
-     * on the main thread. Stale signs (blocks that are no longer signs) are detected
-     * on the main thread and deleted from the database on {@code dbExec}.
-     * Must be called off the main thread.
+     * Reads the signs of a batch of chunks of one world, resolves each sign's profile (all off the
+     * main thread), then on the main thread applies the text and caches each sign whose chunk is
+     * still loaded. Each region's state is looked up once, however many of its signs the batch
+     * holds. Stale signs (blocks that are no longer signs) are detected on the main thread and
+     * deleted from the database on {@code dbExec}. Must be called off the main thread.
      *
      * @param world          the world
-     * @param chunkX         chunk X coordinate
-     * @param chunkZ         chunk Z coordinate
+     * @param chunks         the chunks that loaded
      * @param mainThreadExec executor for scheduling main-thread work
      * @param dbExec         executor for database writes
      */
     public void loadAndApplyChunkSigns(@NotNull World world,
-                                        int chunkX,
-                                        int chunkZ,
-                                        @NotNull java.util.concurrent.Executor mainThreadExec,
-                                        @NotNull java.util.concurrent.Executor dbExec) {
-        java.util.UUID worldId = world.getUID();
+                                        @NotNull List<ChunkBounds> chunks,
+                                        @NotNull Executor mainThreadExec,
+                                        @NotNull Executor dbExec) {
+        UUID worldId = world.getUID();
+        List<RealtySignRegionEntity> signs = new ArrayList<>();
         try (SqlSessionWrapper session = database.openSession(true)) {
-            List<RealtySignEntity> signs = session.realtySignMapper()
-                    .selectByChunk(worldId, chunkX, chunkZ);
-            if (signs.isEmpty()) {
-                return;
+            for (int from = 0; from < chunks.size(); from += MAX_CHUNKS_PER_QUERY) {
+                List<ChunkBounds> slice = List.copyOf(
+                        chunks.subList(from, Math.min(chunks.size(), from + MAX_CHUNKS_PER_QUERY)));
+                signs.addAll(session.realtySignMapper().selectByChunks(worldId, slice));
             }
-            List<SignWithRegion> resolved = new ArrayList<>(signs.size());
-            for (RealtySignEntity signEntity : signs) {
-                RealtyRegionEntity region = session.realtyRegionMapper()
-                        .selectById(signEntity.realtyRegionId());
-                if (region == null) {
-                    continue;
+        }
+        if (signs.isEmpty()) {
+            return;
+        }
+        Map<SignCache.RegionKey, Optional<RegionProfileService.ResolvedSignProfile>> profiles = new HashMap<>();
+        List<SignWithProfile> resolved = new ArrayList<>(signs.size());
+        for (RealtySignRegionEntity sign : signs) {
+            Optional<RegionProfileService.ResolvedSignProfile> profile = profiles.computeIfAbsent(
+                    new SignCache.RegionKey(sign.worldGuardRegionId(), sign.regionWorldId()),
+                    this::resolveProfile);
+            resolved.add(new SignWithProfile(sign, profile.orElse(null)));
+        }
+        mainThreadExec.execute(() -> applyLoaded(world, resolved, dbExec));
+    }
+
+    /**
+     * The profile a region's signs show, or empty if the region has no contract or no profile.
+     * Pure in-memory profile layering and MiniMessage parsing after the state lookup: keep it off main.
+     */
+    private @NotNull Optional<RegionProfileService.ResolvedSignProfile> resolveProfile(
+            @NotNull SignCache.RegionKey region) {
+        RealtyBackend.RegionWithState rws = logic.getRegionWithState(region.worldGuardRegionId(), region.worldId());
+        if (rws == null) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(regionProfileService.resolveSignProfile(
+                region.worldGuardRegionId(), rws.state(), rws.placeholders()));
+    }
+
+    /**
+     * Main thread. A sign is cached only here, after its chunk is seen loaded: a chunk that
+     * unloaded while its signs were read has already been evicted, and caching it now would leave
+     * an entry no unload will clear.
+     */
+    private void applyLoaded(@NotNull World world, @NotNull List<SignWithProfile> resolved, @NotNull Executor dbExec) {
+        List<RealtySignRegionEntity> stale = new ArrayList<>();
+        for (SignWithProfile swp : resolved) {
+            RealtySignRegionEntity sign = swp.sign();
+            switch (applyResolvedIfLoaded(world, sign.blockX(), sign.blockY(), sign.blockZ(), swp.profile())) {
+                case SUCCESS -> signCache.put(sign.worldId(), sign.blockX(), sign.blockY(), sign.blockZ(),
+                        sign.realtyRegionId(), sign.worldGuardRegionId(), sign.regionWorldId());
+                case FAILED -> stale.add(sign);
+                case BLOCK_NOT_LOADED -> {
                 }
-                signCache.put(signEntity.worldId(), signEntity.blockX(), signEntity.blockY(),
-                        signEntity.blockZ(), signEntity.realtyRegionId(),
-                        region.worldGuardRegionId(), region.worldId());
-                RealtyBackend.RegionWithState rws = logic.getRegionWithState(
-                        region.worldGuardRegionId(), region.worldId());
-                if (rws != null) {
-                    // Pure in-memory profile layering and MiniMessage parsing: keep it off main.
-                    RegionProfileService.ResolvedSignProfile profile =
-                            regionProfileService.resolveSignProfile(
-                                    region.worldGuardRegionId(), rws.state(), rws.placeholders());
-                    resolved.add(new SignWithRegion(signEntity, profile));
-                }
             }
-            if (!resolved.isEmpty()) {
-                mainThreadExec.execute(() -> {
-                    List<RealtySignEntity> stale = new ArrayList<>();
-                    for (SignWithRegion swr : resolved) {
-                        if (applyResolvedIfLoaded(world, swr.signEntity().blockX(),
-                                swr.signEntity().blockY(), swr.signEntity().blockZ(),
-                                swr.profile()) == ApplyResult.FAILED) {
-                            stale.add(swr.signEntity());
-                        }
-                    }
-                    if (!stale.isEmpty()) {
-                        dbExec.execute(() -> cleanupStaleSigns(stale));
-                    }
-                });
-            }
+        }
+        if (!stale.isEmpty()) {
+            dbExec.execute(() -> cleanupStaleSigns(stale));
         }
     }
 
@@ -233,19 +262,17 @@ public class SignTextApplicator {
      * Deletes stale sign entries from the database. Performs blocking I/O, so run it on the
      * database executor, not the main thread.
      */
-    public void cleanupStaleSigns(@NotNull List<RealtySignEntity> stale) {
+    public void cleanupStaleSigns(@NotNull List<RealtySignRegionEntity> stale) {
         try (SqlSessionWrapper session = database.openSession(true)) {
-            for (RealtySignEntity signEntity : stale) {
+            for (RealtySignRegionEntity sign : stale) {
                 session.realtySignMapper().deleteByPosition(
-                        signEntity.worldId(), signEntity.blockX(),
-                        signEntity.blockY(), signEntity.blockZ());
-                signCache.remove(signEntity.worldId(), signEntity.blockX(),
-                        signEntity.blockY(), signEntity.blockZ());
+                        sign.worldId(), sign.blockX(), sign.blockY(), sign.blockZ());
+                signCache.remove(sign.worldId(), sign.blockX(), sign.blockY(), sign.blockZ());
             }
         }
         logger.info("Cleaned up " + stale.size() + " stale sign(s)");
     }
 
-    private record SignWithRegion(@NotNull RealtySignEntity signEntity,
+    private record SignWithProfile(@NotNull RealtySignRegionEntity sign,
                                    @Nullable RegionProfileService.ResolvedSignProfile profile) {}
 }

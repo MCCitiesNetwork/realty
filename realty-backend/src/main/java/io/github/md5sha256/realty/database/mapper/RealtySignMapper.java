@@ -1,6 +1,8 @@
 package io.github.md5sha256.realty.database.mapper;
 
+import io.github.md5sha256.realty.database.ChunkBounds;
 import io.github.md5sha256.realty.database.entity.RealtySignEntity;
+import io.github.md5sha256.realty.database.entity.RealtySignRegionEntity;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -48,16 +50,14 @@ public interface RealtySignMapper {
                                                  int blockZ);
 
     /**
-     * Selects all signs within a given chunk.
+     * Selects the signs within any of the given chunks of one world, each with its region.
      *
      * @param worldId the world UUID
-     * @param chunkX  chunk X coordinate
-     * @param chunkZ  chunk Z coordinate
-     * @return list of sign entities in the chunk
+     * @param chunks  the chunks to read; must not be empty
+     * @return the signs in those chunks
      */
-    @NotNull List<RealtySignEntity> selectByChunk(@NotNull UUID worldId,
-                                                   int chunkX,
-                                                   int chunkZ);
+    @NotNull List<RealtySignRegionEntity> selectByChunks(@NotNull UUID worldId,
+                                                         @NotNull List<ChunkBounds> chunks);
 
     /**
      * Selects all signs linked to a given realty region.

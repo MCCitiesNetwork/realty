@@ -3200,6 +3200,30 @@ class RealtyPaperApiImplTest {
         }
 
         @Test
+        @DisplayName("a deleted subregion's signs leave the sign cache")
+        void vacantDeletedDropsItsSigns() {
+            signCache.put(WORLD_ID, 1, 64, 1, 1, REGION_ID, WORLD_ID);
+            when(realtyApi.deleteVacantLeasehold(REGION_ID, WORLD_ID, AS_LANDLORD))
+                    .thenReturn(new RealtyBackend.DeleteLeaseholdResult.Success());
+
+            api.deleteSubregion(wgRegion, AS_LANDLORD).join();
+
+            Assertions.assertNull(signCache.get(WORLD_ID, 1, 64, 1));
+        }
+
+        @Test
+        @DisplayName("a refused subregion delete leaves its signs cached")
+        void refusedDeleteKeepsItsSigns() {
+            signCache.put(WORLD_ID, 1, 64, 1, 1, REGION_ID, WORLD_ID);
+            when(realtyApi.deleteVacantLeasehold(REGION_ID, WORLD_ID, AS_LANDLORD))
+                    .thenReturn(new RealtyBackend.DeleteLeaseholdResult.NotAuthorized());
+
+            api.deleteSubregion(wgRegion, AS_LANDLORD).join();
+
+            Assertions.assertNotNull(signCache.get(WORLD_ID, 1, 64, 1));
+        }
+
+        @Test
         @DisplayName("a backend refusal for a non-manager is NotAuthorized")
         void notAuthorized() {
             when(realtyApi.deleteVacantLeasehold(REGION_ID, WORLD_ID, AS_LANDLORD))
@@ -4127,6 +4151,32 @@ class RealtyPaperApiImplTest {
         }
 
         @Test
+        @DisplayName("a deleted region's signs leave the sign cache, as their rows left the table")
+        void aDeleteDropsTheRegionsSigns() {
+            signCache.put(WORLD_ID, 1, 64, 1, 1, REGION_ID, WORLD_ID);
+            when(realtyApi.deleteRegion(REGION_ID, WORLD_ID)).thenReturn(1);
+            CompletableFuture<RealtyPaperApi.DeleteResult> deleted = api.deleteRegion(wgRegion, true);
+
+            gate.complete("done");
+
+            Assertions.assertInstanceOf(RealtyPaperApi.DeleteResult.Success.class, deleted.join());
+            Assertions.assertNull(signCache.get(WORLD_ID, 1, 64, 1));
+        }
+
+        @Test
+        @DisplayName("a delete of an unregistered region leaves the sign cache alone")
+        void anUnregisteredDeleteKeepsTheSigns() {
+            signCache.put(WORLD_ID, 1, 64, 1, 1, REGION_ID, WORLD_ID);
+            when(realtyApi.deleteRegion(REGION_ID, WORLD_ID)).thenReturn(0);
+            CompletableFuture<RealtyPaperApi.DeleteResult> deleted = api.deleteRegion(wgRegion, false);
+
+            gate.complete("done");
+
+            Assertions.assertInstanceOf(RealtyPaperApi.DeleteResult.NotRegistered.class, deleted.join());
+            Assertions.assertNotNull(signCache.get(WORLD_ID, 1, 64, 1));
+        }
+
+        @Test
         @DisplayName("an auction started while the region is redefined shows on the region WorldGuard has")
         void anAuctionShowsOnTheCurrentRegion() {
             ProtectedCuboidRegion[] replacement = new ProtectedCuboidRegion[1];
@@ -4222,6 +4272,20 @@ class RealtyPaperApiImplTest {
             swept.join();
 
             verify(events, never()).fireSync(any(ScheduledSubregionDeletedEvent.class));
+        }
+
+        @Test
+        @DisplayName("a swept subregion's signs leave the sign cache, even when WorldGuard no longer has it")
+        void theSweepDropsTheSubregionsSigns() {
+            signCache.put(WORLD_ID, 1, 64, 1, 1, REGION_ID, WORLD_ID);
+            CompletableFuture<Void> swept = api.removeSweptSubregion(
+                    new RealtyBackend.DeletedLeasehold(REGION_ID, WORLD_ID, LANDLORD));
+            regionManager.removeRegion(REGION_ID);
+
+            gate.complete("done");
+            swept.join();
+
+            Assertions.assertNull(signCache.get(WORLD_ID, 1, 64, 1));
         }
 
         /** A lease of the region the scheduler terminated, with a refund of 50 to the tenant. */

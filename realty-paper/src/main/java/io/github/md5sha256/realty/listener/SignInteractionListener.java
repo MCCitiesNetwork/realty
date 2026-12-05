@@ -2,7 +2,7 @@ package io.github.md5sha256.realty.listener;
 
 import io.github.md5sha256.realty.api.RegionProfileService;
 import io.github.md5sha256.realty.api.SignCache;
-import io.github.md5sha256.realty.api.SignTextApplicator;
+import io.github.md5sha256.realty.api.ChunkSignBatcher;
 import io.github.md5sha256.realty.database.Database;
 import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.database.SqlSessionWrapper;
@@ -43,7 +43,7 @@ public class SignInteractionListener implements Listener {
     private final RegionProfileService regionProfileService;
     private final ExecutorState executorState;
     private final SignCache signCache;
-    private final SignTextApplicator signTextApplicator;
+    private final ChunkSignBatcher chunkSignBatcher;
     private final MessageContainer messages;
 
     public SignInteractionListener(@NotNull Database database,
@@ -51,14 +51,14 @@ public class SignInteractionListener implements Listener {
                                     @NotNull RegionProfileService regionProfileService,
                                     @NotNull ExecutorState executorState,
                                     @NotNull SignCache signCache,
-                                    @NotNull SignTextApplicator signTextApplicator,
+                                    @NotNull ChunkSignBatcher chunkSignBatcher,
                                     @NotNull MessageContainer messages) {
         this.database = database;
         this.logic = logic;
         this.regionProfileService = regionProfileService;
         this.executorState = executorState;
         this.signCache = signCache;
-        this.signTextApplicator = signTextApplicator;
+        this.chunkSignBatcher = chunkSignBatcher;
         this.messages = messages;
     }
 
@@ -145,11 +145,7 @@ public class SignInteractionListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onChunkLoad(@NotNull ChunkLoadEvent event) {
-        int chunkX = event.getChunk().getX();
-        int chunkZ = event.getChunk().getZ();
-        executorState.dbExec().execute(() -> signTextApplicator.loadAndApplyChunkSigns(
-                event.getWorld(), chunkX, chunkZ,
-                executorState.mainThreadExec(), executorState.dbExec()));
+        chunkSignBatcher.chunkLoaded(event.getWorld(), event.getChunk().getX(), event.getChunk().getZ());
     }
 
     @EventHandler(priority = EventPriority.MONITOR)

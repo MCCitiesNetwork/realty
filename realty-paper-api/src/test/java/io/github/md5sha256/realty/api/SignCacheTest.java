@@ -5,8 +5,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Assertions;
 
@@ -56,6 +62,106 @@ class SignCacheTest {
             Assertions.assertNotNull(entry);
             Assertions.assertEquals(2, entry.realtyRegionId());
             Assertions.assertEquals(REGION_B, entry.worldGuardRegionId());
+        }
+
+        @Test
+        @DisplayName("a sign moved to another region leaves the old region's index")
+        void putToAnotherRegionLeavesTheOldIndex() {
+            cache.put(WORLD_A, 10, 64, 20, 1, REGION_A, WORLD_A);
+            cache.put(WORLD_A, 10, 64, 20, 2, REGION_B, WORLD_A);
+
+            Assertions.assertTrue(cache.getSignsByRegion(REGION_A, WORLD_A).isEmpty());
+            Assertions.assertEquals(List.of(new SignCache.BlockPosition(WORLD_A, 10, 64, 20)),
+                    cache.getSignsByRegion(REGION_B, WORLD_A));
+        }
+    }
+
+    @Nested
+    @DisplayName("removeRegion")
+    class RemoveRegion {
+
+        @Test
+        @DisplayName("removes every sign of the region")
+        void removesTheRegionsSigns() {
+            cache.put(WORLD_A, 10, 64, 20, 1, REGION_A, WORLD_A);
+            cache.put(WORLD_B, 40, 64, 20, 1, REGION_A, WORLD_A);
+
+            cache.removeRegion(REGION_A, WORLD_A);
+
+            Assertions.assertNull(cache.get(WORLD_A, 10, 64, 20));
+            Assertions.assertNull(cache.get(WORLD_B, 40, 64, 20));
+            Assertions.assertTrue(cache.getSignsByRegion(REGION_A, WORLD_A).isEmpty());
+        }
+
+        @Test
+        @DisplayName("leaves other regions, and the same name in another world, alone")
+        void leavesOtherRegionsAlone() {
+            cache.put(WORLD_A, 10, 64, 20, 1, REGION_A, WORLD_A);
+            cache.put(WORLD_A, 11, 64, 20, 2, REGION_B, WORLD_A);
+            cache.put(WORLD_B, 12, 64, 20, 3, REGION_A, WORLD_B);
+
+            cache.removeRegion(REGION_A, WORLD_A);
+
+            Assertions.assertNotNull(cache.get(WORLD_A, 11, 64, 20));
+            Assertions.assertNotNull(cache.get(WORLD_B, 12, 64, 20));
+        }
+
+        @Test
+        @DisplayName("a removed region's signs are not evicted again with their chunk")
+        void removedSignsLeaveTheChunkIndex() {
+            cache.put(WORLD_A, 1, 64, 1, 1, REGION_A, WORLD_A);
+            cache.removeRegion(REGION_A, WORLD_A);
+            cache.put(WORLD_A, 1, 64, 1, 2, REGION_B, WORLD_A);
+
+            cache.evictChunk(WORLD_A, 0, 0);
+
+            Assertions.assertNull(cache.get(WORLD_A, 1, 64, 1));
+            Assertions.assertTrue(cache.getSignsByRegion(REGION_B, WORLD_A).isEmpty());
+        }
+    }
+
+    @Nested
+    @DisplayName("concurrent put and remove")
+    class Concurrency {
+
+        @Test
+        @DisplayName("evicting a chunk after racing puts and removes leaves none of its signs cached")
+        void evictAfterRacingPutsAndRemoves() throws Exception {
+            int positions = 32;
+            int rounds = 2_000;
+            ExecutorService pool = Executors.newFixedThreadPool(4);
+            try {
+                CountDownLatch start = new CountDownLatch(1);
+                List<Future<?>> tasks = new ArrayList<>();
+                for (int t = 0; t < 4; t++) {
+                    boolean putter = t % 2 == 0;
+                    tasks.add(pool.submit(() -> {
+                        start.await();
+                        for (int round = 0; round < rounds; round++) {
+                            int x = round % positions;
+                            if (putter) {
+                                cache.put(WORLD_A, x % 16, 64, x / 16, 1, REGION_A, WORLD_A);
+                            } else {
+                                cache.remove(WORLD_A, x % 16, 64, x / 16);
+                            }
+                        }
+                        return null;
+                    }));
+                }
+                start.countDown();
+                for (Future<?> task : tasks) {
+                    task.get(30, TimeUnit.SECONDS);
+                }
+            } finally {
+                pool.shutdownNow();
+            }
+
+            cache.evictChunk(WORLD_A, 0, 0);
+
+            for (int x = 0; x < positions; x++) {
+                Assertions.assertNull(cache.get(WORLD_A, x % 16, 64, x / 16), "position " + x);
+            }
+            Assertions.assertTrue(cache.getSignsByRegion(REGION_A, WORLD_A).isEmpty());
         }
     }
 
