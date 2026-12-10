@@ -1955,8 +1955,8 @@ public class RealtyPaperApiImpl implements RealtyPaperApi {
     /**
      * The release of an ended lease once its turn on {@code regionId} has come and the name has
      * held: on the main thread it runs the lease's settle step, whether or not WorldGuard still has
-     * the region; then the tenant stops owning it, its flags and signs are redrawn from the stored
-     * state, and the lease's event is fired.
+     * the region; then the tenant stops owning it, its members are removed, its flags and signs are
+     * redrawn from the stored state, and the lease's event is fired.
      */
     private @NotNull CompletableFuture<Void> releaseInTurn(@NotNull String regionId, @NotNull EndedLease lease) {
         UUID worldId = lease.worldId();
@@ -1966,6 +1966,8 @@ public class RealtyPaperApiImpl implements RealtyPaperApi {
                     settle(lease, regionId);
                     ifInWorldGuard(regionId, worldId, "The lease of " + regionId + " ended", region -> {
                         region.region().getOwners().removePlayer(lease.tenantId());
+                        // Members leave with the tenant, or a tenant who added themselves keeps access rent-free.
+                        region.region().getMembers().clear();
                         showStoredState(region, stored);
                         events.fireSync(lease.endedEvent().apply(region));
                     });

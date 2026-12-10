@@ -4337,6 +4337,46 @@ class RealtyPaperApiImplTest {
         }
 
         @Test
+        @DisplayName("an expired lease removes the region's members, so a tenant who added themselves loses access")
+        void anExpiredLeaseClearsMembers() {
+            storedForLease();
+            protectedRegion.getOwners().addPlayer(TENANT_ID);
+            protectedRegion.getOwners().addPlayer(LANDLORD_ID);
+            protectedRegion.getMembers().addPlayer(TENANT_ID);
+            protectedRegion.getMembers().addPlayer(BUYER_ID);
+            protectedRegion.getMembers().addGroup("friends");
+            CompletableFuture<Void> released = api.releaseExpiredLease(
+                    new RealtyBackend.ExpiredLeasehold(TENANT_ID, LANDLORD, REGION_ID, WORLD_ID, REALTY_REGION_ID));
+
+            gate.complete("done");
+            released.join();
+
+            Assertions.assertEquals(0, protectedRegion.getMembers().size());
+            // Only the tenant stops owning it; an owner the lease did not add stays.
+            Assertions.assertTrue(protectedRegion.getOwners().contains(LANDLORD_ID));
+            Assertions.assertFalse(protectedRegion.getOwners().contains(TENANT_ID));
+        }
+
+        @Test
+        @DisplayName("a terminated lease removes the region's members, so a tenant who added themselves loses access")
+        void aTerminatedLeaseClearsMembers() {
+            storedForLease();
+            when(economyProvider.transfer(eq(LANDLORD), eq(TENANT), eq(50.0), any(), isNull()))
+                    .thenReturn(new PaymentResult.Success());
+            protectedRegion.getOwners().addPlayer(TENANT_ID);
+            protectedRegion.getOwners().addPlayer(LANDLORD_ID);
+            protectedRegion.getMembers().addPlayer(TENANT_ID);
+            CompletableFuture<Void> released = api.releaseTerminatedLease(terminated());
+
+            gate.complete("done");
+            released.join();
+
+            Assertions.assertEquals(0, protectedRegion.getMembers().size());
+            Assertions.assertTrue(protectedRegion.getOwners().contains(LANDLORD_ID));
+            Assertions.assertFalse(protectedRegion.getOwners().contains(TENANT_ID));
+        }
+
+        @Test
         @DisplayName("a failed read of the stored state still releases the lease, refunds and reports it")
         void aFailedStateReadStillReleases() {
             when(realtyApi.getRegionWithState(REGION_ID, WORLD_ID)).thenThrow(new IllegalStateException("db down"));
