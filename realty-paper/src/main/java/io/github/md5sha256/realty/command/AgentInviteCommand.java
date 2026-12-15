@@ -51,7 +51,7 @@ public record AgentInviteCommand(@NotNull Server server,
                 .literal("invite")
                 .permission("realty.command.agent.invite")
                 .required("player", AuthorityParser.authority(server))
-                .optional("region", WorldGuardRegionResolver.worldGuardRegionResolver())
+                .optional("region", WorldGuardRegionResolver.worldGuardRegionResolver(WorldGuardRegionResolver.Operation.TITLE))
                 .handler(this::execute)
                 .build();
     }

@@ -43,6 +43,27 @@ public class DurationParser implements ArgumentParser<Source, Duration> {
     }
 
     @Override
+    public org.incendo.cloud.suggestion.SuggestionProvider<Source> suggestionProvider() {
+        return (ctx, input) -> java.util.concurrent.CompletableFuture.completedFuture(
+                units(input.lastRemainingToken(), minimum, maximum).stream()
+                        .map(org.incendo.cloud.suggestion.Suggestion::suggestion).toList());
+    }
+
+    static java.util.List<String> units(String prefix, Duration minimum, Duration maximum) {
+        if (!prefix.matches("[0-9]{1,18}")) return java.util.List.of();
+        return java.util.stream.Stream.of("s", "m", "h", "d", "w", "mo", "y")
+                .map(unit -> prefix + unit)
+                .filter(value -> {
+                    try {
+                        Duration duration = DurationParserUtil.parse(value);
+                        return duration.compareTo(minimum) >= 0 && duration.compareTo(maximum) <= 0;
+                    } catch (IllegalArgumentException | ArithmeticException invalid) {
+                        return false;
+                    }
+                }).toList();
+    }
+
+    @Override
     public @NotNull ArgumentParseResult<Duration> parse(
             @NotNull CommandContext<Source> ctx,
             @NotNull CommandInput input

@@ -42,7 +42,7 @@ public record AgentRemoveCommand(@NotNull Server server,
                 .literal("remove")
                 .permission("realty.command.agent.remove")
                 .required("player", AuthorityParser.authority(server))
-                .optional("region", WorldGuardRegionResolver.worldGuardRegionResolver())
+                .optional("region", WorldGuardRegionResolver.worldGuardRegionResolver(WorldGuardRegionResolver.Operation.OWNED))
                 .handler(this::execute)
                 .build();
     }

@@ -114,27 +114,80 @@ public class WorldGuardRegionResolver implements ArgumentParser<Source, WorldGua
                 .orElse(null);
     }
 
+    /** Operations that narrow a registered region to a particular contract state. */
+    public enum Operation { REGISTERED, REGISTER, BUY, RENT, TENANCY, OWNED, TRANSFER, TITLE }
+
+    private final Operation operation;
+
+    public WorldGuardRegionResolver() {
+        this(Operation.REGISTERED);
+    }
+
+    private WorldGuardRegionResolver(Operation operation) {
+        this.operation = operation;
+    }
+
+    public static ParserDescriptor<Source, WorldGuardRegion> worldGuardRegionResolver(Operation operation) {
+        return ParserDescriptor.of(new WorldGuardRegionResolver(operation), WorldGuardRegion.class);
+    }
+
     @Override
     public @NotNull SuggestionProvider<Source> suggestionProvider() {
         return (ctx, input) -> {
-            Source source = ctx.sender();
-            World world = source.stack().getLocation().getWorld();
-            RegionManager regionManager = WorldGuard.getInstance()
-                    .getPlatform()
-                    .getRegionContainer()
-                    .get(BukkitAdapter.adapt(world));
-
-            if (regionManager == null) {
-                return CompletableFuture.completedFuture(List.of());
-            }
-
-            String remaining = input.lastRemainingToken().toLowerCase();
-            List<Suggestion> suggestions = regionManager.getRegions().keySet().stream()
-                    .filter(id -> id.toLowerCase().startsWith(remaining))
-                    .map(Suggestion::suggestion)
-                    .toList();
-
-            return CompletableFuture.completedFuture(suggestions);
+            var plugin = org.bukkit.plugin.java.JavaPlugin.getPlugin(io.github.md5sha256.realty.Realty.class);
+            String prefix = input.lastRemainingToken();
+            return CompletableFuture.supplyAsync(() -> {
+                Source source = ctx.sender();
+                World world = source.stack().getLocation().getWorld();
+                var manager = WorldGuard.getInstance().getPlatform().getRegionContainer().get(BukkitAdapter.adapt(world));
+                var actor = source.source() instanceof org.bukkit.entity.Player player ? player.getUniqueId() : null;
+                boolean ownerRequired = operation == Operation.OWNED || (operation == Operation.TRANSFER
+                        && actor != null && !source.source().hasPermission("realty.command.transfer.others"));
+                var ids = manager == null ? List.<String>of() : manager.getRegions().keySet().stream()
+                        .filter(id -> !id.startsWith("__") && id.regionMatches(true, 0, prefix, 0, prefix.length()))
+                        .filter(id -> !ownerRequired || (actor != null && manager.getRegions().get(id).getOwners().contains(actor)))
+                        .sorted(String.CASE_INSENSITIVE_ORDER).toList();
+                return new Candidates(world.getUID(), actor, ids);
+            }, plugin.executorState().mainThreadExec()).thenApplyAsync(candidates -> {
+                if (candidates.ids().isEmpty()) return List.<Suggestion>of();
+                try (var session = plugin.database().openSession()) {
+                    var mapper = session.realtyRegionMapper();
+                    var allowed = new java.util.HashSet<String>();
+                    if (operation == Operation.REGISTER || operation == Operation.REGISTERED
+                            || operation == Operation.OWNED || operation == Operation.TRANSFER) {
+                        var registered = mapper.selectRegisteredIds(candidates.world(), candidates.ids());
+                        if (operation == Operation.REGISTER) {
+                            allowed.addAll(candidates.ids());
+                            allowed.removeAll(registered);
+                        } else {
+                            allowed.addAll(registered);
+                        }
+                    } else if (operation == Operation.BUY || operation == Operation.RENT) {
+                        String state = operation == Operation.BUY ? "FOR_SALE" : "FOR_LEASE";
+                        for (int offset = 0; ; offset += 256) {
+                            var page = mapper.selectPageWithStateByWorld(candidates.world(), 256, offset);
+                            for (var row : page) {
+                                if (state.equals(row.state())) allowed.add(row.worldGuardRegionId());
+                            }
+                            if (page.size() < 256) break;
+                        }
+                    } else if (candidates.actor() != null) {
+                        for (int offset = 0; ; offset += 256) {
+                            var page = operation == Operation.TENANCY
+                                    ? mapper.selectRegionsByTenant(candidates.actor(), 256, offset)
+                                    : mapper.selectRegionsByTitleHolder(candidates.actor(), 256, offset);
+                            for (var row : page) {
+                                if (candidates.world().equals(row.worldId())) allowed.add(row.worldGuardRegionId());
+                            }
+                            if (page.size() < 256) break;
+                        }
+                    }
+                    return candidates.ids().stream().filter(allowed::contains).limit(20)
+                            .map(Suggestion::suggestion).toList();
+                }
+            }, plugin.executorState().dbExec()).exceptionally(error -> List.of());
         };
     }
+
+    private record Candidates(java.util.UUID world, java.util.UUID actor, List<String> ids) {}
 }
