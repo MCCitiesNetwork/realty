@@ -1,10 +1,10 @@
 package io.github.md5sha256.realty.command;
 
-import io.github.md5sha256.realty.localisation.ShippedMessages;
 import io.github.md5sha256.realty.command.util.ExtensionCap;
 import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.localisation.PlainText;
+import io.github.md5sha256.realty.localisation.ShippedMessages;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;

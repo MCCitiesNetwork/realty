@@ -6,9 +6,9 @@ import org.bukkit.event.server.ServiceRegisterEvent;
 import org.bukkit.plugin.RegisteredServiceProvider;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
 import java.util.concurrent.atomic.AtomicInteger;
-import org.mockito.Mockito;
 
 class FirmLookupRegisteredListenerTest {
 

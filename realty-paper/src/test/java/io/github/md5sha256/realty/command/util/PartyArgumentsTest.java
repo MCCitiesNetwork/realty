@@ -19,12 +19,13 @@ import org.bukkit.command.CommandSender;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
+import org.mockito.Mockito;
+
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicReference;
-import org.mockito.ArgumentMatchers;
-import org.mockito.Mockito;
 
 class PartyArgumentsTest {
 

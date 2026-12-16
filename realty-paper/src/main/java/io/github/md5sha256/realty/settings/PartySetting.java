@@ -5,13 +5,13 @@ import io.github.md5sha256.realty.party.PartyName;
 import io.github.md5sha256.realty.party.PartyRefusal;
 import io.github.md5sha256.realty.party.PartyResolver;
 import io.github.md5sha256.realty.party.PartyType;
-import java.util.List;
-import java.util.Optional;
-import java.util.Set;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.configurate.objectmapping.ConfigSerializable;
 
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**

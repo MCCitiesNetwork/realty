@@ -1,9 +1,9 @@
 package io.github.md5sha256.realty.command;
 
-import io.github.md5sha256.realty.localisation.ShippedMessages;
 import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.localisation.PlainText;
+import io.github.md5sha256.realty.localisation.ShippedMessages;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;

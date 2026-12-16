@@ -1,6 +1,5 @@
 package io.github.md5sha256.realty.command;
 
-import io.github.md5sha256.realty.localisation.ShippedMessages;
 import io.github.md5sha256.realty.api.ExecutorState;
 import io.github.md5sha256.realty.database.Database;
 import io.github.md5sha256.realty.database.SqlSessionWrapper;
@@ -9,6 +8,7 @@ import io.github.md5sha256.realty.database.mapper.RealtyRegionMapper;
 import io.github.md5sha256.realty.database.mapper.RegionTagMapper;
 import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
+import io.github.md5sha256.realty.localisation.ShippedMessages;
 import io.github.md5sha256.realty.settings.RealtyTags;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import org.bukkit.command.CommandSender;

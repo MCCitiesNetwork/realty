@@ -2,6 +2,7 @@ package io.github.md5sha256.realty.party;
 
 import io.github.md5sha256.realty.api.AccountKind;
 import org.jetbrains.annotations.NotNull;
+
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;

@@ -1,13 +1,13 @@
 package io.github.md5sha256.realty.command.util;
 
-import io.github.md5sha256.realty.localisation.MessageKeys;
-import io.github.md5sha256.realty.localisation.ShippedMessages;
 import io.github.md5sha256.realty.api.FeeLine;
 import io.github.md5sha256.realty.api.FeeQuote;
 import io.github.md5sha256.realty.api.FeeSide;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.localisation.MessageContainer;
+import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.localisation.PlainText;
+import io.github.md5sha256.realty.localisation.ShippedMessages;
 import net.kyori.adventure.text.Component;
 import org.junit.jupiter.api.Test;
 

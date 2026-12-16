@@ -1,11 +1,11 @@
 package io.github.md5sha256.realty.command;
 
-import io.github.md5sha256.realty.localisation.ShippedMessages;
 import io.github.md5sha256.realty.api.FeeSide;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.PlainText;
+import io.github.md5sha256.realty.localisation.ShippedMessages;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
