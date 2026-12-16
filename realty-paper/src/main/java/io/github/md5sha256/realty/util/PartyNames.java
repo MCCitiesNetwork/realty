@@ -1,6 +1,7 @@
 package io.github.md5sha256.realty.util;
 
 import io.github.md5sha256.realty.api.Party;
+import io.github.md5sha256.realty.command.util.PartyType;
 import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.model.economy.Account;
 import org.bukkit.OfflinePlayer;
@@ -11,7 +12,6 @@ import org.jetbrains.annotations.Nullable;
 
 import java.time.Clock;
 import java.time.Duration;
-import java.util.Locale;
 import java.util.UUID;
 
 /**
@@ -37,7 +37,8 @@ public final class PartyNames {
     public @NotNull String display(@NotNull Party party) {
         return switch (party) {
             case Party.Personal personal -> display(personal.playerUuid());
-            case Party.Account account -> accountName(account.accountId()) + " (" + kindName(account) + ")";
+            case Party.Account account ->
+                    accountName(account.accountId()) + " (" + PartyType.of(account.kind()).typeName() + ")";
             case Party.Group group -> group(group.groupName());
         };
     }
@@ -54,10 +55,6 @@ public final class PartyNames {
 
     public static @NotNull String group(@NotNull String groupName) {
         return groupName + " (group)";
-    }
-
-    private static @NotNull String kindName(@NotNull Party.Account account) {
-        return account.kind().name().toLowerCase(Locale.ROOT);
     }
 
     private @NotNull String accountName(int accountId) {

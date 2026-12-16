@@ -4,7 +4,6 @@ import io.github.md5sha256.realty.api.FeeSide;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.localisation.MessageContainer;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.spongepowered.configurate.yaml.YamlConfigurationLoader;
@@ -17,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 
+import static io.github.md5sha256.realty.localisation.PlainText.plain;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
@@ -36,8 +36,8 @@ class InfoCommandFeesTest {
         }
     }
 
-    private static String plain(List<RealtyBackend.FeeListing> fees) {
-        return PlainTextComponentSerializer.plainText().serialize(InfoCommand.feesOnSale(MESSAGES, fees));
+    private static String feesText(List<RealtyBackend.FeeListing> fees) {
+        return plain(InfoCommand.feesOnSale(MESSAGES, fees));
     }
 
     @Test
@@ -48,12 +48,12 @@ class InfoCommandFeesTest {
                         false, "agent"));
 
         assertEquals("townville-levy 2–8% by plots held (buyer pays), "
-                + "agent fee 3% (seller pays, awaiting the seller's approval)", plain(fees));
+                + "agent fee 3% (seller pays, awaiting the seller's approval)", feesText(fees));
     }
 
     @Test
     void noFees_saysNone() {
-        assertEquals("None", plain(List.of()));
+        assertEquals("None", feesText(List.of()));
     }
 
     @Test

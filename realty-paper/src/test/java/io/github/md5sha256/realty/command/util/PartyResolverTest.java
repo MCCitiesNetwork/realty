@@ -90,25 +90,25 @@ class PartyResolverTest {
         return resolve(resolver, typed, null);
     }
 
-    private static PartyResolver.Resolution.Refused refused(String key, String name) {
-        return new PartyResolver.Resolution.Refused(key, name);
+    private static PartyRefusal refused(String key, String name) {
+        return new PartyRefusal(key, name);
     }
 
-    private static PartyResolver.Resolution.Refused refused(String key, String name, PartyType type) {
-        return new PartyResolver.Resolution.Refused(key, name, Map.of(PartyPlaceholders.TYPE, type.typeName()));
+    private static PartyRefusal refused(String key, String name, PartyType type) {
+        return new PartyRefusal(key, name, Map.of(PartyPlaceholders.TYPE, type.typeName()));
     }
 
-    private static PartyResolver.Resolution.Refused playerNotFound(String name) {
-        return new PartyResolver.Resolution.Refused(MessageKeys.PARTY_PLAYER_NOT_FOUND, name);
+    private static PartyRefusal playerNotFound(String name) {
+        return new PartyRefusal(MessageKeys.PARTY_PLAYER_NOT_FOUND, name);
     }
 
-    private static PartyResolver.Resolution.Refused ambiguous(String name, String choices) {
-        return new PartyResolver.Resolution.Refused(MessageKeys.PARTY_AMBIGUOUS_NAME, name,
+    private static PartyRefusal ambiguous(String name, String choices) {
+        return new PartyRefusal(MessageKeys.PARTY_AMBIGUOUS_NAME, name,
                 Map.of(PartyPlaceholders.CHOICES, choices));
     }
 
-    private static PartyResolver.Resolution.Refused notAccepted(String name, String types) {
-        return new PartyResolver.Resolution.Refused(MessageKeys.PARTY_NOT_ACCEPTED, name,
+    private static PartyRefusal notAccepted(String name, String types) {
+        return new PartyRefusal(MessageKeys.PARTY_NOT_ACCEPTED, name,
                 Map.of(PartyPlaceholders.TYPES, types));
     }
 
@@ -160,10 +160,35 @@ class PartyResolverTest {
     }
 
     @Test
-    void bareName_withoutTreasury_notAPlayer_isPlayerNotFound() {
+    void bareName_withoutTreasury_notAPlayer_isNotFound_asWithTreasury() {
         PartyResolver noTreasury = new PartyResolver(server, null, backend, FirmLookup.NONE);
 
-        assertEquals(playerNotFound("Ghost"), resolve(noTreasury, "Ghost", null));
+        assertEquals(refused(MessageKeys.PARTY_NOT_FOUND, "Ghost"), resolve(noTreasury, "Ghost", null));
+    }
+
+    @Test
+    void playerPrefix_withoutTreasury_notAPlayer_isPlayerNotFound() {
+        PartyResolver noTreasury = new PartyResolver(server, null, backend, FirmLookup.NONE);
+
+        assertEquals(playerNotFound("Ghost"), resolve(noTreasury, "plr:Ghost", null));
+    }
+
+    @Test
+    void bareName_withoutTreasury_underAccountsOnly_needsTreasury() {
+        PartyResolver noTreasury = new PartyResolver(server, null, backend, FirmLookup.NONE);
+
+        assertEquals(refused(MessageKeys.PARTY_REQUIRES_TREASURY, "Steve"),
+                noTreasury.resolve(name("Steve"), PartyType.ACCOUNTS, null));
+        verifyNoInteractions(server, backend);
+    }
+
+    @Test
+    void groupPrefix_withoutTreasury_needsTreasury() {
+        PartyResolver noTreasury = new PartyResolver(server, null, backend, FirmLookup.NONE);
+
+        assertEquals(refused(MessageKeys.PARTY_REQUIRES_TREASURY, "Builders"),
+                resolve(noTreasury, "grp:Builders", null));
+        verifyNoInteractions(backend);
     }
 
     @Test

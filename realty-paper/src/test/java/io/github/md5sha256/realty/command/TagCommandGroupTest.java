@@ -10,7 +10,6 @@ import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.settings.RealtyTags;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.command.CommandSender;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,6 +25,8 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+
+import static io.github.md5sha256.realty.localisation.PlainText.plain;
 
 /** A tag goes only on a region that is registered with Realty. */
 class TagCommandGroupTest {
@@ -75,7 +76,7 @@ class TagCommandGroupTest {
 
     @Test
     void theRefusalIsInTheShippedMessages() {
-        String text = PlainTextComponentSerializer.plainText().serialize(
+        String text = plain(
                 MESSAGES.messageFor(MessageKeys.TAG_ADD_NOT_REGISTERED));
 
         Assertions.assertFalse(text.isBlank());

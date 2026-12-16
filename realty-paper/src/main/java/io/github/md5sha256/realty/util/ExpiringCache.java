@@ -1,12 +1,12 @@
 package io.github.md5sha256.realty.util;
 
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
@@ -15,9 +15,11 @@ import java.util.function.Function;
  * Values kept for a fixed time on a clock, for lookups that do I/O and are asked for again soon,
  * such as a name to show or a sender's tab suggestions. Safe to use from several threads.
  *
- * <p>A value is loaded outside any lock, because loading does I/O. Two threads that miss the same
- * key at once both load it, and the later value is kept. Expired entries are dropped when a value
- * is loaded, at most once per lifetime of a value, so that keys nobody asks for again do not
+ * <p>{@link #get} loads a value outside any lock, because loading does I/O: two threads that miss
+ * the same key at once both load it, and the later value is kept. {@link #getOrStart} makes a
+ * value under the key's lock instead, for a value that is cheap to make, such as a future for a
+ * read it starts: two threads that miss at once then share one. Expired entries are dropped when a
+ * value is loaded, at most once per lifetime of a value, so that keys nobody asks for again do not
  * accumulate and a miss does not scan the whole cache.</p>
  *
  * @param <V> the value, which may be {@code null}: a {@code null} is kept like any other value
@@ -50,13 +52,26 @@ public final class ExpiringCache<K, V> {
     }
 
     /**
-     * Never loads.
+     * Like {@link #get}, but {@code start} runs under the key's lock, so that two threads that miss
+     * at once share the value one of them made. {@code start} must not block, nor use this cache.
      *
-     * @return the value kept for {@code key}, or {@code null} if none is, or it has expired
+     * @return the value kept for {@code key}, or the one {@code start} gives, which is then kept
      */
-    public @Nullable V getIfPresent(@NotNull K key) {
+    public V getOrStart(@NotNull K key, @NotNull Function<? super K, ? extends V> start) {
+        Instant now = clock.instant();
         Entry<V> entry = entries.get(key);
-        return entry != null && clock.instant().isBefore(entry.expiresAt()) ? entry.value() : null;
+        if (entry != null && now.isBefore(entry.expiresAt())) {
+            return entry.value();
+        }
+        sweep(now);
+        return entries.compute(key, (k, old) -> old != null && now.isBefore(old.expiresAt())
+                ? old
+                : new Entry<>(start.apply(k), now.plus(ttl))).value();
+    }
+
+    /** Drops the value kept for {@code key} if it is {@code value}, such as a read that failed. */
+    public void remove(@NotNull K key, V value) {
+        entries.computeIfPresent(key, (k, entry) -> Objects.equals(entry.value(), value) ? null : entry);
     }
 
     private void sweep(@NotNull Instant now) {

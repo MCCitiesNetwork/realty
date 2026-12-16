@@ -858,9 +858,15 @@ public final class Realty extends JavaPlugin {
         }
     }
 
+    /**
+     * Logs what is wrong with a compile, on the database executor: the levy choices are read from
+     * the database, and a compile at startup or after Business registers runs on the main thread.
+     */
     private void reportLevies(@NotNull ConfiguredLevyCatalog.Compiled compiled) {
-        compiled.errors().forEach(getLogger()::severe);
-        warnMissingLevyChoices(compiled.catalog());
+        this.executorState.dbExec().execute(() -> {
+            compiled.errors().forEach(getLogger()::severe);
+            warnMissingLevyChoices(compiled.catalog());
+        });
     }
 
     /** Every plugin has enabled by the first tick. */

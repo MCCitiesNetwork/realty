@@ -92,7 +92,7 @@ class PartySuggestionsTest {
                 account(5, AccountType.GOVERNMENT, "Old").withArchived(true)));
 
         assertEquals(List.of("Interior", "gov:Interior", "\"Acme Inc.\"", "bus:\"Acme Inc.\"", "sys:#3"),
-                texts(suggestions.accountsOf(senderId)));
+                texts(suggestions.accountsOf(senderId).join()));
     }
 
     @Test
@@ -102,7 +102,7 @@ class PartySuggestionsTest {
                 new GroupMapping(Party.group("city hall", 2, AccountKind.GOVERNMENT), 0)));
 
         assertEquals(List.of("mayors", "grp:mayors", "\"city hall\"", "grp:\"city hall\""),
-                texts(suggestions.mappedGroups()));
+                texts(suggestions.mappedGroups().join()));
     }
 
     @Test
@@ -165,16 +165,45 @@ class PartySuggestionsTest {
     }
 
     @Test
-    void parties_readBothInOneTask_thenAnswerFromTheCache() {
+    void parties_readEachOnce_thenAnswerFromTheCache() {
         sentBySteve();
         when(treasury.getAccountsByMember(senderId)).thenReturn(List.of());
         when(backend.listGroupMappings()).thenReturn(List.of());
 
         suggestions.parties().suggestionsFuture(ctx, CommandInput.empty()).join();
-        assertEquals(1, tasks.get());
+        assertEquals(2, tasks.get(), "one read of the accounts and one of the groups");
 
         suggestions.parties().suggestionsFuture(ctx, CommandInput.empty()).join();
-        assertEquals(1, tasks.get(), "a fresh answer is given without the lookup executor");
+        assertEquals(2, tasks.get(), "a fresh answer is given without the lookup executor");
+    }
+
+    @Test
+    void requestsWhileAReadIsInProgress_shareIt() {
+        List<Runnable> queued = new ArrayList<>();
+        PartySuggestions queuing = new PartySuggestions(server, treasury, backend, queued::add, clock);
+        sentBySteve();
+        when(treasury.getAccountsByMember(senderId)).thenReturn(List.of(account(1, AccountType.GOVERNMENT, "Interior")));
+
+        var first = queuing.accounts().suggestionsFuture(ctx, CommandInput.empty());
+        var second = queuing.accounts().suggestionsFuture(ctx, CommandInput.empty());
+        assertEquals(1, queued.size(), "the second request waits for the read the first started");
+
+        queued.forEach(Runnable::run);
+        assertEquals(List.of("Interior", "gov:Interior"), texts(first.join()));
+        assertEquals(List.of("Interior", "gov:Interior"), texts(second.join()));
+        verify(treasury, times(1)).getAccountsByMember(senderId);
+    }
+
+    @Test
+    void aFailedRead_isNotKept() {
+        sentBySteve();
+        when(treasury.getAccountsByMember(senderId))
+                .thenThrow(new IllegalStateException("down"))
+                .thenReturn(List.of(account(1, AccountType.GOVERNMENT, "Interior")));
+
+        assertEquals(List.of(), texts(suggestions.accounts().suggestionsFuture(ctx, CommandInput.empty()).join()));
+        assertEquals(List.of("Interior", "gov:Interior"),
+                texts(suggestions.accounts().suggestionsFuture(ctx, CommandInput.empty()).join()));
     }
 
     @Test

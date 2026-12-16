@@ -8,7 +8,6 @@ import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.settings.DefaultParties;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.command.CommandSender;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -16,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicReference;
+import static io.github.md5sha256.realty.localisation.PlainText.plain;
 import static io.github.md5sha256.realty.economy.TestAccounts.account;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -42,10 +42,6 @@ class PartyArgumentsTest {
     // A key with no text renders as the key itself.
     private final MessageContainer messages = new MessageContainer();
     private final AtomicReference<Party> resolved = new AtomicReference<>();
-
-    private static String plain(Component component) {
-        return PlainTextComponentSerializer.plainText().serialize(component);
-    }
 
     private String onlyMessageSent() {
         ArgumentCaptor<Component> sent = ArgumentCaptor.forClass(Component.class);
@@ -98,7 +94,7 @@ class PartyArgumentsTest {
     @Test
     void aRefusal_isSentToTheSender() {
         when(resolver.resolve(new PartyName(null, "Nobody", null), PartyType.ALL, null))
-                .thenReturn(new PartyResolver.Resolution.Refused(MessageKeys.PARTY_NOT_FOUND, "Nobody"));
+                .thenReturn(new PartyRefusal(MessageKeys.PARTY_NOT_FOUND, "Nobody"));
         resolveOrDefault("Nobody", DEFAULT_LANDLORD);
         assertNull(resolved.get());
         assertEquals(MessageKeys.PARTY_NOT_FOUND, onlyMessageSent());
@@ -142,7 +138,7 @@ class PartyArgumentsTest {
     @Test
     void refusal_fillsTheNameAndTheRefusalsPlaceholders() {
         messages.setMessage(MessageKeys.PARTY_AMBIGUOUS_NAME, "<name>: <choices>");
-        String text = plain(PartyArguments.refusal(messages, new PartyResolver.Resolution.Refused(
+        String text = plain(PartyArguments.message(messages, new PartyRefusal(
                 MessageKeys.PARTY_AMBIGUOUS_NAME, "Acme", Map.of(PartyPlaceholders.CHOICES, "plr:Acme, bus:Acme"))));
         assertEquals("Acme: plr:Acme, bus:Acme", text);
     }
@@ -150,8 +146,8 @@ class PartyArgumentsTest {
     @Test
     void invalid_fillsTheTextAsName() {
         messages.setMessage(MessageKeys.PARTY_UNKNOWN_PREFIX, "<name>: is not a type");
-        String text = plain(PartyArguments.invalid(messages,
-                new PartyName.Parsed.Invalid(MessageKeys.PARTY_UNKNOWN_PREFIX, "x")));
+        String text = plain(PartyArguments.message(messages,
+                new PartyRefusal(MessageKeys.PARTY_UNKNOWN_PREFIX, "x")));
         assertEquals("x: is not a type", text);
     }
 }

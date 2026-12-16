@@ -57,7 +57,7 @@ class PartyWithoutTreasuryTest {
     void resolverRunsWithoutTreasury() throws Exception {
         try (URLClassLoader loader = withoutTreasury()) {
             Assertions.assertEquals(List.of(
-                            "party.player-not-found", "party.player-not-found",
+                            "party.not-found", "party.player-not-found",
                             "party.requires-treasury", "party.requires-treasury", "party.requires-treasury",
                             "party.requires-treasury", "party.requires-treasury", "party.requires-treasury"),
                     call(loader, "resolver"));
@@ -108,7 +108,7 @@ class PartyWithoutTreasuryTest {
             for (String typed : List.of("Steve", "plr:Steve", "gov:Interior", "bus:Acme", "sys:Mint",
                     "grp:mayors", "#12", "gov:#12")) {
                 PartyName name = ((PartyName.Parsed.Valid) PartyName.parse(typed)).name();
-                keys.add(((PartyResolver.Resolution.Refused) resolver.resolve(name, PartyType.ALL, null)).messageKey());
+                keys.add(((PartyRefusal) resolver.resolve(name, PartyType.ALL, null)).messageKey());
             }
             return keys;
         }

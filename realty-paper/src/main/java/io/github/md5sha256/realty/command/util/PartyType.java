@@ -40,6 +40,11 @@ public enum PartyType {
     }
 
     /** The account kind, or {@code null} for a player or a group. */
+    /** Whether a party of this type is found through Treasury: every type but a player. */
+    public boolean needsTreasury() {
+        return this != PLAYER;
+    }
+
     public @Nullable AccountKind accountKind() {
         return accountKind;
     }

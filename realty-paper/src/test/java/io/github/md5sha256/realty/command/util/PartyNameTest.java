@@ -67,21 +67,21 @@ class PartyNameTest {
             'Ac"me'        | party.unclosed-quote  | 'Ac"me'
             """)
     void refusesAnInvalidName(String typed, String messageKey, String text) {
-        PartyName.Parsed.Invalid invalid = (PartyName.Parsed.Invalid) PartyName.parse(typed);
+        PartyRefusal invalid = (PartyRefusal) PartyName.parse(typed);
         assertEquals(messageKey, invalid.messageKey());
-        assertEquals(text, invalid.text());
+        assertEquals(text, invalid.name());
     }
 
     @Test
     void anUnknownPrefix_listsTheValidOnes() {
-        assertEquals(new PartyName.Parsed.Invalid(MessageKeys.PARTY_UNKNOWN_PREFIX, "x",
+        assertEquals(new PartyRefusal(MessageKeys.PARTY_UNKNOWN_PREFIX, "x",
                         Map.of(PartyPlaceholders.TYPES, "plr:, gov:, bus:, sys:, grp:")),
                 PartyName.parse("x:foo"));
     }
 
     @Test
     void otherRefusals_haveNoOtherPlaceholder() {
-        assertEquals(new PartyName.Parsed.Invalid(MessageKeys.PARTY_INVALID_ID, "#abc"), PartyName.parse("#abc"));
+        assertEquals(new PartyRefusal(MessageKeys.PARTY_INVALID_ID, "#abc"), PartyName.parse("#abc"));
     }
 
     @Test

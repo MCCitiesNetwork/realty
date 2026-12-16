@@ -33,24 +33,9 @@ public record PartyName(@Nullable PartyType type, @Nullable String name, @Nullab
         }
     }
 
-    public sealed interface Parsed {
+    /** What {@link #parse} gives: a valid name, or a {@link PartyRefusal} saying why it is not one. */
+    public sealed interface Parsed permits Parsed.Valid, PartyRefusal {
         record Valid(@NotNull PartyName name) implements Parsed {}
-
-        /**
-         * @param text         what the message shows as {@code <name>}: the part at fault
-         * @param placeholders the message's other placeholders, by the names in {@link PartyPlaceholders}
-         */
-        record Invalid(@NotNull String messageKey, @NotNull String text,
-                       @NotNull Map<String, String> placeholders) implements Parsed {
-
-            public Invalid {
-                placeholders = Map.copyOf(placeholders);
-            }
-
-            public Invalid(@NotNull String messageKey, @NotNull String text) {
-                this(messageKey, text, Map.of());
-            }
-        }
     }
 
     /** Parses what a sender typed. Does no I/O. */
@@ -62,7 +47,7 @@ public record PartyName(@Nullable PartyType type, @Nullable String name, @Nullab
         String prefix = typed.substring(0, colon);
         PartyType type = PartyType.byPrefix(prefix);
         if (type == null) {
-            return new Parsed.Invalid(MessageKeys.PARTY_UNKNOWN_PREFIX, prefix,
+            return new PartyRefusal(MessageKeys.PARTY_UNKNOWN_PREFIX, prefix,
                     Map.of(PartyPlaceholders.TYPES, PartyType.prefixes(PartyType.ALL)));
         }
         return parseBody(type, typed.substring(colon + 1), typed);
@@ -115,29 +100,29 @@ public record PartyName(@Nullable PartyType type, @Nullable String name, @Nullab
     private static @NotNull Parsed parseBody(@Nullable PartyType type, @NotNull String body, @NotNull String typed) {
         if (body.startsWith("\"")) {
             if (body.indexOf('"', 1) != body.length() - 1) {
-                return new Parsed.Invalid(MessageKeys.PARTY_UNCLOSED_QUOTE, body);
+                return new PartyRefusal(MessageKeys.PARTY_UNCLOSED_QUOTE, body);
             }
             String quoted = body.substring(1, body.length() - 1);
             return quoted.isBlank()
-                    ? new Parsed.Invalid(MessageKeys.PARTY_EMPTY_NAME, typed)
+                    ? new PartyRefusal(MessageKeys.PARTY_EMPTY_NAME, typed)
                     : new Parsed.Valid(new PartyName(type, quoted, null));
         }
         if (body.indexOf('"') >= 0) {
-            return new Parsed.Invalid(MessageKeys.PARTY_UNCLOSED_QUOTE, body);
+            return new PartyRefusal(MessageKeys.PARTY_UNCLOSED_QUOTE, body);
         }
         if (body.isBlank()) {
-            return new Parsed.Invalid(MessageKeys.PARTY_EMPTY_NAME, typed);
+            return new PartyRefusal(MessageKeys.PARTY_EMPTY_NAME, typed);
         }
         if (!body.startsWith("#")) {
             return new Parsed.Valid(new PartyName(type, body, null));
         }
         // No player, group, firm or account name can contain #, so # always means an id.
         if (type != null && type.accountKind() == null) {
-            return new Parsed.Invalid(MessageKeys.PARTY_NAME_NOT_ID, body);
+            return new PartyRefusal(MessageKeys.PARTY_NAME_NOT_ID, body);
         }
         Integer id = parseId(body.substring(1));
         return id == null
-                ? new Parsed.Invalid(MessageKeys.PARTY_INVALID_ID, body)
+                ? new PartyRefusal(MessageKeys.PARTY_INVALID_ID, body)
                 : new Parsed.Valid(new PartyName(type, null, id));
     }
 

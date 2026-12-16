@@ -5,7 +5,6 @@ import io.github.md5sha256.realty.localisation.MessageKeys;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.spongepowered.configurate.yaml.YamlConfigurationLoader;
@@ -20,6 +19,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 
+import static io.github.md5sha256.realty.localisation.PlainText.plain;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -56,10 +56,6 @@ class ListCommandNamesTest {
 
     private static List<ClickEvent<?>> clickEvents(Component root) {
         return tree(root).stream().map(Component::clickEvent).filter(event -> event != null).toList();
-    }
-
-    private static String plain(Component component) {
-        return PlainTextComponentSerializer.plainText().serialize(component);
     }
 
     @Test

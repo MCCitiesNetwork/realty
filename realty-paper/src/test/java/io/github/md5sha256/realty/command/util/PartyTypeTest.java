@@ -35,4 +35,11 @@ class PartyTypeTest {
         assertEquals("plr:", PartyType.prefixes(Set.of(PartyType.PLAYER)));
         assertEquals("plr:, gov:, bus:, sys:, grp:", PartyType.prefixes(PartyType.ALL));
     }
+
+    @Test
+    void onlyAPlayer_isFoundWithoutTreasury() {
+        for (PartyType type : PartyType.values()) {
+            assertEquals(type != PartyType.PLAYER, type.needsTreasury(), type.name());
+        }
+    }
 }

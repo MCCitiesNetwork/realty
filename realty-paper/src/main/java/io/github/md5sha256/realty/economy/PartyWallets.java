@@ -2,6 +2,7 @@ package io.github.md5sha256.realty.economy;
 
 import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.Party;
+import io.github.md5sha256.realty.command.util.PartyType;
 import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.model.economy.Account;
 import io.paradaux.treasury.model.economy.AccountType;
@@ -9,7 +10,6 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
-import java.util.Locale;
 
 /**
  * Finds the Treasury account a party pays from and is paid into.
@@ -65,7 +65,7 @@ public final class PartyWallets {
         }
         if (TreasuryAccountKinds.of(account.getAccountType()) != storedKind) {
             throw new WalletUnavailable("Account #" + accountId + " is no longer a "
-                    + storedKind.name().toLowerCase(Locale.ROOT) + " account");
+                    + PartyType.of(storedKind).typeName() + " account");
         }
         if (account.isRequiresAuthorization()) {
             throw new WalletUnavailable("Account #" + accountId + " requires authorization");

@@ -10,7 +10,6 @@ import io.github.md5sha256.realty.api.FeeSide;
 import io.github.md5sha256.realty.api.event.FeePaidEvent;
 import io.github.md5sha256.realty.api.event.RefundPaidEvent;
 import io.github.md5sha256.realty.api.event.SaleProceedsPaidEvent;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import io.github.md5sha256.realty.api.LeaseholdRoles;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.WorldGuardRegion;
@@ -58,6 +57,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Logger;
 
+import static io.github.md5sha256.realty.localisation.PlainText.plain;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -213,8 +213,8 @@ class RegionNotificationListenerTest {
         return messages;
     }
 
-    private static String plain(RealtyNotificationEvent notice) {
-        return PlainTextComponentSerializer.plainText().serialize(notice.getMessage());
+    private static String noticeText(RealtyNotificationEvent notice) {
+        return plain(notice.getMessage());
     }
 
     private List<RealtyNotificationEvent> notices(int count) {
@@ -319,7 +319,7 @@ class RegionNotificationListenerTest {
 
         RealtyNotificationEvent notice = notices(1).getFirst();
         Assertions.assertEquals(MessageKeys.NOTIFICATION_BID_PAYMENT_EXPIRED_OLD_RULES, notice.getMessageKey());
-        Assertions.assertTrue(plain(notice).contains("went to the seller"), plain(notice));
+        Assertions.assertTrue(noticeText(notice).contains("went to the seller"), noticeText(notice));
     }
 
     @Test
@@ -338,8 +338,8 @@ class RegionNotificationListenerTest {
 
         RealtyNotificationEvent notice = notices(1).getFirst();
         Assertions.assertEquals(MessageKeys.NOTIFICATION_BID_PAYMENT_EXPIRED_NOTHING_PAID, notice.getMessageKey());
-        Assertions.assertTrue(plain(notice).contains("You had paid nothing, so nothing is refunded."), plain(notice));
-        Assertions.assertFalse(plain(notice).contains("seller"), plain(notice));
+        Assertions.assertTrue(noticeText(notice).contains("You had paid nothing, so nothing is refunded."), noticeText(notice));
+        Assertions.assertFalse(noticeText(notice).contains("seller"), noticeText(notice));
     }
 
     @Test
@@ -360,9 +360,9 @@ class RegionNotificationListenerTest {
 
         RealtyNotificationEvent notice = notices(1).getFirst();
         Assertions.assertEquals(MessageKeys.NOTIFICATION_OFFER_ACCEPTED, notice.getMessageKey());
-        Assertions.assertTrue(plain(notice).contains("1,050") || plain(notice).contains("1050"), plain(notice));
-        Assertions.assertTrue(plain(notice).contains("2026"), "the deadline, in the configured format: "
-                + plain(notice));
+        Assertions.assertTrue(noticeText(notice).contains("1,050") || noticeText(notice).contains("1050"), noticeText(notice));
+        Assertions.assertTrue(noticeText(notice).contains("2026"), "the deadline, in the configured format: "
+                + noticeText(notice));
     }
 
     @Test
@@ -372,8 +372,8 @@ class RegionNotificationListenerTest {
 
         RealtyNotificationEvent notice = notices(1).getFirst();
         Assertions.assertEquals(MessageKeys.NOTIFICATION_SALE_PROCEEDS, notice.getMessageKey());
-        Assertions.assertTrue(plain(notice).contains("region-1 sold for"), plain(notice));
-        Assertions.assertTrue(plain(notice).contains("after fees"), plain(notice));
+        Assertions.assertTrue(noticeText(notice).contains("region-1 sold for"), noticeText(notice));
+        Assertions.assertTrue(noticeText(notice).contains("after fees"), noticeText(notice));
     }
 
     @Test
@@ -383,7 +383,7 @@ class RegionNotificationListenerTest {
 
         RealtyNotificationEvent notice = notices(1).getFirst();
         Assertions.assertEquals(MessageKeys.NOTIFICATION_SALE_PROCEEDS_NO_FEES, notice.getMessageKey());
-        Assertions.assertFalse(plain(notice).contains("after fees"), plain(notice));
+        Assertions.assertFalse(noticeText(notice).contains("after fees"), noticeText(notice));
     }
 
     @Test

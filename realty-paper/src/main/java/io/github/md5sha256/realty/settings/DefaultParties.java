@@ -2,6 +2,7 @@ package io.github.md5sha256.realty.settings;
 
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.command.util.PartyName;
+import io.github.md5sha256.realty.command.util.PartyRefusal;
 import io.github.md5sha256.realty.command.util.PartyResolver;
 import io.github.md5sha256.realty.command.util.PartyType;
 import org.jetbrains.annotations.NotNull;
@@ -98,19 +99,15 @@ public record DefaultParties(@Nullable Party freeholdAuthority,
         PartyName partyName;
         switch (PartyName.fromSetting(type, name)) {
             case PartyName.Parsed.Valid valid -> partyName = valid.name();
-            case PartyName.Parsed.Invalid invalid -> {
-                errors.add(key + " could not be read: '" + name + "' (" + invalid.messageKey() + ")");
+            case PartyRefusal refusal -> {
+                errors.add(key + " could not be read: " + refusal.describe());
                 return Optional.empty();
             }
         }
         return switch (resolver.resolve(partyName, accepted, null)) {
             case PartyResolver.Resolution.Resolved resolved -> Optional.of(resolved.party());
-            case PartyResolver.Resolution.Refused refused -> {
-                StringBuilder error = new StringBuilder(key).append(" could not be resolved: '")
-                        .append(refused.name()).append("' (").append(refused.messageKey()).append(')');
-                refused.placeholders().forEach((placeholder, value) ->
-                        error.append("; ").append(placeholder).append(": ").append(value));
-                errors.add(error.toString());
+            case PartyRefusal refusal -> {
+                errors.add(key + " could not be resolved: " + refusal.describe());
                 yield Optional.empty();
             }
         };

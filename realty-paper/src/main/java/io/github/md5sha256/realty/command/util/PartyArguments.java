@@ -18,7 +18,6 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -95,8 +94,8 @@ public final class PartyArguments {
         PartyName name;
         switch (PartyName.parse(typed)) {
             case PartyName.Parsed.Valid valid -> name = valid.name();
-            case PartyName.Parsed.Invalid invalid -> {
-                sender.sendMessage(invalid(messages, invalid));
+            case PartyRefusal refusal -> {
+                sender.sendMessage(message(messages, refusal));
                 return;
             }
         }
@@ -105,7 +104,7 @@ public final class PartyArguments {
                 .thenAcceptAsync(resolution -> {
                     switch (resolution) {
                         case PartyResolver.Resolution.Resolved resolved -> onResolved.accept(resolved.party());
-                        case PartyResolver.Resolution.Refused refused -> sender.sendMessage(refusal(messages, refused));
+                        case PartyRefusal refusal -> sender.sendMessage(message(messages, refusal));
                     }
                 }, executorState.mainThreadExec())
                 .exceptionally(ex -> {
@@ -116,24 +115,12 @@ public final class PartyArguments {
                 });
     }
 
-    /** The message for a refused name, filled with the placeholders the refusal carries. */
-    public static @NotNull Component refusal(@NotNull MessageContainer messages,
-                                             @NotNull PartyResolver.Resolution.Refused refused) {
-        return message(messages, refused.messageKey(), refused.name(), refused.placeholders());
-    }
-
-    /** The message for a name that could not be parsed, filled with the placeholders it carries. */
-    public static @NotNull Component invalid(@NotNull MessageContainer messages,
-                                             @NotNull PartyName.Parsed.Invalid invalid) {
-        return message(messages, invalid.messageKey(), invalid.text(), invalid.placeholders());
-    }
-
-    private static @NotNull Component message(@NotNull MessageContainer messages, @NotNull String key,
-                                              @NotNull String name, @NotNull Map<String, String> others) {
+    /** The message for a name that was refused, filled with the placeholders the refusal carries. */
+    public static @NotNull Component message(@NotNull MessageContainer messages, @NotNull PartyRefusal refusal) {
         List<TagResolver> placeholders = new ArrayList<>();
-        placeholders.add(Placeholder.unparsed("name", name));
-        others.forEach((placeholder, value) -> placeholders.add(Placeholder.unparsed(placeholder, value)));
-        return messages.messageFor(key, placeholders.toArray(TagResolver[]::new));
+        placeholders.add(Placeholder.unparsed("name", refusal.name()));
+        refusal.placeholders().forEach((placeholder, value) -> placeholders.add(Placeholder.unparsed(placeholder, value)));
+        return messages.messageFor(refusal.messageKey(), placeholders.toArray(TagResolver[]::new));
     }
 
     private static @NotNull Component defaultUnresolved(@NotNull MessageContainer messages, @NotNull String role) {

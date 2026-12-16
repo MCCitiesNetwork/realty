@@ -3,20 +3,16 @@ package io.github.md5sha256.realty.command;
 import io.github.md5sha256.realty.command.util.ExtensionCap;
 import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import static io.github.md5sha256.realty.localisation.PlainText.plain;
+
 class ExtensionCapMessagesTest {
 
     private static final MessageContainer MESSAGES = ShippedMessages.load();
-
-    private static String plain(Component component) {
-        return PlainTextComponentSerializer.plainText().serialize(component);
-    }
 
     @ParameterizedTest
     @ValueSource(strings = {

@@ -146,8 +146,11 @@ no other type has it. Archived accounts and firms that are no longer live are no
 never make a name ambiguous. An archived account can still be named by `#<id>`, and is refused with
 today's `party.archived-account`.
 
-Without Treasury, only players are looked up, as today. A bare name that is no player is refused
-with `common.player-not-found`.
+Without Treasury, only players are looked up, as today: a bare name is looked up as the accepted
+types that need no Treasury (`PartyType.needsTreasury`), which is players alone, by the same path
+as with Treasury. A bare name that is no player is therefore refused with `party.not-found`, as it
+is with Treasury; `plr:Ghost` is refused with `party.player-not-found`. Where no accepted type
+needs no Treasury, as under `group map`, the name is refused with `party.requires-treasury`.
 
 **Why refuse rather than prefer one type:** Treasury's account resolution policy (upstream
 PAR-144) is that an untyped name matching both a known player and an active government account
@@ -177,8 +180,8 @@ All in `realty-paper`, package `io.github.md5sha256.realty.command.util` unless 
   `PartyName(@Nullable PartyType type, @Nullable String name, @Nullable Integer accountId)`.
   Exactly one of `name` and `accountId` is set, and an id only with no type or an account type; the
   record's constructor enforces both. `PartyName.parse(String)` returns a sealed `PartyName.Parsed`
-  with two cases, `Valid(PartyName)` and `Invalid(String messageKey, String text)`, where `text` is
-  the part at fault and fills `<name>`. It does no I/O and is unit-tested on its own.
+  with two cases, `Valid(PartyName)` and `PartyRefusal(String messageKey, String name, Map
+  placeholders)`, where `name` is the part at fault and fills `<name>`. It does no I/O and is unit-tested on its own.
   `PartyName.argumentLength(String)` says where an argument ends (see `PartyNameParser`), so that
   one class reads the whole grammar.
 - **`PartyResolver.resolve(PartyName, Set<PartyType> accepted, @Nullable UUID sender)`** replaces
@@ -210,9 +213,12 @@ All in `realty-paper`, package `io.github.md5sha256.realty.command.util` unless 
     asks for `#<id>`.
   - Each type is found by one method, which a prefixed name and a bare name share. One resolution
     reads the sender's accounts at most once, though a bare name searches them for two types.
-  - A refusal is `Refused(messageKey, name, placeholders)`, where `placeholders` holds only the
-    placeholders its message uses besides `<name>`: `<type>`, `<types>` or `<choices>`, named in
-    `PartyPlaceholders`. A parse refusal, `PartyName.Parsed.Invalid`, carries them the same way.
+  - A refusal is a `PartyRefusal(messageKey, name, placeholders)`, where `placeholders` holds only
+    the placeholders its message uses besides `<name>`: `<type>`, `<types>` or `<choices>`, named in
+    `PartyPlaceholders`. One record is the refusal case of both `PartyName.Parsed` and
+    `PartyResolver.Resolution`, so a parse refusal and a lookup refusal are shown by one method
+    (`PartyArguments.message`) and logged by one (`PartyRefusal.describe`), each with all its
+    placeholders.
     No placeholder repeats the name: a player that is not found is `party.player-not-found`, which
     shows `<name>`.
   - Whether a type is searched among the sender's own accounts is one rule
@@ -222,7 +228,7 @@ All in `realty-paper`, package `io.github.md5sha256.realty.command.util` unless 
     hide Treasury behind a Realty-owned copy of its account model, `PartyWithoutTreasuryTest` runs
     every such path through a class loader that cannot see Treasury.
 - **`PartyFlags` is renamed `PartyArguments`.** It keeps `nameFlag`, `resolveOrDefault`,
-  `resolveThen` and `refusal`. It loses `addTo`, `read` and `Read`. `resolveOrDefault` and
+  `resolveThen`, and `message`, which shows any `PartyRefusal`. It loses `addTo`, `read` and `Read`. `resolveOrDefault` and
   `resolveThen` lose their `PartyFlag` parameter. `resolveOrDefault` loses the
   type-flag-without-name branch.
 - **Suggestions** move to a new class, `PartySuggestions`, with `parties()`, `accounts()` and
@@ -235,9 +241,11 @@ All in `realty-paper`, package `io.github.md5sha256.realty.command.util` unless 
   `typedId`, so suggestions and refusals write a name as `PartyName` reads it. A client asks for
   suggestions at every key typed, so each sender's accounts and the group mappings are kept for 5
   seconds (`ExpiringCache`, in `util`, which `PartyNames` now uses too, and which drops expired
-  entries at most once per lifetime). A fresh answer is given at once, without the database
-  executor, which every database task shares; otherwise both are read in one task on it. A read
-  that fails offers nothing and leaves the other suggestions.
+  entries at most once per lifetime). What is kept is the read itself, a future, so that a
+  request made while a read is in progress waits for it rather than starting another on the
+  database executor, which every database task shares (`ExpiringCache.getOrStart`). A fresh answer
+  is given at once. A read that fails offers nothing, leaves the other suggestions, and is dropped
+  from the cache, so the next request reads again.
 - **`DefaultParties`** (`realty-paper/.../settings/DefaultParties.java`) builds a `PartyName` from
   `name`, `uuid` and `type` and calls the new `resolve`, as the console. Its own checks of the type
   are gone: a non-player type for a player-only setting is refused by the resolver with
@@ -303,7 +311,9 @@ only then, and again whenever it is reloaded. A firm named by its name in `setti
   fires, so that a firm recipient is in the catalog before any player can run a command.
   `ConfiguredLevyCatalog.compile` returns what is wrong with `fees.yml` as data, beside the
   catalog. Before the first tick, nothing is logged; the first tick logs the errors of the newest
-  compile, so a firm recipient that Business then resolved is not reported as missing.
+  compile, so a firm recipient that Business then resolved is not reported as missing. The report
+  runs on the database executor, because it also reads the levy choices from the database, and the
+  compiles at enable and when Business registers run on the main thread.
   Unregistering the lookup compiles nothing: a recipient already resolved keeps its account id,
   which stays valid, and Business unregisters at every shutdown.
 - **Default parties** are resolved on the first server tick, by a task Realty schedules while it
@@ -333,7 +343,8 @@ government names itself, so neither is needed.
   including the up to five lookups for a bare name. They run one after another: running them at
   once would take up to five of the database executor's threads for one command, for little gain.
   The one exception is the levy compile when Business registers its lookup, which blocks the main
-  thread as the compile at enable already does, for the reason given in *Startup order*.
+  thread as the compile at enable already does, for the reason given in *Startup order*. Its
+  report, which reads the database, runs on the database executor.
 - **Configuration** (`paper-plugin-playbook:configuration`): `settings.yml` keeps its keys and
   `type:` values, so no server needs to edit it. `player` and an untyped `#<id>` are new accepted
   values.
@@ -354,8 +365,8 @@ government names itself, so neither is needed.
   gets `party.ambiguous-name`.
 - An exception from Treasury or the database while resolving ends the command with `common.error`,
   as `resolveThen` already does.
-- Without Treasury, any prefix other than `plr:`, and any `#id`, is refused with
-  `party.requires-treasury`, as the type flags are today.
+- Without Treasury, any prefix other than `plr:`, any `#id`, and a bare name where the argument
+  takes no players, is refused with `party.requires-treasury`, as the type flags are today.
 
 ## Testing
 

@@ -68,7 +68,7 @@ import java.util.function.Function;
  *   <li>{@code /realty set authority <name> [region]} — set freehold authority</li>
  * </ul>
  *
- * <p>A landlord or authority is named as {@link PartyName} reads it: a bare name is looked up as every
+ * <p>A landlord or authority is named as {@link io.github.md5sha256.realty.command.util.PartyName} reads it: a bare name is looked up as every
  * type of party, and a prefix such as {@code gov:} names one type. {@code --now} may follow the region.
  * When the region is left out, {@link RegionOrFlagParser} lets the flag through and the region the
  * player stands in is used.</p>

@@ -6,6 +6,7 @@ import io.github.md5sha256.realty.api.LevyDefinition;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.PartyKind;
 import io.github.md5sha256.realty.command.util.PartyName;
+import io.github.md5sha256.realty.command.util.PartyRefusal;
 import io.github.md5sha256.realty.command.util.PartyResolver;
 import io.github.md5sha256.realty.command.util.PartyType;
 import io.github.md5sha256.realty.fees.ConfiguredLevyCatalog;
@@ -64,7 +65,7 @@ class FeesConfigTest {
         Mockito.when(resolver.resolve(new PartyName(null, "Known", null), PartyType.ALL, null))
                 .thenReturn(new PartyResolver.Resolution.Resolved(Party.personal(KNOWN)));
         Mockito.when(resolver.resolve(new PartyName(null, "Nobody", null), PartyType.ALL, null))
-                .thenReturn(new PartyResolver.Resolution.Refused("unknown", "Nobody"));
+                .thenReturn(new PartyRefusal("unknown", "Nobody"));
         return resolver;
     }
 
