@@ -1,4 +1,4 @@
-package io.github.md5sha256.realty.command.util;
+package io.github.md5sha256.realty.party;
 
 /**
  * The placeholders a party name's refusal can carry besides {@code <name>}, by their names in

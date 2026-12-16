@@ -1,7 +1,7 @@
 package io.github.md5sha256.realty.util;
 
 import io.github.md5sha256.realty.api.Party;
-import io.github.md5sha256.realty.command.util.PartyType;
+import io.github.md5sha256.realty.party.PartyType;
 import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.model.economy.Account;
 import org.bukkit.OfflinePlayer;

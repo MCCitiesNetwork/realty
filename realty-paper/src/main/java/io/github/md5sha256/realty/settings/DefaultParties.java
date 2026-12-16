@@ -1,10 +1,10 @@
 package io.github.md5sha256.realty.settings;
 
 import io.github.md5sha256.realty.api.Party;
-import io.github.md5sha256.realty.command.util.PartyName;
-import io.github.md5sha256.realty.command.util.PartyRefusal;
-import io.github.md5sha256.realty.command.util.PartyResolver;
-import io.github.md5sha256.realty.command.util.PartyType;
+import io.github.md5sha256.realty.party.PartyName;
+import io.github.md5sha256.realty.party.PartyRefusal;
+import io.github.md5sha256.realty.party.PartyResolver;
+import io.github.md5sha256.realty.party.PartyType;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 

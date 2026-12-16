@@ -1,7 +1,8 @@
-package io.github.md5sha256.realty.command.util;
+package io.github.md5sha256.realty.party;
 
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.localisation.MessageKeys;
+import io.github.md5sha256.realty.util.Digits;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -22,7 +23,7 @@ import java.util.OptionalInt;
  * <p>The text before the first {@code :} is a prefix, unless the argument starts with a quote. Text
  * inside quotes is always a name, never a prefix or an id. No player, firm or account name can
  * contain {@code "}, so there is no escape character. This type is the one reader of that grammar:
- * {@link PartyNameParser} asks {@link #argumentLength} where an argument ends.</p>
+ * the command argument parser ({@code PartyNameParser}) asks {@link #argumentLength} where an argument ends.</p>
  */
 public sealed interface PartyName extends ParsedPartyName
         permits PartyName.Bare, PartyName.Typed, PartyName.Id, PartyName.TypedId {

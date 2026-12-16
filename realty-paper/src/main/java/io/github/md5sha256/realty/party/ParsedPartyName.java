@@ -1,4 +1,4 @@
-package io.github.md5sha256.realty.command.util;
+package io.github.md5sha256.realty.party;
 
 /**
  * What {@link PartyName#parse} gives: a {@link PartyName}, or a {@link PartyRefusal} saying why the

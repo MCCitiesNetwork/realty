@@ -1,7 +1,7 @@
 package io.github.md5sha256.realty.settings;
 
 import com.minecraftcitiesnetwork.pluginInfrastructure.configurate.SimpleDateFormatSerializer;
-import io.github.md5sha256.realty.command.util.PartyType;
+import io.github.md5sha256.realty.party.PartyType;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.spongepowered.configurate.ConfigurationNode;

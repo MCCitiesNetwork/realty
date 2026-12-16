@@ -1,4 +1,4 @@
-package io.github.md5sha256.realty.command.util;
+package io.github.md5sha256.realty.party;
 
 import io.github.md5sha256.realty.api.AccountKind;
 import org.junit.jupiter.api.Assertions;

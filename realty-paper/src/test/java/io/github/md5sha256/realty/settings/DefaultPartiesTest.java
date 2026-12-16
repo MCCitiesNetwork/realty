@@ -2,11 +2,11 @@ package io.github.md5sha256.realty.settings;
 
 import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.Party;
-import io.github.md5sha256.realty.command.util.PartyName;
-import io.github.md5sha256.realty.command.util.PartyRefusal;
-import io.github.md5sha256.realty.command.util.PartyPlaceholders;
-import io.github.md5sha256.realty.command.util.PartyType;
-import io.github.md5sha256.realty.command.util.PartyResolver;
+import io.github.md5sha256.realty.party.PartyName;
+import io.github.md5sha256.realty.party.PartyRefusal;
+import io.github.md5sha256.realty.party.PartyPlaceholders;
+import io.github.md5sha256.realty.party.PartyType;
+import io.github.md5sha256.realty.party.PartyResolver;
 import io.github.md5sha256.realty.localisation.MessageKeys;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;

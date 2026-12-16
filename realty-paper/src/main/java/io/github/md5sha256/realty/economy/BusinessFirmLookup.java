@@ -1,6 +1,6 @@
 package io.github.md5sha256.realty.economy;
 
-import io.github.md5sha256.realty.command.util.FirmLookup;
+import io.github.md5sha256.realty.party.FirmLookup;
 import io.paradaux.treasury.api.BusinessAccountLookup;
 import org.bukkit.Server;
 import org.jetbrains.annotations.NotNull;

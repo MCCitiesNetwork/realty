@@ -63,7 +63,9 @@ Rules:
   `bus:"Acme Inc."`. The prefix goes outside the quotes. Quotes may be used around any name, with
   or without a space.
 - Text inside quotes is always a name. It is never read as a prefix or an id, so a group whose
-  name contains `:` can be written `grp:"a:b"`.
+  name contains `:` can be written `grp:"a:b"`. Realty quotes a name it writes for a sender (a
+  suggestion, a page link, a choice) when it has a space or a `:`, or starts with `#`, so that it
+  reads back as the same name (`PartyName.quoteIfNeeded`).
 - There is no escape character. No firm, account or player name can contain `"` or `\`.
 - An opening quote with no closing quote is refused with `party.unclosed-quote`. Empty quotes
   (`""`, `bus:""`) are refused as an empty name. The closing quote must end the argument: `"Acme"x`
@@ -108,7 +110,8 @@ Each of these loses `--government`, `--business`, `--system` and `--group`. The 
 
 The page links of `/realty list` name the party already found in a form one lookup finds again
 (`gov:#12`, `grp:mayors`, `plr:Steve`), not the name as typed, which may be a bare name that every
-type is searched for on each click (`ListCommand.linkName`).
+type is searched for on each click. The form comes from `PartyName.of(Party, playerName)`, the
+inverse of resolving, and `PartyName.typed()`, the inverse of parsing.
 
 `--titleholder` on `create freehold` and `register freehold` stays a player argument. A non-player
 titleholder is stage 2 of treasury parties. Because each name now carries its own type, the
@@ -174,7 +177,11 @@ needed for it.
 
 ### Code structure
 
-All in `realty-paper`, package `io.github.md5sha256.realty.command.util` unless noted.
+All in `realty-paper`. The party types, which settings, fees, economy and util use as well as the
+commands, are in the package `io.github.md5sha256.realty.party`: `PartyType`, `PartyName`,
+`ParsedPartyName`, `PartyRefusal`, `PartyPlaceholders`, `PartyResolver` and `FirmLookup`. What only
+commands use (`PartyArguments`, `PartyNameParser`, `PartySuggestions`) is in
+`io.github.md5sha256.realty.command.util`. The party package depends on no command class.
 
 - **`PartyType`** replaces `PartyFlag`. Values: `PLAYER`, `GOVERNMENT`, `BUSINESS`, `SYSTEM`,
   `GROUP`, each with its prefix (`plr`, `gov`, `bus`, `sys`, `grp`). `settings.yml` keeps reading
@@ -253,7 +260,8 @@ All in `realty-paper`, package `io.github.md5sha256.realty.command.util` unless 
   seconds (`ExpiringCache`, in `util`, which `PartyNames` now uses too, and which drops expired
   entries at most once per lifetime). What is kept is the read itself, a future, so that a
   request made while a read is in progress waits for it rather than starting another on the
-  database executor, which every database task shares (`ExpiringCache.getOrStart`). A fresh answer
+  database executor, which every database task shares (`ExpiringReads`, in `util`, which owns
+  sharing a read in progress and dropping a failed one). A fresh answer
   is given at once. A read that fails offers nothing, leaves the other suggestions, and is dropped
   from the cache, so the next request reads again.
 - **`DefaultParties`** (`realty-paper/.../settings/DefaultParties.java`) builds a `PartyName` from
@@ -381,7 +389,8 @@ government names itself, so neither is needed.
 
 ## Testing
 
-Unit tests in `realty-paper/src/test/java/io/github/md5sha256/realty/command/util/`:
+Unit tests in `realty-paper/src/test/java/io/github/md5sha256/realty/party/` and
+`.../command/util/`:
 
 - **`PartyNameTest`** (new): every row of the syntax table, case-insensitive prefixes, an unknown
   prefix, `grp:#1`, `plr:#12`, `bus:`, `#`, `#abc`, `#+5`, `#-5`, an id too large, `bus:#` and a

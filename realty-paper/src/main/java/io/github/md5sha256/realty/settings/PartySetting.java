@@ -1,6 +1,6 @@
 package io.github.md5sha256.realty.settings;
 
-import io.github.md5sha256.realty.command.util.PartyType;
+import io.github.md5sha256.realty.party.PartyType;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.configurate.objectmapping.ConfigSerializable;
 
