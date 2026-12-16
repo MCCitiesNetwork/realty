@@ -8,6 +8,7 @@ import io.github.md5sha256.realty.party.PartyPlaceholders;
 import io.github.md5sha256.realty.party.PartyType;
 import io.github.md5sha256.realty.party.PartyResolver;
 import io.github.md5sha256.realty.localisation.MessageKeys;
+import io.github.md5sha256.realty.party.PartyResolver.Resolution.Resolved;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -28,7 +29,8 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class DefaultPartiesTest {
 
-    private static final Party.Account GOV = Party.account(7, AccountKind.GOVERNMENT);
+    private static final Resolved GOV_FOUND = Resolved.account(7, AccountKind.GOVERNMENT);
+    private static final Party GOV = GOV_FOUND.party();
     private static final PartySetting GOV_SETTING = new PartySetting("GovSecurity", null, PartyType.GOVERNMENT);
 
     @Mock
@@ -46,7 +48,7 @@ class DefaultPartiesTest {
 
     private void govResolves() {
         when(resolver.resolve(new PartyName.Typed(PartyType.GOVERNMENT, "GovSecurity"), PartyType.ALL, null))
-                .thenReturn(PartyResolver.Resolution.Resolved.account(GOV));
+                .thenReturn(GOV_FOUND);
     }
 
     @Test
@@ -54,7 +56,7 @@ class DefaultPartiesTest {
         govResolves();
         UUID steve = UUID.randomUUID();
         when(resolver.resolve(new PartyName.Bare("Steve"), PartyType.PLAYERS, null))
-                .thenReturn(PartyResolver.Resolution.Resolved.player(steve, "Steve"));
+                .thenReturn(Resolved.player(steve, "Steve"));
 
         DefaultParties parties = DefaultParties.resolve(
                 settings(GOV_SETTING, GOV_SETTING, new PartySetting("Steve", null, null)), resolver);
@@ -159,14 +161,14 @@ class DefaultPartiesTest {
 
     @Test
     void businessByName_isLookedUp() {
-        Party.Account acme = Party.account(9, AccountKind.BUSINESS);
+        Resolved acme = Resolved.account(9, AccountKind.BUSINESS);
         when(resolver.resolve(new PartyName.Typed(PartyType.BUSINESS, "Acme Inc."), PartyType.ALL, null))
-                .thenReturn(PartyResolver.Resolution.Resolved.account(acme));
+                .thenReturn(acme);
         PartySetting business = new PartySetting("Acme Inc.", null, PartyType.BUSINESS);
 
         DefaultParties parties = DefaultParties.resolve(settings(business, business, null), resolver);
 
-        assertEquals(acme, parties.freeholdAuthority());
+        assertEquals(acme.party(), parties.freeholdAuthority());
         assertTrue(parties.errors().isEmpty());
     }
 
@@ -188,7 +190,7 @@ class DefaultPartiesTest {
     @Test
     void untypedId_resolvesAnyAccount() {
         when(resolver.resolve(new PartyName.Id(12), PartyType.ALL, null))
-                .thenReturn(PartyResolver.Resolution.Resolved.account(GOV));
+                .thenReturn(GOV_FOUND);
         PartySetting byId = new PartySetting("#12", null, null);
 
         DefaultParties parties = DefaultParties.resolve(settings(byId, byId, null), resolver);
@@ -200,7 +202,7 @@ class DefaultPartiesTest {
     @Test
     void untypedName_isLookedUpAsEveryType() {
         when(resolver.resolve(new PartyName.Bare("GovSecurity"), PartyType.ALL, null))
-                .thenReturn(PartyResolver.Resolution.Resolved.account(GOV));
+                .thenReturn(GOV_FOUND);
         PartySetting untyped = new PartySetting("GovSecurity", null, null);
 
         DefaultParties parties = DefaultParties.resolve(settings(untyped, untyped, null), resolver);
@@ -213,9 +215,9 @@ class DefaultPartiesTest {
     void typePlayer_isAcceptedForEveryRole() {
         UUID steve = UUID.randomUUID();
         when(resolver.resolve(new PartyName.Typed(PartyType.PLAYER, "Steve"), PartyType.ALL, null))
-                .thenReturn(PartyResolver.Resolution.Resolved.player(steve, "Steve"));
+                .thenReturn(Resolved.player(steve, "Steve"));
         when(resolver.resolve(new PartyName.Typed(PartyType.PLAYER, "Steve"), PartyType.PLAYERS, null))
-                .thenReturn(PartyResolver.Resolution.Resolved.player(steve, "Steve"));
+                .thenReturn(Resolved.player(steve, "Steve"));
         PartySetting player = new PartySetting("Steve", null, PartyType.PLAYER);
 
         DefaultParties parties = DefaultParties.resolve(settings(player, player, player, player), resolver);
@@ -256,7 +258,7 @@ class DefaultPartiesTest {
         govResolves();
         UUID banker = UUID.randomUUID();
         when(resolver.resolve(new PartyName.Bare("Banker"), PartyType.PLAYERS, null))
-                .thenReturn(PartyResolver.Resolution.Resolved.player(banker, "Banker"));
+                .thenReturn(Resolved.player(banker, "Banker"));
 
         DefaultParties parties = DefaultParties.resolve(
                 settings(GOV_SETTING, GOV_SETTING, null, new PartySetting("Banker", null, null)), resolver);

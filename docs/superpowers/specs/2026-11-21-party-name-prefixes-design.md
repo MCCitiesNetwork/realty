@@ -112,7 +112,7 @@ The page links of `/realty list` name the party already found in a form one look
 (`gov:#12`, `grp:mayors`, `plr:Steve`), not the name as typed, which may be a bare name that every
 type is searched for on each click. The resolver builds that name with the party: a
 `Resolution.Resolved` carries `party` and `name`, the inverse of resolving, made by one factory per
-kind of party (`player(uuid, foundBy)`, `account`, `group`), as only the resolver knows the name a
+kind of party (`player(uuid, foundBy)`, `account(id, kind)`, `group`), as only the resolver knows the name a
 player was found by. `ListCommand`
 takes it through `PartyArguments.resolveNamedThen` and shows it with `PartyName.typed()`, the
 inverse of parsing.

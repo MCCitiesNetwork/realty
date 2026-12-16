@@ -66,8 +66,9 @@ public final class PartyResolver {
             }
 
             /** An account, named by its type and id. */
-            public static @NotNull Resolved account(@NotNull Party.Account account) {
-                return new Resolved(account, new PartyName.TypedId(PartyType.of(account.kind()), account.accountId()));
+            public static @NotNull Resolved account(int accountId, @NotNull AccountKind kind) {
+                return new Resolved(Party.account(accountId, kind),
+                        new PartyName.TypedId(PartyType.of(kind), accountId));
             }
 
             /** A group, named by its name. */
@@ -192,7 +193,7 @@ public final class PartyResolver {
         if (account == null || account.isArchived() && !includeArchived) {
             return null;
         }
-        return checkKind(account, kind, name, Resolution.Resolved.account(Party.account(account.getAccountId(), kind)));
+        return checkKind(account, kind, name, Resolution.Resolved.account(account.getAccountId(), kind));
     }
 
     private @Nullable Resolution findOwn(@NotNull String name, @NotNull AccountKind kind, @NotNull Lookups lookups,
@@ -210,7 +211,7 @@ public final class PartyResolver {
         }
         // Only accounts of the kind were kept, so only whether it can hold a role is left to check.
         Account account = matches.getFirst();
-        return checkAvailable(account, name, Resolution.Resolved.account(Party.account(account.getAccountId(), kind)));
+        return checkAvailable(account, name, Resolution.Resolved.account(account.getAccountId(), kind));
     }
 
     private @NotNull Resolution notFound(@NotNull PartyType type, @NotNull String name, @NotNull Lookups lookups) {
@@ -251,7 +252,7 @@ public final class PartyResolver {
         if (!accepted.contains(actual)) {
             return notAccepted(accepted, shown);
         }
-        return checkAvailable(account, shown, Resolution.Resolved.account(Party.account(accountId, kind)));
+        return checkAvailable(account, shown, Resolution.Resolved.account(accountId, kind));
     }
 
     // --- Checks common to every account found ---
@@ -293,7 +294,7 @@ public final class PartyResolver {
     }
 
     private static @NotNull PartyRefusal refused(@NotNull String messageKey, @NotNull String name,
-                                                       @NotNull PartyType type) {
+                                                 @NotNull PartyType type) {
         return new PartyRefusal(messageKey, name, Map.of(PartyPlaceholders.TYPE, type.typeName()));
     }
 
