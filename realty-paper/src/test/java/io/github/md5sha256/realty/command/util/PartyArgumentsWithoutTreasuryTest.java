@@ -41,6 +41,13 @@ class PartyArgumentsWithoutTreasuryTest {
     }
 
     @Test
+    void resolverBuildsAndResolvesWithoutTreasury() throws Exception {
+        try (URLClassLoader loader = withoutTreasury()) {
+            Assertions.assertNotNull(call(loader, "resolver"));
+        }
+    }
+
+    @Test
     void accountSuggestionsBuildWithoutTreasury() throws Exception {
         try (URLClassLoader loader = withoutTreasury()) {
             Assertions.assertNotNull(call(loader, "accountSuggestions"));
@@ -70,6 +77,12 @@ class PartyArgumentsWithoutTreasuryTest {
 
         public static Object accountSuggestions() {
             return PartyArguments.accountSuggestions(null, DIRECT);
+        }
+
+        /** As Realty builds the resolver without Treasury, then a lookup that stops at Treasury's absence. */
+        public static Object resolver() {
+            PartyResolver resolver = new PartyResolver(null, null, null, () -> null);
+            return resolver.resolve(new PartyName(PartyType.GOVERNMENT, "Interior", null), PartyType.ALL, null);
         }
     }
 

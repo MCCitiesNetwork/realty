@@ -93,6 +93,7 @@ import io.github.md5sha256.realty.command.util.WorldGuardRegionResolver;
 import io.github.md5sha256.realty.event.RealtyEventDispatch;
 import io.github.md5sha256.realty.listener.PropertyTaxListener;
 import io.github.md5sha256.realty.listener.RegionNotificationListener;
+import io.github.md5sha256.realty.listener.ServerLoadedListener;
 import io.github.md5sha256.realty.listener.SignInteractionListener;
 import io.github.md5sha256.realty.listener.SubregionWandListener;
 import io.github.md5sha256.realty.command.SubregionDialog;
@@ -381,6 +382,12 @@ public final class Realty extends JavaPlugin {
         this.partyNames = new PartyNames(getServer(), this.treasury, Clock.systemUTC());
         resolveDefaultParties();
         compileLevyCatalog(true);
+        // Again once every plugin is enabled, so that a firm named by its name is found: Business
+        // registers its firm lookup after Realty enables.
+        getServer().getPluginManager().registerEvents(new ServerLoadedListener(() -> {
+            resolveDefaultParties();
+            compileLevyCatalog(false);
+        }), this);
         SafeLocationFinder safeLocationFinder = new SafeLocationFinder();
         this.signTextApplicator = new SignTextApplicator(
                 this.regionProfileService, this.logic, this.database, this.signCache, getLogger());
@@ -492,11 +499,10 @@ public final class Realty extends JavaPlugin {
 
     /**
      * The Business plugin's firm lookup, read from the services manager at each call, because
-     * Business may load after Realty. Only called when Treasury is present: a lambda that names
-     * {@code BusinessAccountLookup} loads that Treasury class when it runs.
+     * Business enables after Realty. Only called when Treasury is present: this lambda names
+     * {@code BusinessAccountLookup}, which loads that Treasury class when it runs.
      */
-    private static @NotNull Supplier<io.paradaux.treasury.api.@Nullable BusinessAccountLookup> businessLookup(
-            @NotNull org.bukkit.Server server) {
+    private static @NotNull Supplier<?> businessLookup(@NotNull org.bukkit.Server server) {
         return () -> server.getServicesManager().load(io.paradaux.treasury.api.BusinessAccountLookup.class);
     }
 

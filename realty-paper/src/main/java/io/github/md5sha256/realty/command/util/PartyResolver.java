@@ -36,14 +36,17 @@ public final class PartyResolver {
     private final Server server;
     private final TreasuryApi treasury;
     private final RealtyBackend backend;
-    private final Supplier<@Nullable BusinessAccountLookup> businessLookup;
+    private final Supplier<?> businessLookup;
 
     /**
-     * @param businessLookup the Business plugin's firm lookup, read at each call because Business may
-     *                       load after Realty; it gives {@code null} when Business is absent
+     * @param businessLookup supplies the Business plugin's {@link BusinessAccountLookup}, read at each
+     *                       call because Business enables after Realty, or {@code null} when Business is
+     *                       absent. It is typed loosely because a lambda typed with
+     *                       {@code BusinessAccountLookup} loads that Treasury class when it is created,
+     *                       which fails on a server without Treasury.
      */
     public PartyResolver(@NotNull Server server, @Nullable TreasuryApi treasury, @NotNull RealtyBackend backend,
-                         @NotNull Supplier<@Nullable BusinessAccountLookup> businessLookup) {
+                         @NotNull Supplier<?> businessLookup) {
         this.server = server;
         this.treasury = treasury;
         this.backend = backend;
@@ -156,7 +159,7 @@ public final class PartyResolver {
                 yield account != null && !account.isArchived() ? checkAccount(account, AccountKind.GOVERNMENT, name) : null;
             }
             case BUSINESS -> {
-                BusinessAccountLookup lookup = businessLookup.get();
+                BusinessAccountLookup lookup = firmLookup();
                 if (lookup == null) {
                     yield matchOwnAccount(name, AccountKind.BUSINESS, sender);
                 }
@@ -215,7 +218,7 @@ public final class PartyResolver {
      * archived firm's accounts.
      */
     private @NotNull Resolution resolveBusiness(@NotNull String name, @Nullable UUID sender) {
-        BusinessAccountLookup lookup = businessLookup.get();
+        BusinessAccountLookup lookup = firmLookup();
         if (lookup == null) {
             return resolveOwnAccount(name, AccountKind.BUSINESS, sender);
         }
@@ -224,6 +227,11 @@ public final class PartyResolver {
             return refused(MessageKeys.PARTY_UNKNOWN_ACCOUNT, name, PartyType.BUSINESS);
         }
         return checkAccount(account, AccountKind.BUSINESS, name);
+    }
+
+    /** Only called with Treasury present, so the cast can load the class. */
+    private @Nullable BusinessAccountLookup firmLookup() {
+        return (BusinessAccountLookup) businessLookup.get();
     }
 
     private @Nullable Account firmAccount(@NotNull BusinessAccountLookup lookup, @NotNull String name) {
