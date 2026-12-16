@@ -1,4 +1,4 @@
-package io.github.md5sha256.realty.economy;
+package io.github.md5sha256.realty.party;
 
 import io.github.md5sha256.realty.api.AccountKind;
 import io.paradaux.treasury.model.economy.AccountType;

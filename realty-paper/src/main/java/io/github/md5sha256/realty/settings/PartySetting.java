@@ -1,6 +1,14 @@
 package io.github.md5sha256.realty.settings;
 
+import io.github.md5sha256.realty.api.Party;
+import io.github.md5sha256.realty.party.PartyName;
+import io.github.md5sha256.realty.party.PartyRefusal;
+import io.github.md5sha256.realty.party.PartyResolver;
 import io.github.md5sha256.realty.party.PartyType;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.configurate.objectmapping.ConfigSerializable;
 
@@ -22,5 +30,36 @@ public record PartySetting(@Nullable String name, @Nullable UUID uuid, @Nullable
     static @Nullable PartySetting nullIfEmpty(@Nullable PartySetting setting) {
         return setting != null && setting.name() == null && setting.uuid() == null && setting.type() == null
                 ? null : setting;
+    }
+
+    /**
+     * Resolves this party, of one of the {@code accepted} types, as the console; a failure is added to
+     * {@code errors} and gives an empty result.
+     */
+    public @NotNull Optional<Party> resolve(@NotNull String key, @NotNull Set<PartyType> accepted,
+                                           @NotNull PartyResolver resolver, @NotNull List<String> errors) {
+        boolean mayBePlayer = type == null || type == PartyType.PLAYER;
+        if (mayBePlayer && uuid != null) {
+            return Optional.of(Party.personal(uuid));
+        }
+        if (name == null || name.isBlank()) {
+            errors.add(key + " needs a name" + (mayBePlayer ? " or a uuid" : ""));
+            return Optional.empty();
+        }
+        PartyName partyName;
+        switch (PartyName.fromSetting(type, name)) {
+            case PartyName parsed -> partyName = parsed;
+            case PartyRefusal refusal -> {
+                errors.add(key + " could not be read: " + refusal.describe());
+                return Optional.empty();
+            }
+        }
+        return switch (resolver.resolve(partyName, accepted, null)) {
+            case PartyResolver.Resolution.Resolved resolved -> Optional.of(resolved.party());
+            case PartyRefusal refusal -> {
+                errors.add(key + " could not be resolved: " + refusal.describe());
+                yield Optional.empty();
+            }
+        };
     }
 }

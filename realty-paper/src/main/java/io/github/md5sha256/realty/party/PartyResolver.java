@@ -3,7 +3,6 @@ package io.github.md5sha256.realty.party;
 import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.RealtyBackend;
-import io.github.md5sha256.realty.economy.TreasuryAccountKinds;
 import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.model.economy.Account;

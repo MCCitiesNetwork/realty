@@ -8,7 +8,6 @@ import io.github.md5sha256.realty.api.LevyTier;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.party.PartyResolver;
 import io.github.md5sha256.realty.party.PartyType;
-import io.github.md5sha256.realty.settings.DefaultParties;
 import io.github.md5sha256.realty.settings.FeeSettings;
 import io.github.md5sha256.realty.settings.LevyRuleSetting;
 import io.github.md5sha256.realty.settings.LevySetting;
@@ -134,8 +133,8 @@ public final class ConfiguredLevyCatalog implements LevyCatalog {
             return null;
         }
         if (recipientSetting != null) {
-            recipient = DefaultParties.resolveSetting("levy '" + name + "' recipient", recipientSetting,
-                    PartyType.ALL, resolver, errors).orElse(null);
+            recipient = recipientSetting.resolve("levy '" + name + "' recipient", PartyType.ALL, resolver, errors)
+                    .orElse(null);
             if (recipient == null) {
                 errors.add("fees.yml levy '" + name + "' is dropped because its recipient does not resolve");
                 return null;

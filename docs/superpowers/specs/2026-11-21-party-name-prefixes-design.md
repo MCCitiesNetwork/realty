@@ -179,7 +179,10 @@ needed for it.
 
 All in `realty-paper`. The party types, which settings, fees, economy and util use as well as the
 commands, are in the package `io.github.md5sha256.realty.party`: `PartyType`, `PartyName`,
-`ParsedPartyName`, `PartyRefusal`, `PartyPlaceholders`, `PartyResolver` and `FirmLookup`. What only
+`ParsedPartyName`, `PartyRefusal`, `PartyPlaceholders`, `PartyResolver`, `FirmLookup` and
+`TreasuryAccountKinds`, the one mapping of Treasury's account types to Realty's kinds. Economy
+depends on the party package, not the other way round. A party in `settings.yml` or `fees.yml`
+resolves through `PartySetting.resolve`, which both the defaults and the levy catalog call. What only
 commands use (`PartyArguments`, `PartyNameParser`, `PartySuggestions`) is in
 `io.github.md5sha256.realty.command.util`. The party package depends on no command class.
 

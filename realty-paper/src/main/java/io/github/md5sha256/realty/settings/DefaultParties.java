@@ -1,8 +1,6 @@
 package io.github.md5sha256.realty.settings;
 
 import io.github.md5sha256.realty.api.Party;
-import io.github.md5sha256.realty.party.PartyName;
-import io.github.md5sha256.realty.party.PartyRefusal;
 import io.github.md5sha256.realty.party.PartyResolver;
 import io.github.md5sha256.realty.party.PartyType;
 import org.jetbrains.annotations.NotNull;
@@ -10,8 +8,6 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -65,7 +61,7 @@ public record DefaultParties(@Nullable Party freeholdAuthority,
             errors.add(key + " is not set");
             return null;
         }
-        return resolveSetting(key, setting, PartyType.ALL, resolver, errors).orElse(null);
+        return setting.resolve(key, PartyType.ALL, resolver, errors).orElse(null);
     }
 
     /** A setting that names a player only, or nobody. */
@@ -74,43 +70,8 @@ public record DefaultParties(@Nullable Party freeholdAuthority,
         if (setting == null) {
             return null;
         }
-        return resolveSetting(key, setting, PartyType.PLAYERS, resolver, errors)
+        return setting.resolve(key, PartyType.PLAYERS, resolver, errors)
                 .flatMap(Party::playerUuidOf)
                 .orElse(null);
-    }
-
-    /**
-     * Resolves one named party of an accepted type, as the console; a failure is added to
-     * {@code errors} and gives an empty result.
-     */
-    public static @NotNull Optional<Party> resolveSetting(@NotNull String key, @NotNull PartySetting setting,
-                                                           @NotNull Set<PartyType> accepted,
-                                                           @NotNull PartyResolver resolver,
-                                                           @NotNull List<String> errors) {
-        PartyType type = setting.type();
-        boolean mayBePlayer = type == null || type == PartyType.PLAYER;
-        if (mayBePlayer && setting.uuid() != null) {
-            return Optional.of(Party.personal(setting.uuid()));
-        }
-        String name = setting.name();
-        if (name == null || name.isBlank()) {
-            errors.add(key + " needs a name" + (mayBePlayer ? " or a uuid" : ""));
-            return Optional.empty();
-        }
-        PartyName partyName;
-        switch (PartyName.fromSetting(type, name)) {
-            case PartyName parsed -> partyName = parsed;
-            case PartyRefusal refusal -> {
-                errors.add(key + " could not be read: " + refusal.describe());
-                return Optional.empty();
-            }
-        }
-        return switch (resolver.resolve(partyName, accepted, null)) {
-            case PartyResolver.Resolution.Resolved resolved -> Optional.of(resolved.party());
-            case PartyRefusal refusal -> {
-                errors.add(key + " could not be resolved: " + refusal.describe());
-                yield Optional.empty();
-            }
-        };
     }
 }
