@@ -4,29 +4,22 @@ import com.google.common.util.concurrent.MoreExecutors;
 import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.ExecutorState;
 import io.github.md5sha256.realty.api.Party;
+import io.github.md5sha256.realty.economy.TestAccounts;
 import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
+import io.github.md5sha256.realty.localisation.PlainText;
 import io.github.md5sha256.realty.settings.DefaultParties;
 import net.kyori.adventure.text.Component;
 import org.bukkit.command.CommandSender;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicReference;
-import static io.github.md5sha256.realty.localisation.PlainText.plain;
-import static io.github.md5sha256.realty.economy.TestAccounts.account;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
+import org.mockito.ArgumentMatchers;
+import org.mockito.Mockito;
 
 class PartyArgumentsTest {
 
@@ -37,16 +30,16 @@ class PartyArgumentsTest {
     private static final ExecutorService DIRECT = MoreExecutors.newDirectExecutorService();
     private static final ExecutorState EXECUTORS = new ExecutorState(DIRECT, DIRECT, DIRECT);
 
-    private final PartyResolver resolver = mock(PartyResolver.class);
-    private final CommandSender sender = mock(CommandSender.class);
+    private final PartyResolver resolver = Mockito.mock(PartyResolver.class);
+    private final CommandSender sender = Mockito.mock(CommandSender.class);
     // A key with no text renders as the key itself.
     private final MessageContainer messages = new MessageContainer();
     private final AtomicReference<Party> resolved = new AtomicReference<>();
 
     private String onlyMessageSent() {
         ArgumentCaptor<Component> sent = ArgumentCaptor.forClass(Component.class);
-        verify(sender).sendMessage(sent.capture());
-        return plain(sent.getValue());
+        Mockito.verify(sender).sendMessage(sent.capture());
+        return PlainText.plain(sent.getValue());
     }
 
     private void resolveOrDefault(String typed, Party fallback) {
@@ -59,61 +52,61 @@ class PartyArgumentsTest {
 
     @Test
     void aName_resolvesTheNamedParty() {
-        when(resolver.resolve(new PartyName(PartyType.GOVERNMENT, "GovSecurity", null), PartyType.ALL, null))
+        Mockito.when(resolver.resolve(new PartyName.Typed(PartyType.GOVERNMENT, "GovSecurity"), PartyType.ALL, null))
                 .thenReturn(new PartyResolver.Resolution.Resolved(GOV_SECURITY));
         resolveOrDefault("gov:GovSecurity", DEFAULT_LANDLORD);
-        assertEquals(GOV_SECURITY, resolved.get());
-        verify(sender, never()).sendMessage(any(Component.class));
+        Assertions.assertEquals(GOV_SECURITY, resolved.get());
+        Mockito.verify(sender, Mockito.never()).sendMessage(ArgumentMatchers.any(Component.class));
     }
 
     @Test
     void aQuotedName_resolvesTheWholeName() {
-        when(resolver.resolve(new PartyName(null, "Acme Inc.", null), PartyType.ALL, null))
+        Mockito.when(resolver.resolve(new PartyName.Bare("Acme Inc."), PartyType.ALL, null))
                 .thenReturn(new PartyResolver.Resolution.Resolved(GOV_SECURITY));
         resolveOrDefault("\"Acme Inc.\"", DEFAULT_LANDLORD);
-        assertEquals(GOV_SECURITY, resolved.get());
+        Assertions.assertEquals(GOV_SECURITY, resolved.get());
     }
 
     @Test
     void anInvalidName_isRefusedBeforeAnyLookup() {
         resolveOrDefault("x:foo", DEFAULT_LANDLORD);
-        assertNull(resolved.get());
-        assertEquals(MessageKeys.PARTY_UNKNOWN_PREFIX, onlyMessageSent());
-        verifyNoInteractions(resolver);
+        Assertions.assertNull(resolved.get());
+        Assertions.assertEquals(MessageKeys.PARTY_UNKNOWN_PREFIX, onlyMessageSent());
+        Mockito.verifyNoInteractions(resolver);
     }
 
     @Test
     void resolveThen_passesTheAcceptedTypes() {
-        when(resolver.resolve(new PartyName(null, "Interior", null), PartyType.ACCOUNTS, null))
+        Mockito.when(resolver.resolve(new PartyName.Bare("Interior"), PartyType.ACCOUNTS, null))
                 .thenReturn(new PartyResolver.Resolution.Resolved(GOV_SECURITY));
         PartyArguments.resolveThen(resolver, EXECUTORS, messages, sender, "Interior", PartyType.ACCOUNTS,
                 resolved::set);
-        assertEquals(GOV_SECURITY, resolved.get());
+        Assertions.assertEquals(GOV_SECURITY, resolved.get());
     }
 
     @Test
     void aRefusal_isSentToTheSender() {
-        when(resolver.resolve(new PartyName(null, "Nobody", null), PartyType.ALL, null))
+        Mockito.when(resolver.resolve(new PartyName.Bare("Nobody"), PartyType.ALL, null))
                 .thenReturn(new PartyRefusal(MessageKeys.PARTY_NOT_FOUND, "Nobody"));
         resolveOrDefault("Nobody", DEFAULT_LANDLORD);
-        assertNull(resolved.get());
-        assertEquals(MessageKeys.PARTY_NOT_FOUND, onlyMessageSent());
+        Assertions.assertNull(resolved.get());
+        Assertions.assertEquals(MessageKeys.PARTY_NOT_FOUND, onlyMessageSent());
     }
 
     @Test
     void noNameAndNoDefault_isRefused() {
         resolveOrDefault(null, null);
-        assertNull(resolved.get());
-        assertEquals(MessageKeys.ERROR_DEFAULT_PARTY_UNRESOLVED, onlyMessageSent());
-        verifyNoInteractions(resolver);
+        Assertions.assertNull(resolved.get());
+        Assertions.assertEquals(MessageKeys.ERROR_DEFAULT_PARTY_UNRESOLVED, onlyMessageSent());
+        Mockito.verifyNoInteractions(resolver);
     }
 
     @Test
     void noName_usesTheResolvedDefault() {
         resolveOrDefault(null, DEFAULT_LANDLORD);
-        assertEquals(DEFAULT_LANDLORD, resolved.get());
-        verifyNoInteractions(resolver);
-        verify(sender, never()).sendMessage(any(Component.class));
+        Assertions.assertEquals(DEFAULT_LANDLORD, resolved.get());
+        Mockito.verifyNoInteractions(resolver);
+        Mockito.verify(sender, Mockito.never()).sendMessage(ArgumentMatchers.any(Component.class));
     }
 
     @Test
@@ -121,16 +114,16 @@ class PartyArgumentsTest {
         DefaultParties defaults = new DefaultParties(GOV_SECURITY, DEFAULT_LANDLORD, null, true, null, List.of());
         messages.setMessage(MessageKeys.ERROR_DEFAULT_PARTY_UNRESOLVED, "no default <role>");
 
-        assertTrue(PartyArguments.refuseUnresolvedTitleholder(messages, sender, defaults));
-        assertEquals("no default titleholder", onlyMessageSent());
+        Assertions.assertTrue(PartyArguments.refuseUnresolvedTitleholder(messages, sender, defaults));
+        Assertions.assertEquals("no default titleholder", onlyMessageSent());
     }
 
     @Test
     void absentDefaultTitleholder_isNotRefused() {
         DefaultParties defaults = new DefaultParties(GOV_SECURITY, DEFAULT_LANDLORD, null, false, null, List.of());
 
-        assertFalse(PartyArguments.refuseUnresolvedTitleholder(messages, sender, defaults));
-        verify(sender, never()).sendMessage(any(Component.class));
+        Assertions.assertFalse(PartyArguments.refuseUnresolvedTitleholder(messages, sender, defaults));
+        Mockito.verify(sender, Mockito.never()).sendMessage(ArgumentMatchers.any(Component.class));
     }
 
     // --- Messages ---
@@ -138,16 +131,16 @@ class PartyArgumentsTest {
     @Test
     void refusal_fillsTheNameAndTheRefusalsPlaceholders() {
         messages.setMessage(MessageKeys.PARTY_AMBIGUOUS_NAME, "<name>: <choices>");
-        String text = plain(PartyArguments.message(messages, new PartyRefusal(
+        String text = PlainText.plain(PartyArguments.message(messages, new PartyRefusal(
                 MessageKeys.PARTY_AMBIGUOUS_NAME, "Acme", Map.of(PartyPlaceholders.CHOICES, "plr:Acme, bus:Acme"))));
-        assertEquals("Acme: plr:Acme, bus:Acme", text);
+        Assertions.assertEquals("Acme: plr:Acme, bus:Acme", text);
     }
 
     @Test
     void invalid_fillsTheTextAsName() {
         messages.setMessage(MessageKeys.PARTY_UNKNOWN_PREFIX, "<name>: is not a type");
-        String text = plain(PartyArguments.message(messages,
+        String text = PlainText.plain(PartyArguments.message(messages,
                 new PartyRefusal(MessageKeys.PARTY_UNKNOWN_PREFIX, "x")));
-        assertEquals("x: is not a type", text);
+        Assertions.assertEquals("x: is not a type", text);
     }
 }

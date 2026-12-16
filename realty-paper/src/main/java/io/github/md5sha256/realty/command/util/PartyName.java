@@ -5,59 +5,86 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalInt;
 
 /**
- * A party name as a sender typed it: an optional {@link PartyType}, then either a name or an account
- * id. Exactly one of {@code name} and {@code accountId} is set, and an id is given only with no type
- * or an account type.
+ * A party name as a sender typed it: a name or an account id, with or without a {@link PartyType}.
  *
  * <ul>
- *   <li>{@code Steve}, {@code "Acme Inc."}: a bare name, looked up as every type a command accepts;</li>
- *   <li>{@code gov:Interior}, {@code bus:"Acme Inc."}: a name of one type;</li>
- *   <li>{@code #123}, {@code gov:#123}: an account id, its type checked when a prefix is given.</li>
+ *   <li>{@link Bare}: {@code Steve}, {@code "Acme Inc."}, looked up as every type a command accepts;</li>
+ *   <li>{@link Typed}: {@code gov:Interior}, {@code bus:"Acme Inc."}, a name of one type;</li>
+ *   <li>{@link Id}: {@code #123}, an account of any type;</li>
+ *   <li>{@link TypedId}: {@code gov:#123}, an account that must be of that type.</li>
  * </ul>
  *
  * <p>The text before the first {@code :} is a prefix, unless the argument starts with a quote. Text
  * inside quotes is always a name, never a prefix or an id. No player, firm or account name can
- * contain {@code "}, so there is no escape character. This class is the one reader of that grammar:
+ * contain {@code "}, so there is no escape character. This type is the one reader of that grammar:
  * {@link PartyNameParser} asks {@link #argumentLength} where an argument ends.</p>
  */
-public record PartyName(@Nullable PartyType type, @Nullable String name, @Nullable Integer accountId) {
+public sealed interface PartyName extends ParsedPartyName
+        permits PartyName.Bare, PartyName.Typed, PartyName.Id, PartyName.TypedId {
 
-    public PartyName {
-        if ((name == null) == (accountId == null)) {
-            throw new IllegalArgumentException("A party name has exactly one of a name and an account id");
-        }
-        if (accountId != null && type != null && type.accountKind() == null) {
-            throw new IllegalArgumentException(type + " is named by its name, not by an account id");
+    record Bare(@NotNull String name) implements PartyName {
+        @Override
+        public @NotNull String shown() {
+            return name;
         }
     }
 
-    /** What {@link #parse} gives: a valid name, or a {@link PartyRefusal} saying why it is not one. */
-    public sealed interface Parsed permits Parsed.Valid, PartyRefusal {
-        record Valid(@NotNull PartyName name) implements Parsed {}
+    record Typed(@NotNull PartyType type, @NotNull String name) implements PartyName {
+        @Override
+        public @NotNull String shown() {
+            return name;
+        }
     }
+
+    record Id(int accountId) implements PartyName {
+        @Override
+        public @NotNull String shown() {
+            return "#" + accountId;
+        }
+    }
+
+    /** @param type an account type: a player or a group is named by its name, not by an id */
+    record TypedId(@NotNull PartyType type, int accountId) implements PartyName {
+
+        public TypedId {
+            if (type.accountKind().isEmpty()) {
+                throw new IllegalArgumentException(type + " is named by its name, not by an account id");
+            }
+        }
+
+        @Override
+        public @NotNull String shown() {
+            return "#" + accountId;
+        }
+    }
+
+    /** How the name shows in a refusal: the name, or {@code #<id>}. */
+    @NotNull String shown();
 
     /** Parses what a sender typed. Does no I/O. */
-    public static @NotNull Parsed parse(@NotNull String typed) {
+    static @NotNull ParsedPartyName parse(@NotNull String typed) {
         int colon = prefixColon(typed);
         if (colon < 0) {
             return parseBody(null, typed, typed);
         }
         String prefix = typed.substring(0, colon);
-        PartyType type = PartyType.byPrefix(prefix);
-        if (type == null) {
+        Optional<PartyType> type = PartyType.byPrefix(prefix);
+        if (type.isEmpty()) {
             return new PartyRefusal(MessageKeys.PARTY_UNKNOWN_PREFIX, prefix,
                     Map.of(PartyPlaceholders.TYPES, PartyType.prefixes(PartyType.ALL)));
         }
-        return parseBody(type, typed.substring(colon + 1), typed);
+        return parseBody(type.get(), typed.substring(colon + 1), typed);
     }
 
     /**
      * A party in settings.yml or fees.yml: the type from {@code type:}, and the whole {@code name:}
      * value. A value needs no quotes, even with a space; with no {@code type:}, a prefix in it counts.
      */
-    public static @NotNull Parsed fromSetting(@Nullable PartyType type, @NotNull String name) {
+    static @NotNull ParsedPartyName fromSetting(@Nullable PartyType type, @NotNull String name) {
         return type == null ? parse(name) : parseBody(type, name, name);
     }
 
@@ -66,7 +93,7 @@ public record PartyName(@Nullable PartyType type, @Nullable String name, @Nullab
      * up to its closing quote, with or without a prefix. A malformed quote is read up to the next
      * space after it, or to the end, so that {@link #parse} refuses it with its own message.
      */
-    public static int argumentLength(@NotNull String remaining) {
+    static int argumentLength(@NotNull String remaining) {
         int wordEnd = nextWhitespace(remaining, 0);
         String word = remaining.substring(0, wordEnd);
         int quote = prefixColon(word) + 1;
@@ -77,13 +104,8 @@ public record PartyName(@Nullable PartyType type, @Nullable String name, @Nullab
         return close < 0 ? remaining.length() : nextWhitespace(remaining, close + 1);
     }
 
-    /** How the name shows in a refusal: the name, or {@code #<id>}. */
-    public @NotNull String shown() {
-        return name != null ? name : "#" + accountId;
-    }
-
     /** Wraps {@code name} in quotes when it has a space, so that it can be typed as one argument. */
-    public static @NotNull String quoteIfNeeded(@NotNull String name) {
+    static @NotNull String quoteIfNeeded(@NotNull String name) {
         return name.contains(" ") ? "\"" + name + "\"" : name;
     }
 
@@ -95,17 +117,17 @@ public record PartyName(@Nullable PartyType type, @Nullable String name, @Nullab
     /**
      * The part after any prefix: a quoted name, an id, or a plain name.
      *
+     * @param type  the prefix's type; {@code null} when there is no prefix
      * @param typed the whole text, which an empty name is reported as
      */
-    private static @NotNull Parsed parseBody(@Nullable PartyType type, @NotNull String body, @NotNull String typed) {
+    private static @NotNull ParsedPartyName parseBody(@Nullable PartyType type, @NotNull String body,
+                                                      @NotNull String typed) {
         if (body.startsWith("\"")) {
             if (body.indexOf('"', 1) != body.length() - 1) {
                 return new PartyRefusal(MessageKeys.PARTY_UNCLOSED_QUOTE, body);
             }
             String quoted = body.substring(1, body.length() - 1);
-            return quoted.isBlank()
-                    ? new PartyRefusal(MessageKeys.PARTY_EMPTY_NAME, typed)
-                    : new Parsed.Valid(new PartyName(type, quoted, null));
+            return quoted.isBlank() ? new PartyRefusal(MessageKeys.PARTY_EMPTY_NAME, typed) : named(type, quoted);
         }
         if (body.indexOf('"') >= 0) {
             return new PartyRefusal(MessageKeys.PARTY_UNCLOSED_QUOTE, body);
@@ -114,28 +136,21 @@ public record PartyName(@Nullable PartyType type, @Nullable String name, @Nullab
             return new PartyRefusal(MessageKeys.PARTY_EMPTY_NAME, typed);
         }
         if (!body.startsWith("#")) {
-            return new Parsed.Valid(new PartyName(type, body, null));
+            return named(type, body);
         }
         // No player, group, firm or account name can contain #, so # always means an id.
-        if (type != null && type.accountKind() == null) {
+        if (type != null && type.accountKind().isEmpty()) {
             return new PartyRefusal(MessageKeys.PARTY_NAME_NOT_ID, body);
         }
-        Integer id = parseId(body.substring(1));
-        return id == null
-                ? new PartyRefusal(MessageKeys.PARTY_INVALID_ID, body)
-                : new Parsed.Valid(new PartyName(type, null, id));
+        OptionalInt id = Digits.parse(body.substring(1));
+        if (id.isEmpty()) {
+            return new PartyRefusal(MessageKeys.PARTY_INVALID_ID, body);
+        }
+        return type == null ? new Id(id.getAsInt()) : new TypedId(type, id.getAsInt());
     }
 
-    /** Digits only, so that {@code #+5} and {@code #-5} are not ids. */
-    private static @Nullable Integer parseId(@NotNull String digits) {
-        if (digits.isEmpty() || !digits.chars().allMatch(c -> c >= '0' && c <= '9')) {
-            return null;
-        }
-        try {
-            return Integer.parseInt(digits);
-        } catch (NumberFormatException tooLarge) {
-            return null;
-        }
+    private static @NotNull PartyName named(@Nullable PartyType type, @NotNull String name) {
+        return type == null ? new Bare(name) : new Typed(type, name);
     }
 
     private static int nextWhitespace(@NotNull String text, int from) {

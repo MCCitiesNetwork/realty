@@ -4,12 +4,15 @@ import io.github.md5sha256.realty.command.util.FirmLookup;
 import io.paradaux.treasury.api.BusinessAccountLookup;
 import org.bukkit.Server;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
+
+import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.logging.Logger;
 
 /**
  * Finds firms through the {@link BusinessAccountLookup} that the Business plugin registers. The
- * service is looked up at each call, because Business enables after Realty and can be reloaded.
- * Build it only when Treasury is installed.
+ * service is looked up at each {@link #current()}, because Business enables after Realty and can be
+ * reloaded. Build it only when Treasury is installed.
  */
 public final class BusinessFirmLookup implements FirmLookup {
 
@@ -19,18 +22,29 @@ public final class BusinessFirmLookup implements FirmLookup {
         this.server = server;
     }
 
-    @Override
-    public boolean isAvailable() {
-        return lookup() != null;
+    /**
+     * Whether the installed Treasury has {@link BusinessAccountLookup}. A Treasury from before it
+     * still runs Realty, and a firm is then named by {@code #<id>}; {@code logger} says so.
+     */
+    public static boolean isSupported(@NotNull Logger logger) {
+        try {
+            return BusinessAccountLookup.class.getName() != null;
+        } catch (NoClassDefFoundError ex) {
+            logger.warning("This Treasury cannot find a firm by its name; name a business account by #<id>"
+                    + " until Treasury is updated.");
+            return false;
+        }
     }
 
     @Override
-    public @Nullable Integer defaultAccountId(@NotNull String firmName) {
-        BusinessAccountLookup lookup = lookup();
-        return lookup != null ? lookup.findDefaultAccount(firmName) : null;
-    }
-
-    private @Nullable BusinessAccountLookup lookup() {
-        return server.getServicesManager().load(BusinessAccountLookup.class);
+    public @NotNull Optional<Firms> current() {
+        BusinessAccountLookup lookup = server.getServicesManager().load(BusinessAccountLookup.class);
+        if (lookup == null) {
+            return Optional.empty();
+        }
+        return Optional.of(firmName -> {
+            Integer id = lookup.findDefaultAccount(firmName);
+            return id != null ? OptionalInt.of(id) : OptionalInt.empty();
+        });
     }
 }

@@ -9,6 +9,7 @@ import io.paradaux.treasury.model.economy.AccountType;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Optional;
 import java.util.List;
 
 /**
@@ -63,7 +64,7 @@ public final class PartyWallets {
         if (account.isArchived()) {
             throw new WalletUnavailable("Account #" + accountId + " is archived");
         }
-        if (TreasuryAccountKinds.of(account.getAccountType()) != storedKind) {
+        if (!TreasuryAccountKinds.of(account.getAccountType()).equals(Optional.of(storedKind))) {
             throw new WalletUnavailable("Account #" + accountId + " is no longer a "
                     + PartyType.of(storedKind).typeName() + " account");
         }

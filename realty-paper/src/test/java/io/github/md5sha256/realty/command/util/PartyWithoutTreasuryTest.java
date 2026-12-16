@@ -1,11 +1,13 @@
 package io.github.md5sha256.realty.command.util;
 
-import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.Test;
-
 import io.github.md5sha256.realty.api.RealtyBackend;
 import org.bukkit.Server;
 import org.incendo.cloud.context.CommandInput;
+import org.incendo.cloud.paper.util.sender.Source;
+import org.incendo.cloud.suggestion.SuggestionProvider;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
+
 import java.io.File;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -94,7 +96,7 @@ class PartyWithoutTreasuryTest {
             PartySuggestions suggestions = new PartySuggestions(empty(Server.class), null,
                     empty(RealtyBackend.class), DIRECT, Clock.systemUTC());
             List<Object> results = new ArrayList<>();
-            for (var provider : List.of(suggestions.parties(), suggestions.accounts(), suggestions.groups())) {
+            for (SuggestionProvider<Source> provider : List.of(suggestions.parties(), suggestions.accounts(), suggestions.groups())) {
                 results.add(List.copyOf((Collection<?>) provider.suggestionsFuture(null,
                         CommandInput.empty()).join()));
             }
@@ -107,7 +109,7 @@ class PartyWithoutTreasuryTest {
             List<String> keys = new ArrayList<>();
             for (String typed : List.of("Steve", "plr:Steve", "gov:Interior", "bus:Acme", "sys:Mint",
                     "grp:mayors", "#12", "gov:#12")) {
-                PartyName name = ((PartyName.Parsed.Valid) PartyName.parse(typed)).name();
+                PartyName name = (PartyName) PartyName.parse(typed);
                 keys.add(((PartyRefusal) resolver.resolve(name, PartyType.ALL, null)).messageKey());
             }
             return keys;

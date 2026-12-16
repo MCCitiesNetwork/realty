@@ -1,14 +1,14 @@
 package io.github.md5sha256.realty.command;
 
+import io.github.md5sha256.realty.localisation.ShippedMessages;
 import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
+import io.github.md5sha256.realty.localisation.PlainText;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-
-import static io.github.md5sha256.realty.localisation.PlainText.plain;
 
 class PartyNameMessagesTest {
 
@@ -35,7 +35,7 @@ class PartyNameMessagesTest {
 
     @Test
     void unknownPrefixListsTheValidOnes() {
-        String text = plain(MESSAGES.messageFor(MessageKeys.PARTY_UNKNOWN_PREFIX,
+        String text = PlainText.plain(MESSAGES.messageFor(MessageKeys.PARTY_UNKNOWN_PREFIX,
                 Placeholder.unparsed("name", "g"),
                 Placeholder.unparsed("types", "plr:, gov:, bus:, sys:, grp:")));
         Assertions.assertTrue(text.contains("g:"), text);
@@ -45,7 +45,7 @@ class PartyNameMessagesTest {
 
     @Test
     void literalPlaceholdersShowAsText() {
-        String text = plain(MESSAGES.messageFor(MessageKeys.PARTY_NAME_NOT_ID,
+        String text = PlainText.plain(MESSAGES.messageFor(MessageKeys.PARTY_NAME_NOT_ID,
                 Placeholder.unparsed("name", "#1")));
         Assertions.assertTrue(text.contains("#1"), text);
         Assertions.assertTrue(text.contains("grp:<name>"), text);
@@ -53,7 +53,7 @@ class PartyNameMessagesTest {
 
     @Test
     void ambiguousNameListsTheChoices() {
-        String text = plain(MESSAGES.messageFor(MessageKeys.PARTY_AMBIGUOUS_NAME,
+        String text = PlainText.plain(MESSAGES.messageFor(MessageKeys.PARTY_AMBIGUOUS_NAME,
                 Placeholder.unparsed("name", "Acme"),
                 Placeholder.unparsed("choices", "plr:Acme, bus:Acme")));
         Assertions.assertTrue(text.contains("plr:Acme, bus:Acme"), text);
@@ -61,7 +61,7 @@ class PartyNameMessagesTest {
 
     @Test
     void notAcceptedListsTheTypes() {
-        String text = plain(MESSAGES.messageFor(MessageKeys.PARTY_NOT_ACCEPTED,
+        String text = PlainText.plain(MESSAGES.messageFor(MessageKeys.PARTY_NOT_ACCEPTED,
                 Placeholder.unparsed("name", "Steve"),
                 Placeholder.unparsed("types", "gov:, bus:, sys:")));
         Assertions.assertTrue(text.contains("Steve"), text);
@@ -70,7 +70,7 @@ class PartyNameMessagesTest {
 
     @Test
     void consoleNeedsIdShowsTheType() {
-        String text = plain(MESSAGES.messageFor(MessageKeys.PARTY_CONSOLE_NEEDS_ID,
+        String text = PlainText.plain(MESSAGES.messageFor(MessageKeys.PARTY_CONSOLE_NEEDS_ID,
                 Placeholder.unparsed("name", "Mint"),
                 Placeholder.unparsed("type", "system")));
         Assertions.assertTrue(text.contains("system"), text);
@@ -86,7 +86,7 @@ class PartyNameMessagesTest {
             MessageKeys.PARTY_CONSOLE_NEEDS_ID
     })
     void typedRefusalsHaveNoUnfilledTag(String key) {
-        String text = plain(MESSAGES.messageFor(key,
+        String text = PlainText.plain(MESSAGES.messageFor(key,
                 Placeholder.unparsed("name", "Acme"),
                 Placeholder.unparsed("type", "business")));
         Assertions.assertFalse(text.contains("<type>") || text.contains("<name>"), text);
@@ -102,7 +102,7 @@ class PartyNameMessagesTest {
             MessageKeys.PARTY_PLAYER_NOT_FOUND
     })
     void nameOnlyRefusalsHaveNoUnfilledTag(String key) {
-        String text = plain(MESSAGES.messageFor(key, Placeholder.unparsed("name", "#5")));
+        String text = PlainText.plain(MESSAGES.messageFor(key, Placeholder.unparsed("name", "#5")));
         // Some show <name> as text, to say what to write; none needs another placeholder.
         Assertions.assertFalse(text.contains("<type>") || text.contains("<choices>"), text);
     }

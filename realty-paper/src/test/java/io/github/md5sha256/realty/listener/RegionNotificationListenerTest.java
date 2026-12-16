@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.listener;
 
+import io.github.md5sha256.realty.localisation.ShippedMessages;
 import com.google.common.util.concurrent.MoreExecutors;
 import com.sk89q.worldguard.protection.regions.ProtectedRegion;
 import io.github.md5sha256.realty.api.AccountKind;
@@ -29,6 +30,7 @@ import io.github.md5sha256.realty.api.event.ScheduledSubregionDeletedEvent;
 import io.github.md5sha256.realty.api.event.RegionRentedEvent;
 import io.github.md5sha256.realty.event.RealtyEventDispatch;
 import io.github.md5sha256.realty.localisation.MessageContainer;
+import io.github.md5sha256.realty.localisation.PlainText;
 import io.github.md5sha256.realty.notify.PartyRecipients;
 import io.github.md5sha256.realty.settings.AccountManagers;
 import io.github.md5sha256.realty.settings.Settings;
@@ -57,7 +59,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Logger;
 
-import static io.github.md5sha256.realty.localisation.PlainText.plain;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -98,7 +99,7 @@ class RegionNotificationListenerTest {
         ExecutorService sameThread = MoreExecutors.newDirectExecutorService();
         Settings settings = new Settings(null, null, null, null, new SimpleDateFormat("yyyy"),
                 0, 0, 0, 0, List.of(), null, 0, 0, 0, 0, AccountManagers.MEMBERS);
-        listener = new RegionNotificationListener(events, shippedMessages(),
+        listener = new RegionNotificationListener(events, ShippedMessages.load(),
                 new PartyNames(server, null, Clock.systemUTC()),
                 new PartyRecipients(server, treasury, vaultPermission, new AtomicReference<>(settings)),
                 new ExecutorState(Runnable::run, sameThread, sameThread), new AtomicReference<>(settings), logger);
@@ -198,23 +199,8 @@ class RegionNotificationListenerTest {
         Assertions.assertEquals(List.of(TENANT), captor.getValue().getTargets());
     }
 
-    private static MessageContainer shippedMessages() {
-        MessageContainer messages = new MessageContainer();
-        try (java.io.InputStream in = RegionNotificationListenerTest.class.getResourceAsStream("/messages.yml")) {
-            Assertions.assertNotNull(in);
-            messages.load(org.spongepowered.configurate.yaml.YamlConfigurationLoader.builder()
-                    .source(() -> new java.io.BufferedReader(new java.io.InputStreamReader(in,
-                            java.nio.charset.StandardCharsets.UTF_8)))
-                    .build()
-                    .load());
-        } catch (java.io.IOException ex) {
-            throw new java.io.UncheckedIOException(ex);
-        }
-        return messages;
-    }
-
     private static String noticeText(RealtyNotificationEvent notice) {
-        return plain(notice.getMessage());
+        return PlainText.plain(notice.getMessage());
     }
 
     private List<RealtyNotificationEvent> notices(int count) {

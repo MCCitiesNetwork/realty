@@ -1,14 +1,14 @@
 package io.github.md5sha256.realty.command;
 
+import io.github.md5sha256.realty.localisation.ShippedMessages;
 import io.github.md5sha256.realty.command.util.ExtensionCap;
 import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
+import io.github.md5sha256.realty.localisation.PlainText;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-
-import static io.github.md5sha256.realty.localisation.PlainText.plain;
 
 class ExtensionCapMessagesTest {
 
@@ -26,14 +26,14 @@ class ExtensionCapMessagesTest {
 
     @Test
     void countAboveTheCapNamesTheCap() {
-        String text = plain(new ExtensionCap.AtMost(5).refusal(MESSAGES, 6).orElseThrow());
+        String text = PlainText.plain(new ExtensionCap.AtMost(5).refusal(MESSAGES, 6).orElseThrow());
         Assertions.assertTrue(text.contains("5"), text);
         Assertions.assertFalse(text.contains("unlimited"), text);
     }
 
     @Test
     void unlimitedIsRefusedWithItsOwnMessage() {
-        String text = plain(new ExtensionCap.AtMost(5).refusal(MESSAGES, -1).orElseThrow());
+        String text = PlainText.plain(new ExtensionCap.AtMost(5).refusal(MESSAGES, -1).orElseThrow());
         Assertions.assertTrue(text.contains("unlimited"), text);
         Assertions.assertTrue(text.contains("5"), text);
     }

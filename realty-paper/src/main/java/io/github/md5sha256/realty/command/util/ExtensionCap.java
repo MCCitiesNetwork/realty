@@ -11,7 +11,6 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Optional;
-import java.util.OptionalInt;
 
 /**
  * How many extensions a player may give a lease. A player holding {@link #UNLIMITED_NODE} may give
@@ -61,7 +60,7 @@ public sealed interface ExtensionCap {
             if (!info.getValue() || !info.getPermission().startsWith(NODE_PREFIX)) {
                 continue;
             }
-            max = Math.max(max, parseCount(info.getPermission().substring(NODE_PREFIX.length())).orElse(0));
+            max = Math.max(max, Digits.parse(info.getPermission().substring(NODE_PREFIX.length())).orElse(0));
         }
         return new AtMost(max);
     }
@@ -81,17 +80,5 @@ public sealed interface ExtensionCap {
                                                          @Nullable Integer current) {
         boolean raises = current != null && (requested < 0 || requested > current);
         return raises ? refusal(messages, requested) : Optional.empty();
-    }
-
-    /** The count a node's suffix names; empty when it is not a count. */
-    private static @NotNull OptionalInt parseCount(@NotNull String suffix) {
-        if (suffix.isEmpty() || !suffix.chars().allMatch(c -> c >= '0' && c <= '9')) {
-            return OptionalInt.empty();
-        }
-        try {
-            return OptionalInt.of(Integer.parseInt(suffix));
-        } catch (NumberFormatException ex) {
-            return OptionalInt.empty();
-        }
     }
 }

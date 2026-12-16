@@ -12,11 +12,11 @@ import org.bukkit.Server;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import java.util.ArrayList;
-import java.util.EnumSet;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
+import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -66,32 +66,26 @@ public final class PartyResolver {
      */
     public @NotNull Resolution resolve(@NotNull PartyName name, @NotNull Set<PartyType> accepted,
                                        @Nullable UUID sender) {
-        String shown = name.shown();
-        PartyType type = name.type();
-        if (type != null && !accepted.contains(type)) {
-            return notAccepted(accepted, shown);
-        }
-        Integer accountId = name.accountId();
-        // Without Treasury, only the types that need no account can be named; a bare name is then
-        // looked up as those alone, the same way as with Treasury.
-        Set<PartyType> usable = treasury != null ? accepted : withoutTreasury(accepted);
-        if (treasury == null && (accountId != null || type != null && type.needsTreasury() || usable.isEmpty())) {
-            return new PartyRefusal(MessageKeys.PARTY_REQUIRES_TREASURY, shown);
-        }
-        if (accountId != null) {
-            return resolveId(accountId, type, accepted, shown);
-        }
-        String text = Objects.requireNonNull(name.name(), "a party name has a name or an account id");
-        Lookups lookups = new Lookups(sender);
-        return type == null ? resolveBare(text, usable, lookups) : resolveOne(type, text, lookups);
-    }
-
-    private static @NotNull Set<PartyType> withoutTreasury(@NotNull Set<PartyType> accepted) {
-        return accepted.stream().filter(type -> !type.needsTreasury())
-                .collect(Collectors.toCollection(() -> EnumSet.noneOf(PartyType.class)));
+        return switch (name) {
+            case PartyName.Bare bare -> resolveBare(bare.name(), accepted, sender);
+            case PartyName.Typed typed -> resolveTyped(typed.type(), typed.name(), accepted, sender);
+            case PartyName.Id id -> resolveId(id.accountId(), null, accepted, id.shown());
+            case PartyName.TypedId id -> resolveId(id.accountId(), id.type(), accepted, id.shown());
+        };
     }
 
     // --- By name ---
+
+    private @NotNull Resolution resolveTyped(@NotNull PartyType type, @NotNull String name,
+                                             @NotNull Set<PartyType> accepted, @Nullable UUID sender) {
+        if (!accepted.contains(type)) {
+            return notAccepted(accepted, name);
+        }
+        if (treasury == null && type != PartyType.PLAYER) {
+            return new PartyRefusal(MessageKeys.PARTY_REQUIRES_TREASURY, name);
+        }
+        return resolveOne(type, name, new Lookups(sender));
+    }
 
     private @NotNull Resolution resolveOne(@NotNull PartyType type, @NotNull String name, @NotNull Lookups lookups) {
         Resolution found = find(type, name, lookups, true);
@@ -99,28 +93,30 @@ public final class PartyResolver {
     }
 
     private @NotNull Resolution resolveBare(@NotNull String name, @NotNull Set<PartyType> accepted,
-                                            @NotNull Lookups lookups) {
-        List<PartyType> matchedTypes = new ArrayList<>();
-        Resolution only = null;
+                                            @Nullable UUID sender) {
+        // Without Treasury, only a player can be found, the same way as with Treasury.
+        Set<PartyType> usable = treasury != null ? accepted
+                : accepted.contains(PartyType.PLAYER) ? PartyType.PLAYERS : Set.of();
+        if (usable.isEmpty()) {
+            return new PartyRefusal(MessageKeys.PARTY_REQUIRES_TREASURY, name);
+        }
+        Lookups lookups = new Lookups(sender);
+        Map<PartyType, Resolution> matches = new EnumMap<>(PartyType.class);
         // Every accepted type is tried, because a name is safe to use only when no other type has it.
-        for (PartyType type : PartyType.values()) {
-            if (!accepted.contains(type)) {
-                continue;
-            }
+        for (PartyType type : usable) {
             Resolution match = find(type, name, lookups, false);
             if (match != null) {
-                matchedTypes.add(type);
-                only = match;
+                matches.put(type, match);
             }
         }
-        if (only == null) {
+        if (matches.isEmpty()) {
             return new PartyRefusal(MessageKeys.PARTY_NOT_FOUND, name);
         }
-        if (matchedTypes.size() > 1) {
-            String choices = matchedTypes.stream().map(type -> type.typed(name)).collect(Collectors.joining(", "));
+        if (matches.size() > 1) {
+            String choices = matches.keySet().stream().map(type -> type.typed(name)).collect(Collectors.joining(", "));
             return new PartyRefusal(MessageKeys.PARTY_AMBIGUOUS_NAME, name, Map.of(PartyPlaceholders.CHOICES, choices));
         }
-        return only;
+        return matches.values().iterator().next();
     }
 
     /**
@@ -138,9 +134,9 @@ public final class PartyResolver {
             }
             case GOVERNMENT -> found(treasury.getGovernmentAccountByName(name), AccountKind.GOVERNMENT, name,
                     includeArchived);
-            case BUSINESS -> searchesOwnAccounts(type, lookups)
+            case BUSINESS -> lookups.firms == null
                     ? findOwn(name, AccountKind.BUSINESS, lookups, includeArchived)
-                    : found(firmAccount(name), AccountKind.BUSINESS, name, includeArchived);
+                    : found(firmAccount(lookups.firms, name), AccountKind.BUSINESS, name, includeArchived);
             case SYSTEM -> findOwn(name, AccountKind.SYSTEM, lookups, includeArchived);
             case GROUP -> {
                 Party.Group group = backend.findGroupParty(name);
@@ -156,7 +152,7 @@ public final class PartyResolver {
      * Treasury does not, so that a released firm name cannot reach an archived firm's accounts.
      */
     private static boolean searchesOwnAccounts(@NotNull PartyType type, @NotNull Lookups lookups) {
-        return type == PartyType.SYSTEM || type == PartyType.BUSINESS && !lookups.firmsAvailable;
+        return type == PartyType.SYSTEM || type == PartyType.BUSINESS && lookups.firms == null;
     }
 
     private @Nullable UUID findPlayer(@NotNull String name) {
@@ -168,9 +164,9 @@ public final class PartyResolver {
         return offline != null && offline.hasPlayedBefore() ? offline.getUniqueId() : null;
     }
 
-    private @Nullable Account firmAccount(@NotNull String name) {
-        Integer id = firms.defaultAccountId(name);
-        return id != null ? treasury.getAccountById(id) : null;
+    private @Nullable Account firmAccount(@NotNull FirmLookup.Firms firms, @NotNull String name) {
+        OptionalInt id = firms.defaultAccountId(name);
+        return id.isPresent() ? treasury.getAccountById(id.getAsInt()) : null;
     }
 
     private @Nullable Resolution found(@Nullable Account account, @NotNull AccountKind kind, @NotNull String name,
@@ -184,7 +180,7 @@ public final class PartyResolver {
     private @Nullable Resolution findOwn(@NotNull String name, @NotNull AccountKind kind, @NotNull Lookups lookups,
                                          boolean includeArchived) {
         List<Account> matches = lookups.ownAccounts().stream()
-                .filter(account -> TreasuryAccountKinds.of(account.getAccountType()) == kind)
+                .filter(account -> TreasuryAccountKinds.of(account.getAccountType()).equals(Optional.of(kind)))
                 .filter(account -> name.equalsIgnoreCase(account.getDisplayName()))
                 .filter(account -> includeArchived || !account.isArchived())
                 .toList();
@@ -213,14 +209,21 @@ public final class PartyResolver {
     /** {@code #<id>}, or {@code gov:#<id>} and the like, which must then be of that type. */
     private @NotNull Resolution resolveId(int accountId, @Nullable PartyType type, @NotNull Set<PartyType> accepted,
                                           @NotNull String shown) {
+        if (type != null && !accepted.contains(type)) {
+            return notAccepted(accepted, shown);
+        }
+        if (treasury == null) {
+            return new PartyRefusal(MessageKeys.PARTY_REQUIRES_TREASURY, shown);
+        }
         Account account = treasury.getAccountById(accountId);
         if (account == null) {
             return new PartyRefusal(MessageKeys.PARTY_UNKNOWN_ID, shown);
         }
-        AccountKind kind = TreasuryAccountKinds.of(account.getAccountType());
-        if (kind == null) {
+        Optional<AccountKind> found = TreasuryAccountKinds.of(account.getAccountType());
+        if (found.isEmpty()) {
             return new PartyRefusal(MessageKeys.PARTY_PERSONAL_ACCOUNT_ID, shown);
         }
+        AccountKind kind = found.get();
         PartyType actual = PartyType.of(kind);
         if (type != null && type != actual) {
             return refused(MessageKeys.PARTY_TYPE_MISMATCH, shown, type);
@@ -250,7 +253,7 @@ public final class PartyResolver {
     /** @return {@code party}, unless the account is not of {@code wanted} or cannot hold a role */
     private static @NotNull Resolution checkKind(@NotNull Account account, @NotNull AccountKind wanted,
                                                  @NotNull String name, @NotNull Party party) {
-        if (TreasuryAccountKinds.of(account.getAccountType()) != wanted) {
+        if (!TreasuryAccountKinds.of(account.getAccountType()).equals(Optional.of(wanted))) {
             return refused(MessageKeys.PARTY_TYPE_MISMATCH, name, PartyType.of(wanted));
         }
         return checkAvailable(account, name, party);
@@ -283,13 +286,13 @@ public final class PartyResolver {
     private final class Lookups {
 
         private final @Nullable UUID sender;
-        /** Read once, so that every type sees the same answer while Business enables or disables. */
-        private final boolean firmsAvailable;
+        /** Business's firms, read once, so that every type sees Business in the same state; null without it. */
+        private final FirmLookup.@Nullable Firms firms;
         private @Nullable List<Account> ownAccounts;
 
         Lookups(@Nullable UUID sender) {
             this.sender = sender;
-            this.firmsAvailable = firms.isAvailable();
+            this.firms = PartyResolver.this.firms.current().orElse(null);
         }
 
         @NotNull List<Account> ownAccounts() {

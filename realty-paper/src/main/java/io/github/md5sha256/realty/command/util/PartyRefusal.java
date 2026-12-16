@@ -16,7 +16,7 @@ import java.util.TreeMap;
  */
 public record PartyRefusal(@NotNull String messageKey, @NotNull String name,
                            @NotNull Map<String, String> placeholders)
-        implements PartyName.Parsed, PartyResolver.Resolution {
+        implements ParsedPartyName, PartyResolver.Resolution {
 
     public PartyRefusal {
         placeholders = Map.copyOf(placeholders);

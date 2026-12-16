@@ -106,6 +106,10 @@ Each of these loses `--government`, `--business`, `--system` and `--group`. The 
 | `/realty list [name]` (and its category forms) | the party listed |
 | `/realty group map <group> <account>` | the group's account |
 
+The page links of `/realty list` name the party already found in a form one lookup finds again
+(`gov:#12`, `grp:mayors`, `plr:Steve`), not the name as typed, which may be a bare name that every
+type is searched for on each click (`ListCommand.linkName`).
+
 `--titleholder` on `create freehold` and `register freehold` stays a player argument. A non-player
 titleholder is stage 2 of treasury parties. Because each name now carries its own type, the
 stage 1 rule that one type flag covers the whole command no longer exists, and stage 2 needs no
@@ -146,11 +150,10 @@ no other type has it. Archived accounts and firms that are no longer live are no
 never make a name ambiguous. An archived account can still be named by `#<id>`, and is refused with
 today's `party.archived-account`.
 
-Without Treasury, only players are looked up, as today: a bare name is looked up as the accepted
-types that need no Treasury (`PartyType.needsTreasury`), which is players alone, by the same path
-as with Treasury. A bare name that is no player is therefore refused with `party.not-found`, as it
-is with Treasury; `plr:Ghost` is refused with `party.player-not-found`. Where no accepted type
-needs no Treasury, as under `group map`, the name is refused with `party.requires-treasury`.
+Without Treasury, only players are looked up, as today: a bare name is looked up as a player alone,
+if the argument takes players, by the same path as with Treasury. A bare name that is no player is therefore refused with `party.not-found`, as it
+is with Treasury; `plr:Ghost` is refused with `party.player-not-found`. Where the argument takes no
+players, as under `group map`, the name is refused with `party.requires-treasury`.
 
 **Why refuse rather than prefer one type:** Treasury's account resolution policy (upstream
 PAR-144) is that an untyped name matching both a known player and an active government account
@@ -176,12 +179,15 @@ All in `realty-paper`, package `io.github.md5sha256.realty.command.util` unless 
 - **`PartyType`** replaces `PartyFlag`. Values: `PLAYER`, `GOVERNMENT`, `BUSINESS`, `SYSTEM`,
   `GROUP`, each with its prefix (`plr`, `gov`, `bus`, `sys`, `grp`). `settings.yml` keeps reading
   `type: government` and the other lower-case names into it. `player` becomes a valid `type` too.
-- **`PartyName`**, a new record parsed from what the sender typed:
-  `PartyName(@Nullable PartyType type, @Nullable String name, @Nullable Integer accountId)`.
-  Exactly one of `name` and `accountId` is set, and an id only with no type or an account type; the
-  record's constructor enforces both. `PartyName.parse(String)` returns a sealed `PartyName.Parsed`
-  with two cases, `Valid(PartyName)` and `PartyRefusal(String messageKey, String name, Map
-  placeholders)`, where `name` is the part at fault and fills `<name>`. It does no I/O and is unit-tested on its own.
+  Each type states its prefix and its name (`typeName`) itself rather than deriving them from the
+  constant's name. `byPrefix` and `accountKind` return `Optional`: no public method of this change
+  returns `null`, as the project asks of public API.
+- **`PartyName`**, a new sealed interface for what the sender typed, with one record per form, so
+  that no component is ever `null`: `Bare(name)`, `Typed(type, name)`, `Id(accountId)` and
+  `TypedId(type, accountId)`, whose constructor refuses a type that is not an account type.
+  `PartyName.parse(String)` returns a sealed `ParsedPartyName`, which is either a `PartyName` or a
+  `PartyRefusal(String messageKey, String name, Map placeholders)`, where `name` is the part at
+  fault and fills `<name>`. The resolver switches over the four forms. It does no I/O and is unit-tested on its own.
   `PartyName.argumentLength(String)` says where an argument ends (see `PartyNameParser`), so that
   one class reads the whole grammar.
 - **`PartyResolver.resolve(PartyName, Set<PartyType> accepted, @Nullable UUID sender)`** replaces
@@ -200,8 +206,12 @@ All in `realty-paper`, package `io.github.md5sha256.realty.command.util` unless 
   - `GOVERNMENT` with a name: `getGovernmentAccountByName`, as today.
   - `BUSINESS` with a name: through `FirmLookup`, an interface Realty owns, so that a server
     without Treasury builds `PartyResolver` with `FirmLookup.NONE`. `BusinessFirmLookup`, built only when Treasury is
-    present, loads `BusinessAccountLookup` from Bukkit's `ServicesManager` at each call (Business
-    enables after Realty, and may be reloaded); without Treasury, `FirmLookup.NONE` is used. If
+    present, loads `BusinessAccountLookup` from Bukkit's `ServicesManager` at each
+    `FirmLookup.current()` (Business enables after Realty, and may be reloaded); without Treasury,
+    `FirmLookup.NONE` is used. One resolution calls `current()` once and uses the firms it returns
+    for every lookup, so that all of them see Business in the same state. A Treasury from before
+    `BusinessAccountLookup` gets `FirmLookup.NONE` too, with a warning, rather than failing when a
+    firm is first named (`BusinessFirmLookup.isSupported`). If
     Business is present and returns an id, that account is used. If it is absent, the sender's own
     accounts are searched by display name, as today. If it is present and finds no firm, the name
     is refused: Treasury does the same, so that a released firm name cannot reach an archived
@@ -215,7 +225,7 @@ All in `realty-paper`, package `io.github.md5sha256.realty.command.util` unless 
     reads the sender's accounts at most once, though a bare name searches them for two types.
   - A refusal is a `PartyRefusal(messageKey, name, placeholders)`, where `placeholders` holds only
     the placeholders its message uses besides `<name>`: `<type>`, `<types>` or `<choices>`, named in
-    `PartyPlaceholders`. One record is the refusal case of both `PartyName.Parsed` and
+    `PartyPlaceholders`. One record is the refusal case of both `ParsedPartyName` and
     `PartyResolver.Resolution`, so a parse refusal and a lookup refusal are shown by one method
     (`PartyArguments.message`) and logged by one (`PartyRefusal.describe`), each with all its
     placeholders.
@@ -310,10 +320,11 @@ only then, and again whenever it is reloaded. A firm named by its name in `setti
   `ServiceRegisterEvent` of `BusinessAccountLookup`, and the levies compile again at once when it
   fires, so that a firm recipient is in the catalog before any player can run a command.
   `ConfiguredLevyCatalog.compile` returns what is wrong with `fees.yml` as data, beside the
-  catalog. Before the first tick, nothing is logged; the first tick logs the errors of the newest
-  compile, so a firm recipient that Business then resolved is not reported as missing. The report
-  runs on the database executor, because it also reads the levy choices from the database, and the
-  compiles at enable and when Business registers run on the main thread.
+  catalog. A compile before the first tick logs nothing, as a firm recipient would be reported
+  missing before Business registers. The first tick compiles again in the background and reports,
+  as a reload does, so the report is that of a compile that could see every plugin. A report reads
+  the levy choices from the database, so after a compile on the main thread it runs on the
+  database executor.
   Unregistering the lookup compiles nothing: a recipient already resolved keeps its account id,
   which stays valid, and Business unregisters at every shutdown.
 - **Default parties** are resolved on the first server tick, by a task Realty schedules while it
@@ -447,8 +458,9 @@ Live checks, because Brigadier parsing and suggestions only show on a real clien
 - **`--titleholder` stays a player.** A non-player titleholder is stage 2 of treasury parties.
 - **Suggestions can be up to 5 seconds old.** An account or group mapping made in that time is
   offered once the cache expires; resolving a name always reads afresh.
-- **`fees.yml` errors at startup are logged on the first tick**, not while Realty enables, so that
-  they are those of the newest compile.
+- **`fees.yml` errors at startup are logged on the first tick**, not while Realty enables, by a
+  compile that runs then, so that every plugin has enabled. The levies therefore compile once more
+  at startup than they strictly need to.
 - **Business disabling at runtime changes nothing already resolved.** A firm's account id stays in
   the levy catalog and the defaults until the next reload; payments to it go on working, because
   the account itself is in Treasury.

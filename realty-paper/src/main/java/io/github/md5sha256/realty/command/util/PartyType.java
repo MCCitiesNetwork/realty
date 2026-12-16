@@ -6,7 +6,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
-import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -15,11 +15,11 @@ import java.util.stream.Collectors;
  * without a prefix is looked up as every type a command accepts.
  */
 public enum PartyType {
-    PLAYER("plr", null),
-    GOVERNMENT("gov", AccountKind.GOVERNMENT),
-    BUSINESS("bus", AccountKind.BUSINESS),
-    SYSTEM("sys", AccountKind.SYSTEM),
-    GROUP("grp", null);
+    PLAYER("plr", "player", null),
+    GOVERNMENT("gov", "government", AccountKind.GOVERNMENT),
+    BUSINESS("bus", "business", AccountKind.BUSINESS),
+    SYSTEM("sys", "system", AccountKind.SYSTEM),
+    GROUP("grp", "group", null);
 
     public static final Set<PartyType> ALL = Collections.unmodifiableSet(EnumSet.allOf(PartyType.class));
     public static final Set<PartyType> ACCOUNTS =
@@ -27,36 +27,28 @@ public enum PartyType {
     public static final Set<PartyType> PLAYERS = Collections.unmodifiableSet(EnumSet.of(PLAYER));
 
     private final String prefix;
-    private final AccountKind accountKind;
+    private final String typeName;
+    private final @Nullable AccountKind accountKind;
 
-    PartyType(@NotNull String prefix, @Nullable AccountKind accountKind) {
+    PartyType(@NotNull String prefix, @NotNull String typeName, @Nullable AccountKind accountKind) {
         this.prefix = prefix;
+        this.typeName = typeName;
         this.accountKind = accountKind;
     }
 
-    /** Lower case, as messages and settings.yml name the type: {@code government}. */
+    /** As messages and settings.yml name the type: {@code government}. */
     public @NotNull String typeName() {
-        return name().toLowerCase(Locale.ROOT);
+        return typeName;
     }
 
-    /** The account kind, or {@code null} for a player or a group. */
-    /** Whether a party of this type is found through Treasury: every type but a player. */
-    public boolean needsTreasury() {
-        return this != PLAYER;
+    /** The account kind; empty for a player or a group, which is not named by an account id. */
+    public @NotNull Optional<AccountKind> accountKind() {
+        return Optional.ofNullable(accountKind);
     }
 
-    public @Nullable AccountKind accountKind() {
-        return accountKind;
-    }
-
-    /** Matched without regard to case; {@code null} if no type has this prefix. */
-    public static @Nullable PartyType byPrefix(@NotNull String prefix) {
-        for (PartyType type : values()) {
-            if (type.prefix.equalsIgnoreCase(prefix)) {
-                return type;
-            }
-        }
-        return null;
+    /** Matched without regard to case; empty if no type has this prefix. */
+    public static @NotNull Optional<PartyType> byPrefix(@NotNull String prefix) {
+        return Arrays.stream(values()).filter(type -> type.prefix.equalsIgnoreCase(prefix)).findFirst();
     }
 
     public static @NotNull PartyType of(@NotNull AccountKind kind) {

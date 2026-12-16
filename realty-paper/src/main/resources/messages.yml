@@ -393,7 +393,7 @@ help:
     - <dark_grey>►</dark_grey> <red>/realty group list</red> <grey>- List groups and their
         accounts</grey>
     - '<dark_grey>►</dark_grey> <grey>A name can be a player, an account or a group. Add plr:, gov:,
-        bus:, sys: or grp: when a name could mean more than one, #<id> for any account, and quotes
+        bus:, sys: or grp: when a name could mean more than one, #\<id> for any account, and quotes
         for a name with a space.</grey>'
     management:
     - <prefix> Management Commands

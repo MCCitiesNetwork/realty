@@ -1,43 +1,26 @@
 package io.github.md5sha256.realty.command;
 
+import io.github.md5sha256.realty.localisation.ShippedMessages;
 import io.github.md5sha256.realty.api.FeeSide;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.localisation.MessageContainer;
-import org.junit.jupiter.api.BeforeAll;
+import io.github.md5sha256.realty.localisation.PlainText;
 import org.junit.jupiter.api.Test;
-import org.spongepowered.configurate.yaml.YamlConfigurationLoader;
 
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 
-import static io.github.md5sha256.realty.localisation.PlainText.plain;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /** The "Fees on sale" line of {@code /realty info}, rendered from the shipped messages.yml. */
 class InfoCommandFeesTest {
 
-    private static final MessageContainer MESSAGES = new MessageContainer();
-
-    @BeforeAll
-    static void loadShippedMessages() throws IOException {
-        try (InputStream in = InfoCommandFeesTest.class.getResourceAsStream("/messages.yml")) {
-            assertNotNull(in);
-            MESSAGES.load(YamlConfigurationLoader.builder()
-                    .source(() -> new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8)))
-                    .build()
-                    .load());
-        }
-    }
+    private static final MessageContainer MESSAGES = ShippedMessages.load();
 
     private static String feesText(List<RealtyBackend.FeeListing> fees) {
-        return plain(InfoCommand.feesOnSale(MESSAGES, fees));
+        return PlainText.plain(InfoCommand.feesOnSale(MESSAGES, fees));
     }
 
     @Test

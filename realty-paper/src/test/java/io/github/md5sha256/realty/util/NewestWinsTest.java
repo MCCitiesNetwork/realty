@@ -1,12 +1,11 @@
 package io.github.md5sha256.realty.util;
 
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class NewestWinsTest {
 
@@ -17,8 +16,8 @@ class NewestWinsTest {
     void theNewestWorkIsApplied() {
         long ticket = newest.start();
 
-        assertEquals(Optional.of(true), newest.applyIfNewest(ticket, () -> applied.add("only")));
-        assertEquals(List.of("only"), applied);
+        Assertions.assertEquals(Optional.of(true), newest.applyIfNewest(ticket, () -> applied.add("only")));
+        Assertions.assertEquals(List.of("only"), applied);
     }
 
     @Test
@@ -26,9 +25,9 @@ class NewestWinsTest {
         long older = newest.start();
         long newer = newest.start();
 
-        assertEquals(Optional.of(true), newest.applyIfNewest(newer, () -> applied.add("newer")));
-        assertEquals(Optional.empty(), newest.applyIfNewest(older, () -> applied.add("older")));
-        assertEquals(List.of("newer"), applied);
+        Assertions.assertEquals(Optional.of(true), newest.applyIfNewest(newer, () -> applied.add("newer")));
+        Assertions.assertEquals(Optional.empty(), newest.applyIfNewest(older, () -> applied.add("older")));
+        Assertions.assertEquals(List.of("newer"), applied);
     }
 
     @Test
@@ -36,7 +35,7 @@ class NewestWinsTest {
         long older = newest.start();
         newest.start();
 
-        assertEquals(Optional.empty(), newest.applyIfNewest(older, () -> applied.add("older")));
-        assertEquals(List.of(), applied);
+        Assertions.assertEquals(Optional.empty(), newest.applyIfNewest(older, () -> applied.add("older")));
+        Assertions.assertEquals(List.of(), applied);
     }
 }

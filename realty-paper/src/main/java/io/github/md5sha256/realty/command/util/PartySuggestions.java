@@ -2,6 +2,7 @@ package io.github.md5sha256.realty.command.util;
 
 import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.RealtyBackend;
+import io.github.md5sha256.realty.database.entity.GroupMapping;
 import io.github.md5sha256.realty.economy.TreasuryAccountKinds;
 import io.github.md5sha256.realty.util.ExpiringCache;
 import io.paradaux.treasury.api.TreasuryApi;
@@ -20,10 +21,12 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 /**
@@ -99,14 +102,23 @@ public final class PartySuggestions {
     private <K> @NotNull CompletableFuture<List<Suggestion>> cached(
             @NotNull ExpiringCache<K, CompletableFuture<List<Suggestion>>> cache, @NotNull K key,
             @NotNull Supplier<List<Suggestion>> read) {
-        CompletableFuture<List<Suggestion>> reading =
-                cache.getOrStart(key, _ -> CompletableFuture.supplyAsync(read, lookupExecutor));
-        reading.whenComplete((_, failure) -> {
-            if (failure != null) {
-                cache.remove(key, reading);
-            }
+        AtomicReference<CompletableFuture<List<Suggestion>>> started = new AtomicReference<>();
+        CompletableFuture<List<Suggestion>> kept = cache.getOrStart(key, _ -> {
+            CompletableFuture<List<Suggestion>> reading = CompletableFuture.supplyAsync(read, lookupExecutor);
+            started.set(reading);
+            return reading.exceptionally(_ -> List.of());
         });
-        return reading.exceptionally(_ -> List.of());
+        // Only the request that started the read drops it if it fails. This runs after getOrStart
+        // returns, as a read that has already failed would otherwise be dropped before it is kept.
+        CompletableFuture<List<Suggestion>> reading = started.get();
+        if (reading != null) {
+            reading.whenComplete((_, failure) -> {
+                if (failure != null) {
+                    cache.remove(key, kept);
+                }
+            });
+        }
+        return kept;
     }
 
     private static @Nullable UUID senderId(@NotNull CommandContext<Source> ctx) {
@@ -133,11 +145,11 @@ public final class PartySuggestions {
     private @NotNull List<Suggestion> readAccounts(@NotNull UUID sender) {
         List<Suggestion> suggestions = new ArrayList<>();
         for (Account account : treasury.getAccountsByMember(sender)) {
-            AccountKind kind = TreasuryAccountKinds.of(account.getAccountType());
-            if (kind == null || account.isArchived()) {
+            Optional<AccountKind> kind = TreasuryAccountKinds.of(account.getAccountType());
+            if (kind.isEmpty() || account.isArchived()) {
                 continue;
             }
-            PartyType type = PartyType.of(kind);
+            PartyType type = PartyType.of(kind.get());
             String name = account.getDisplayName();
             if (name == null || name.isBlank()) {
                 suggestions.add(Suggestion.suggestion(type.typedId(account.getAccountId())));
@@ -154,7 +166,7 @@ public final class PartySuggestions {
 
     private @NotNull List<Suggestion> readGroups() {
         List<Suggestion> suggestions = new ArrayList<>();
-        for (var mapping : backend.listGroupMappings()) {
+        for (GroupMapping mapping : backend.listGroupMappings()) {
             addBareAndTyped(suggestions, PartyType.GROUP, mapping.group().groupName());
         }
         return List.copyOf(suggestions);

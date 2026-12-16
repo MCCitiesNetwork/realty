@@ -93,7 +93,7 @@ public final class PartyArguments {
                                    @NotNull Consumer<Party> onResolved) {
         PartyName name;
         switch (PartyName.parse(typed)) {
-            case PartyName.Parsed.Valid valid -> name = valid.name();
+            case PartyName parsed -> name = parsed;
             case PartyRefusal refusal -> {
                 sender.sendMessage(message(messages, refusal));
                 return;

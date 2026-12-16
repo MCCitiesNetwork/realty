@@ -1,5 +1,10 @@
 package io.github.md5sha256.realty.api;
 
+import io.github.md5sha256.realty.localisation.ShippedMessages;
+import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
+import io.github.md5sha256.realty.localisation.PlainText;
+import io.github.md5sha256.realty.localisation.MessageKeys;
+import io.github.md5sha256.realty.localisation.MessageContainer;
 import com.google.common.util.concurrent.MoreExecutors;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.AccountKind;
@@ -2365,19 +2370,9 @@ class RealtyPaperApiImplTest {
             Assertions.assertEquals(new RealtyPaperApi.PayBidResult.HoldingPaused(REGION_ID), result);
             verify(realtyApi).rollbackPayBid(REGION_ID, WORLD_ID, BUYER_ID, 300.0);
             verify(economyProvider, never()).transfer(any(), any(), anyDouble(), any(), any());
-            io.github.md5sha256.realty.localisation.MessageContainer messages =
-                    new io.github.md5sha256.realty.localisation.MessageContainer();
-            try (java.io.InputStream in = RealtyPaperApiImplTest.class.getResourceAsStream("/messages.yml")) {
-                Assertions.assertNotNull(in);
-                messages.load(org.spongepowered.configurate.yaml.YamlConfigurationLoader.builder()
-                        .source(() -> new java.io.BufferedReader(new java.io.InputStreamReader(in,
-                                java.nio.charset.StandardCharsets.UTF_8)))
-                        .build()
-                        .load());
-            }
-            String text = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
-                    .serialize(messages.messageFor(io.github.md5sha256.realty.localisation.MessageKeys.PAY_HOLDING_PAUSED,
-                            net.kyori.adventure.text.minimessage.tag.resolver.Placeholder.unparsed("region", REGION_ID)));
+            MessageContainer messages = ShippedMessages.load();
+            String text = PlainText.plain(messages.messageFor(MessageKeys.PAY_HOLDING_PAUSED,
+                    Placeholder.unparsed("region", REGION_ID)));
             Assertions.assertTrue(text.endsWith("Payments for " + REGION_ID + " are paused until an admin fixes"
                     + " Realty's holding account. Your deadline is paused too."), text);
         }

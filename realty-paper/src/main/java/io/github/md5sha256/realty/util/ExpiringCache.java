@@ -1,6 +1,7 @@
 package io.github.md5sha256.realty.util;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -42,7 +43,7 @@ public final class ExpiringCache<K, V> {
     public V get(@NotNull K key, @NotNull Function<? super K, ? extends V> loader) {
         Instant now = clock.instant();
         Entry<V> entry = entries.get(key);
-        if (entry != null && now.isBefore(entry.expiresAt())) {
+        if (isFresh(entry, now)) {
             return entry.value();
         }
         sweep(now);
@@ -60,18 +61,21 @@ public final class ExpiringCache<K, V> {
     public V getOrStart(@NotNull K key, @NotNull Function<? super K, ? extends V> start) {
         Instant now = clock.instant();
         Entry<V> entry = entries.get(key);
-        if (entry != null && now.isBefore(entry.expiresAt())) {
+        if (isFresh(entry, now)) {
             return entry.value();
         }
         sweep(now);
-        return entries.compute(key, (k, old) -> old != null && now.isBefore(old.expiresAt())
-                ? old
-                : new Entry<>(start.apply(k), now.plus(ttl))).value();
+        return entries.compute(key, (k, old) -> isFresh(old, now) ? old : new Entry<>(start.apply(k), now.plus(ttl)))
+                .value();
     }
 
     /** Drops the value kept for {@code key} if it is {@code value}, such as a read that failed. */
     public void remove(@NotNull K key, V value) {
         entries.computeIfPresent(key, (k, entry) -> Objects.equals(entry.value(), value) ? null : entry);
+    }
+
+    private static boolean isFresh(@Nullable Entry<?> entry, @NotNull Instant now) {
+        return entry != null && now.isBefore(entry.expiresAt());
     }
 
     private void sweep(@NotNull Instant now) {

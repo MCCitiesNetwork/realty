@@ -1,49 +1,48 @@
 package io.github.md5sha256.realty.command.util;
 
 import io.github.md5sha256.realty.localisation.MessageKeys;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-
 class PartyNameTest {
 
-    private static PartyType type(String text) {
-        return text == null ? null : PartyType.valueOf(text);
-    }
-
-    private static Integer id(String text) {
-        return text == null ? null : Integer.valueOf(text);
+    /** The name a row describes: a prefix, or {@code -} for none, then a name or an id. */
+    private static PartyName expected(String prefix, String name, String accountId) {
+        PartyType type = prefix == null ? null : PartyType.byPrefix(prefix).orElseThrow();
+        if (accountId == null) {
+            return type == null ? new PartyName.Bare(name) : new PartyName.Typed(type, name);
+        }
+        int id = Integer.parseInt(accountId);
+        return type == null ? new PartyName.Id(id) : new PartyName.TypedId(type, id);
     }
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', nullValues = "-", textBlock = """
             Steve              | -          | Steve     | -
-            plr:Steve          | PLAYER     | Steve     | -
+            plr:Steve          | plr        | Steve     | -
             '#123'             | -          | -         | 123
-            gov:Interior       | GOVERNMENT | Interior  | -
-            GOV:Interior       | GOVERNMENT | Interior  | -
-            gov:#123           | GOVERNMENT | -         | 123
-            bus:Acme           | BUSINESS   | Acme      | -
-            bus:#123           | BUSINESS   | -         | 123
-            sys:Name           | SYSTEM     | Name      | -
-            sys:#123           | SYSTEM     | -         | 123
-            grp:mayors         | GROUP      | mayors    | -
+            gov:Interior       | gov        | Interior  | -
+            GOV:Interior       | gov        | Interior  | -
+            gov:#123           | gov        | -         | 123
+            bus:Acme           | bus        | Acme      | -
+            bus:#123           | bus        | -         | 123
+            sys:Name           | sys        | Name      | -
+            sys:#123           | sys        | -         | 123
+            grp:mayors         | grp        | mayors    | -
             '"Acme Inc."'      | -          | Acme Inc. | -
-            'bus:"Acme Inc."'  | BUSINESS   | Acme Inc. | -
+            'bus:"Acme Inc."'  | bus        | Acme Inc. | -
             '"Acme"'           | -          | Acme      | -
             '"#12"'            | -          | #12       | -
             '"gov:x"'          | -          | gov:x     | -
-            'grp:"a:b"'        | GROUP      | a:b       | -
-            'GOV:"Interior"'   | GOVERNMENT | Interior  | -
-            gov:a:b            | GOVERNMENT | a:b       | -
+            'grp:"a:b"'        | grp        | a:b       | -
+            'GOV:"Interior"'   | gov        | Interior  | -
+            gov:a:b            | gov        | a:b       | -
             """)
-    void parsesAValidName(String typed, String type, String name, String accountId) {
-        assertEquals(new PartyName.Parsed.Valid(new PartyName(type(type), name, id(accountId))),
-                PartyName.parse(typed));
+    void parsesAValidName(String typed, String prefix, String name, String accountId) {
+        Assertions.assertEquals(expected(prefix, name, accountId), PartyName.parse(typed));
     }
 
     @ParameterizedTest
@@ -68,68 +67,62 @@ class PartyNameTest {
             """)
     void refusesAnInvalidName(String typed, String messageKey, String text) {
         PartyRefusal invalid = (PartyRefusal) PartyName.parse(typed);
-        assertEquals(messageKey, invalid.messageKey());
-        assertEquals(text, invalid.name());
+        Assertions.assertEquals(messageKey, invalid.messageKey());
+        Assertions.assertEquals(text, invalid.name());
     }
 
     @Test
     void anUnknownPrefix_listsTheValidOnes() {
-        assertEquals(new PartyRefusal(MessageKeys.PARTY_UNKNOWN_PREFIX, "x",
+        Assertions.assertEquals(new PartyRefusal(MessageKeys.PARTY_UNKNOWN_PREFIX, "x",
                         Map.of(PartyPlaceholders.TYPES, "plr:, gov:, bus:, sys:, grp:")),
                 PartyName.parse("x:foo"));
     }
 
     @Test
     void otherRefusals_haveNoOtherPlaceholder() {
-        assertEquals(new PartyRefusal(MessageKeys.PARTY_INVALID_ID, "#abc"), PartyName.parse("#abc"));
+        Assertions.assertEquals(new PartyRefusal(MessageKeys.PARTY_INVALID_ID, "#abc"), PartyName.parse("#abc"));
     }
 
     @Test
     void theMessageKeysAreTheShippedOnes() {
-        assertEquals("party.unknown-prefix", MessageKeys.PARTY_UNKNOWN_PREFIX);
-        assertEquals("party.name-not-id", MessageKeys.PARTY_NAME_NOT_ID);
-        assertEquals("party.empty-name", MessageKeys.PARTY_EMPTY_NAME);
-        assertEquals("party.unclosed-quote", MessageKeys.PARTY_UNCLOSED_QUOTE);
+        Assertions.assertEquals("party.unknown-prefix", MessageKeys.PARTY_UNKNOWN_PREFIX);
+        Assertions.assertEquals("party.name-not-id", MessageKeys.PARTY_NAME_NOT_ID);
+        Assertions.assertEquals("party.empty-name", MessageKeys.PARTY_EMPTY_NAME);
+        Assertions.assertEquals("party.unclosed-quote", MessageKeys.PARTY_UNCLOSED_QUOTE);
     }
 
     @Test
     void aSettingWithASpaceIsOneName() {
-        assertEquals(new PartyName.Parsed.Valid(new PartyName(PartyType.GOVERNMENT, "Home Office", null)),
+        Assertions.assertEquals(new PartyName.Typed(PartyType.GOVERNMENT, "Home Office"),
                 PartyName.fromSetting(PartyType.GOVERNMENT, "Home Office"));
     }
 
     @Test
     void anUntypedSettingCanBeAnId() {
-        assertEquals(new PartyName.Parsed.Valid(new PartyName(null, null, 12)),
+        Assertions.assertEquals(new PartyName.Id(12),
                 PartyName.fromSetting(null, "#12"));
     }
 
     @Test
     void anUntypedSettingKeepsItsPrefixWithOrWithoutASpace() {
-        assertEquals(new PartyName.Parsed.Valid(new PartyName(PartyType.GOVERNMENT, "Interior", null)),
+        Assertions.assertEquals(new PartyName.Typed(PartyType.GOVERNMENT, "Interior"),
                 PartyName.fromSetting(null, "gov:Interior"));
-        assertEquals(new PartyName.Parsed.Valid(new PartyName(PartyType.GOVERNMENT, "Interior Dept", null)),
+        Assertions.assertEquals(new PartyName.Typed(PartyType.GOVERNMENT, "Interior Dept"),
                 PartyName.fromSetting(null, "gov:Interior Dept"));
-        assertEquals(new PartyName.Parsed.Valid(new PartyName(null, "Acme Inc.", null)),
+        Assertions.assertEquals(new PartyName.Bare("Acme Inc."),
                 PartyName.fromSetting(null, "Acme Inc."));
     }
 
     @Test
     void aTypedSettingIsTheWholeName() {
-        assertEquals(new PartyName.Parsed.Valid(new PartyName(PartyType.GOVERNMENT, "a:b", null)),
+        Assertions.assertEquals(new PartyName.Typed(PartyType.GOVERNMENT, "a:b"),
                 PartyName.fromSetting(PartyType.GOVERNMENT, "a:b"));
     }
 
     @Test
-    void exactlyOneOfNameAndIdIsSet() {
-        assertThrows(IllegalArgumentException.class, () -> new PartyName(null, null, null));
-        assertThrows(IllegalArgumentException.class, () -> new PartyName(null, "Acme", 1));
-    }
-
-    @Test
     void onlyAnAccountTypeTakesAnId() {
-        assertThrows(IllegalArgumentException.class, () -> new PartyName(PartyType.GROUP, null, 1));
-        assertThrows(IllegalArgumentException.class, () -> new PartyName(PartyType.PLAYER, null, 1));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> new PartyName.TypedId(PartyType.GROUP, 1));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> new PartyName.TypedId(PartyType.PLAYER, 1));
     }
 
     @ParameterizedTest
@@ -143,24 +136,24 @@ class PartyNameTest {
             `Acme`                    | 4
             """)
     void argumentLength(String remaining, int length) {
-        assertEquals(length, PartyName.argumentLength(remaining));
+        Assertions.assertEquals(length, PartyName.argumentLength(remaining));
     }
 
     @Test
     void aPlayerSettingIsAPlayer() {
-        assertEquals(new PartyName.Parsed.Valid(new PartyName(PartyType.PLAYER, "Steve", null)),
+        Assertions.assertEquals(new PartyName.Typed(PartyType.PLAYER, "Steve"),
                 PartyName.fromSetting(PartyType.PLAYER, "Steve"));
     }
 
     @Test
     void typedQuotesANameWithASpace() {
-        assertEquals("bus:\"Acme Inc.\"", PartyType.BUSINESS.typed("Acme Inc."));
-        assertEquals("grp:mayors", PartyType.GROUP.typed("mayors"));
+        Assertions.assertEquals("bus:\"Acme Inc.\"", PartyType.BUSINESS.typed("Acme Inc."));
+        Assertions.assertEquals("grp:mayors", PartyType.GROUP.typed("mayors"));
     }
 
     @Test
     void shownIsTheNameOrTheId() {
-        assertEquals("Acme", new PartyName(null, "Acme", null).shown());
-        assertEquals("#12", new PartyName(PartyType.GOVERNMENT, null, 12).shown());
+        Assertions.assertEquals("Acme", new PartyName.Bare("Acme").shown());
+        Assertions.assertEquals("#12", new PartyName.TypedId(PartyType.GOVERNMENT, 12).shown());
     }
 }

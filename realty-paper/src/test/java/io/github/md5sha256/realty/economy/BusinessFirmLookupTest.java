@@ -1,19 +1,20 @@
 package io.github.md5sha256.realty.economy;
 
+import io.github.md5sha256.realty.command.util.FirmLookup;
 import io.paradaux.treasury.api.BusinessAccountLookup;
 import org.bukkit.Server;
 import org.bukkit.plugin.ServicesManager;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.when;
+import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.logging.Logger;
 
 @ExtendWith(MockitoExtension.class)
 class BusinessFirmLookupTest {
@@ -31,30 +32,36 @@ class BusinessFirmLookupTest {
 
     @BeforeEach
     void setUp() {
-        when(server.getServicesManager()).thenReturn(services);
+        Mockito.lenient().when(server.getServicesManager()).thenReturn(services);
         firms = new BusinessFirmLookup(server);
     }
 
     @Test
-    void withoutBusiness_isUnavailableAndFindsNothing() {
-        assertFalse(firms.isAvailable());
-        assertNull(firms.defaultAccountId("Acme"));
+    void withoutBusiness_hasNoFirms() {
+        Assertions.assertEquals(Optional.empty(), firms.current());
     }
 
     @Test
     void withBusiness_asksItsLookup() {
-        when(services.load(BusinessAccountLookup.class)).thenReturn(lookup);
-        when(lookup.findDefaultAccount("Acme")).thenReturn(7);
+        Mockito.when(services.load(BusinessAccountLookup.class)).thenReturn(lookup);
+        Mockito.when(lookup.findDefaultAccount("Acme")).thenReturn(7);
+        Mockito.when(lookup.findDefaultAccount("Nobody")).thenReturn(null);
 
-        assertTrue(firms.isAvailable());
-        assertEquals(7, firms.defaultAccountId("Acme"));
+        FirmLookup.Firms current = firms.current().orElseThrow();
+        Assertions.assertEquals(OptionalInt.of(7), current.defaultAccountId("Acme"));
+        Assertions.assertEquals(OptionalInt.empty(), current.defaultAccountId("Nobody"));
     }
 
     @Test
     void businessThatEnablesLater_isFoundThen() {
-        assertFalse(firms.isAvailable());
-        when(services.load(BusinessAccountLookup.class)).thenReturn(lookup);
+        Assertions.assertEquals(Optional.empty(), firms.current());
+        Mockito.when(services.load(BusinessAccountLookup.class)).thenReturn(lookup);
 
-        assertTrue(firms.isAvailable());
+        Assertions.assertTrue(firms.current().isPresent());
+    }
+
+    @Test
+    void aTreasuryWithTheLookup_supportsFirms() {
+        Assertions.assertTrue(BusinessFirmLookup.isSupported(Logger.getAnonymousLogger()));
     }
 }

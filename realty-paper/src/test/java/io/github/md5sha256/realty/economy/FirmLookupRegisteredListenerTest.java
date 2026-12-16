@@ -4,13 +4,11 @@ import io.paradaux.treasury.api.BusinessAccountLookup;
 import io.paradaux.treasury.api.TreasuryApi;
 import org.bukkit.event.server.ServiceRegisterEvent;
 import org.bukkit.plugin.RegisteredServiceProvider;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 import java.util.concurrent.atomic.AtomicInteger;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.mock;
+import org.mockito.Mockito;
 
 class FirmLookupRegisteredListenerTest {
 
@@ -18,22 +16,22 @@ class FirmLookupRegisteredListenerTest {
     private final FirmLookupRegisteredListener listener = new FirmLookupRegisteredListener(runs::incrementAndGet);
 
     private static ServiceRegisterEvent registered(Class<?> service) {
-        RegisteredServiceProvider<?> provider = mock(RegisteredServiceProvider.class);
-        doReturn(service).when(provider).getService();
-        ServiceRegisterEvent event = mock(ServiceRegisterEvent.class);
-        doReturn(provider).when(event).getProvider();
+        RegisteredServiceProvider<?> provider = Mockito.mock(RegisteredServiceProvider.class);
+        Mockito.doReturn(service).when(provider).getService();
+        ServiceRegisterEvent event = Mockito.mock(ServiceRegisterEvent.class);
+        Mockito.doReturn(provider).when(event).getProvider();
         return event;
     }
 
     @Test
     void theFirmLookupRegistering_runsTheTask() {
         listener.onRegister(registered(BusinessAccountLookup.class));
-        assertEquals(1, runs.get());
+        Assertions.assertEquals(1, runs.get());
     }
 
     @Test
     void anotherServiceRegistering_doesNot() {
         listener.onRegister(registered(TreasuryApi.class));
-        assertEquals(0, runs.get());
+        Assertions.assertEquals(0, runs.get());
     }
 }

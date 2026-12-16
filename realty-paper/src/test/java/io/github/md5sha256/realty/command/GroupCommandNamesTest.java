@@ -2,6 +2,7 @@ package io.github.md5sha256.realty.command;
 
 import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.Party;
+import io.github.md5sha256.realty.economy.TestAccounts;
 import io.github.md5sha256.realty.util.PartyNames;
 import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.model.economy.Account;
@@ -11,7 +12,6 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
 
-import static io.github.md5sha256.realty.economy.TestAccounts.account;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -27,14 +27,14 @@ class GroupCommandNamesTest {
 
     @Test
     void groupAccount_isShownAsEverywhereElse() {
-        PartyNames names = names(account(7, AccountType.GOVERNMENT, "GovSecurity"));
+        PartyNames names = names(TestAccounts.account(7, AccountType.GOVERNMENT, "GovSecurity"));
         Party.Group police = Party.group("police", 7, AccountKind.GOVERNMENT);
         assertEquals("GovSecurity (government)", GroupCommandGroup.accountName(police, names));
     }
 
     @Test
     void groupAccountWithoutAName_isShownByItsId() {
-        PartyNames names = names(account(7, AccountType.BUSINESS, ""));
+        PartyNames names = names(TestAccounts.account(7, AccountType.BUSINESS, ""));
         Party.Group police = Party.group("police", 7, AccountKind.BUSINESS);
         assertEquals("#7 (business)", GroupCommandGroup.accountName(police, names));
     }

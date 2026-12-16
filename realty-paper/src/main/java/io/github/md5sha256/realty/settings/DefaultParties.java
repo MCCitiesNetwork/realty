@@ -88,17 +88,18 @@ public record DefaultParties(@Nullable Party freeholdAuthority,
                                                            @NotNull PartyResolver resolver,
                                                            @NotNull List<String> errors) {
         PartyType type = setting.type();
-        if ((type == null || type == PartyType.PLAYER) && setting.uuid() != null) {
+        boolean mayBePlayer = type == null || type == PartyType.PLAYER;
+        if (mayBePlayer && setting.uuid() != null) {
             return Optional.of(Party.personal(setting.uuid()));
         }
         String name = setting.name();
         if (name == null || name.isBlank()) {
-            errors.add(key + " needs a name" + (type == null || type == PartyType.PLAYER ? " or a uuid" : ""));
+            errors.add(key + " needs a name" + (mayBePlayer ? " or a uuid" : ""));
             return Optional.empty();
         }
         PartyName partyName;
         switch (PartyName.fromSetting(type, name)) {
-            case PartyName.Parsed.Valid valid -> partyName = valid.name();
+            case PartyName parsed -> partyName = parsed;
             case PartyRefusal refusal -> {
                 errors.add(key + " could not be read: " + refusal.describe());
                 return Optional.empty();

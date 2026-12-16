@@ -5,6 +5,7 @@ import io.github.md5sha256.realty.api.ExecutorState;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.RealtyPaperApi;
 import io.github.md5sha256.realty.command.util.PartyArguments;
+import io.github.md5sha256.realty.command.util.PartyName;
 import io.github.md5sha256.realty.command.util.PartyNameParser;
 import io.github.md5sha256.realty.command.util.PartyResolver;
 import io.github.md5sha256.realty.command.util.PartyType;
@@ -84,7 +85,7 @@ public record ListCommand(
                     .build();
 
     /**
-     * Who is listed, and the name the page links repeat as it was typed.
+     * Who is listed, and the name the page links repeat, from {@link #linkName}.
      *
      * @param playerName how the sender is shown when listing their own regions; {@code null} when a
      *                   name was given, whose display form is looked up off the main thread
@@ -142,7 +143,7 @@ public record ListCommand(
             return;
         }
         PartyArguments.resolveThen(partyResolver, executorState, messages, sender, name, PartyType.ALL, party ->
-                listRegions(sender, new Target(party, null, name), category, page));
+                listRegions(sender, new Target(party, null, linkName(party, name)), category, page));
     }
 
     /**
@@ -314,7 +315,24 @@ public record ListCommand(
         return messages.messageFor(MessageKeys.LIST_HEADER, Placeholder.unparsed("player", shownName));
     }
 
-    /** A page link repeats the name as it was typed, prefix and quotes included; flags follow the name. */
+    /**
+     * The name a page link repeats: the party already found, in a form that one lookup finds again,
+     * rather than what was typed, which may be a bare name that every type is searched for.
+     *
+     * @param typed what the sender typed, which named {@code party}
+     */
+    static @NotNull String linkName(@NotNull Party party, @NotNull String typed) {
+        return switch (party) {
+            case Party.Account account -> PartyType.of(account.kind()).typedId(account.accountId());
+            case Party.Group group -> PartyType.GROUP.typed(group.groupName());
+            // A player is named by name, which is the name the sender typed, with or without plr:.
+            case Party.Personal _ -> PartyName.parse(typed) instanceof PartyName name
+                    ? PartyType.PLAYER.typed(name.shown())
+                    : typed;
+        };
+    }
+
+    /** A page link repeats the name, prefix and quotes included; flags follow the name. */
     static @NotNull Component pageLink(@NotNull MessageContainer messages, @NotNull String key,
                                        @Nullable String category, @Nullable String name,
                                        int targetPage) {
@@ -326,7 +344,7 @@ public record ListCommand(
             command.append(' ').append(name);
         }
         command.append(" --page ").append(targetPage);
-        // The name is as the sender typed it, so it goes into the click event as plain text.
+        // A player's or a group's name goes into the click event as plain text.
         return messages.commandLink(key, command.toString());
     }
 
