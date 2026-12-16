@@ -29,6 +29,8 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -137,11 +139,14 @@ public final class RealtyE2EPlugin extends JavaPlugin implements Listener {
             return switch (args[0]) {
                 // Whether Realty finished enabling: it registers its API last.
                 case "ping" -> "realty=" + (api() != null);
+                case "wgregion" -> createWorldGuardRegion(args[1], Integer.parseInt(args[2]), Integer.parseInt(args[3]),
+                        Integer.parseInt(args[4]), Integer.parseInt(args[5]));
                 case "region" -> createRegion(args[1], Integer.parseInt(args[2]), Integer.parseInt(args[3]),
                         Integer.parseInt(args[4]), Integer.parseInt(args[5]));
                 case "sign" -> placeSign(args[1], Integer.parseInt(args[2]), Integer.parseInt(args[3]),
                         Integer.parseInt(args[4]));
                 case "delete" -> deleteRegion(args[1]);
+                case "firm" -> createFirm(UUID.fromString(args[1]), String.join(" ", List.of(args).subList(2, args.length)));
                 case "await" -> {
                     CompletableFuture<String> work = pending.get(args[1]);
                     if (work == null) {
@@ -160,6 +165,14 @@ public final class RealtyE2EPlugin extends JavaPlugin implements Listener {
             };
         }
 
+        /** A WorldGuard region over the whole height, which Realty does not know, for a command to register. */
+        private @NotNull String createWorldGuardRegion(@NotNull String id, int x1, int z1, int x2, int z2) {
+            World world = world();
+            regionManager(world).addRegion(new ProtectedCuboidRegion(id,
+                    BlockVector3.at(x1, world.getMinHeight(), z1), BlockVector3.at(x2, world.getMaxHeight() - 1, z2)));
+            return "wgregion=" + id;
+        }
+
         /** A cuboid WorldGuard region over the whole height, registered as a Realty freehold for sale. */
         private @NotNull String createRegion(@NotNull String id, int x1, int z1, int x2, int z2) {
             World world = world();
@@ -172,6 +185,31 @@ public final class RealtyE2EPlugin extends JavaPlugin implements Listener {
             }
             return track("region:" + id, api.createFreehold(new WorldGuardRegion(region, world), 1000.0,
                     Party.personal(AUTHORITY), (Party) null).thenApply(result -> result.getClass().getSimpleName()));
+        }
+
+        /**
+         * A firm made through Business's API, for a name with a space: {@code /firm create} takes one
+         * word. By reflection, so that this plugin builds without Business. Business reads and writes
+         * its database here, so this runs off the main thread.
+         */
+        private @NotNull String createFirm(@NotNull UUID owner, @NotNull String name) {
+            return track("firm:" + owner, CompletableFuture.supplyAsync(() -> {
+                try {
+                    Class<?> apiType = getServer().getServicesManager().getKnownServices().stream()
+                            .filter(type -> type.getName().equals("io.paradaux.business.api.BusinessApi"))
+                            .findFirst()
+                            .orElseThrow(() -> new IllegalStateException("Business is not installed"));
+                    Object api = getServer().getServicesManager().load(apiType);
+                    Method firms = apiType.getMethod("firms");
+                    firms.getReturnType().getMethod("createFirm", String.class, UUID.class)
+                            .invoke(firms.invoke(api), name, owner);
+                    return "created";
+                } catch (InvocationTargetException ex) {
+                    return "failed: " + ex.getCause();
+                } catch (ReflectiveOperationException ex) {
+                    return "failed: " + ex;
+                }
+            }));
         }
 
         /** Puts a sign block down and registers it with Realty for the region. Loads the chunk if it must. */
