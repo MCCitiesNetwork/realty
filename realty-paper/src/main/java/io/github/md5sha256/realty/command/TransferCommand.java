@@ -45,7 +45,7 @@ public record TransferCommand(
                 .literal("transfer")
                 .permission("realty.command.transfer")
                 .required("titleholder", AuthorityParser.authority(server))
-                .optional("region", WorldGuardRegionResolver.worldGuardRegionResolver())
+                .optional("region", WorldGuardRegionResolver.worldGuardRegionResolver(WorldGuardRegionResolver.Operation.TRANSFER))
                 .handler(this::execute)
                 .build();
     }

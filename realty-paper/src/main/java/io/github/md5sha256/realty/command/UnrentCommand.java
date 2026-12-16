@@ -35,7 +35,7 @@ public record UnrentCommand(
         return builder
                 .literal("unrent")
                 .permission("realty.command.unrent")
-                .optional("region", WorldGuardRegionResolver.worldGuardRegionResolver())
+                .optional("region", WorldGuardRegionResolver.worldGuardRegionResolver(WorldGuardRegionResolver.Operation.TENANCY))
                 .handler(this::execute)
                 .build();
     }

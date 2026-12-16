@@ -71,7 +71,11 @@ public record TagCommandGroup(
 
     private @NotNull SuggestionProvider<Source> tagSuggestions() {
         return (ctx, input) -> CompletableFuture.completedFuture(
-                realtyTags.get().tagIds().stream()
+                realtyTags.get().values().stream()
+                        .filter(tag -> tag.permission() == null || ctx.sender().source().hasPermission(tag.permission().node()))
+                        .map(ConfigRegionTag::tagId)
+                        .filter(id -> id.regionMatches(true, 0, input.lastRemainingToken(), 0, input.lastRemainingToken().length()))
+                        .sorted().limit(20)
                         .map(Suggestion::suggestion)
                         .toList()
         );

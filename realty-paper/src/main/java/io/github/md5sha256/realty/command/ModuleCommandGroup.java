@@ -58,6 +58,8 @@ public record ModuleCommandGroup(
             CompletableFuture<List<Suggestion>> future = new CompletableFuture<>();
             executorState.mainThreadExec().execute(() -> {
                 List<Suggestion> suggestions = moduleManager.getActiveModules().keySet().stream()
+                        .filter(id -> id.regionMatches(true, 0, input.lastRemainingToken(), 0, input.lastRemainingToken().length()))
+                        .sorted().limit(20)
                         .map(Suggestion::suggestion)
                         .toList();
                 future.complete(suggestions);

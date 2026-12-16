@@ -12,21 +12,25 @@ import org.incendo.cloud.suggestion.SuggestionProvider;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
-import java.util.Set;
+import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 
 /**
  * Handles {@code /realty help [category]}.
  *
- * <p>Categories: basics, management, offers, auctions, admin (hidden).
+ * <p>Categories: discovery, tenancy, ownership, negotiation and administration.
  * Permission: {@code realty.command.help}.</p>
  */
 public record HelpCommand(
         @NotNull MessageContainer messages
 ) implements CustomCommandBean {
 
-    private static final Set<String> VISIBLE_CATEGORIES = Set.of("basics", "management", "offers", "auctions");
-    private static final Set<String> ALL_CATEGORIES = Set.of("basics", "management", "offers", "auctions", "admin");
+    private static final List<String> CATEGORIES = List.of("discovery", "tenancy", "ownership", "negotiation");
+
+    private static boolean admin(CommandSender sender) {
+        return sender.hasPermission("realty.command.reload") || sender.hasPermission("realty.command.create.freehold")
+                || sender.hasPermission("realty.command.create.leasehold") || sender.hasPermission("realty.command.delete");
+    }
 
     @Override
     public @NotNull List<Command<? extends Source>> commands(@NotNull Command.Builder<Source> builder) {
@@ -43,7 +47,9 @@ public record HelpCommand(
 
     private static @NotNull SuggestionProvider<Source> categorySuggestions() {
         return (ctx, input) -> CompletableFuture.completedFuture(
-                VISIBLE_CATEGORIES.stream()
+                java.util.stream.Stream.concat(CATEGORIES.stream(), admin(ctx.sender().source())
+                        ? java.util.stream.Stream.of("administration") : java.util.stream.Stream.empty())
+                        .filter(name -> name.startsWith(input.lastRemainingToken().toLowerCase(Locale.ROOT)))
                         .sorted()
                         .map(Suggestion::suggestion)
                         .toList()
@@ -53,24 +59,30 @@ public record HelpCommand(
     private void executeMain(@NotNull CommandContext<Source> ctx) {
         CommandSender sender = ctx.sender().source();
         sender.sendMessage(messages.messageFor(MessageKeys.HELP_MAIN));
+        if (admin(sender)) sender.sendMessage(messages.messageFor("help.admin-link"));
     }
 
     private void executeCategory(@NotNull CommandContext<Source> ctx) {
         CommandSender sender = ctx.sender().source();
-        String category = ctx.<String>get("category").toLowerCase();
-        if (!ALL_CATEGORIES.contains(category)) {
-            sender.sendMessage(messages.messageFor(MessageKeys.HELP_UNKNOWN_CATEGORY));
-            return;
+        String category = ctx.<String>get("category").toLowerCase(Locale.ROOT);
+        switch (category) {
+            case "discovery" -> sender.sendMessage(messages.messageFor("help.discovery"));
+            case "tenancy" -> sender.sendMessage(messages.messageFor("help.tenancy"));
+            case "ownership" -> {
+                sender.sendMessage(messages.messageFor("help.ownership"));
+                sender.sendMessage(messages.messageFor(MessageKeys.HELP_MANAGEMENT));
+            }
+            case "negotiation" -> {
+                sender.sendMessage(messages.messageFor(MessageKeys.HELP_OFFERS));
+                sender.sendMessage(messages.messageFor(MessageKeys.HELP_AUCTIONS));
+            }
+            case "basics" -> sender.sendMessage(messages.messageFor(MessageKeys.HELP_BASICS));
+            case "management" -> sender.sendMessage(messages.messageFor(MessageKeys.HELP_MANAGEMENT));
+            case "offers" -> sender.sendMessage(messages.messageFor(MessageKeys.HELP_OFFERS));
+            case "auctions" -> sender.sendMessage(messages.messageFor(MessageKeys.HELP_AUCTIONS));
+            case "admin", "administration" -> sender.sendMessage(messages.messageFor(
+                    admin(sender) ? MessageKeys.HELP_ADMIN : MessageKeys.HELP_UNKNOWN_CATEGORY));
+            default -> sender.sendMessage(messages.messageFor(MessageKeys.HELP_UNKNOWN_CATEGORY));
         }
-        String key = switch (category) {
-            case "basics" -> MessageKeys.HELP_BASICS;
-            case "management" -> MessageKeys.HELP_MANAGEMENT;
-            case "offers" -> MessageKeys.HELP_OFFERS;
-            case "auctions" -> MessageKeys.HELP_AUCTIONS;
-            case "admin" -> MessageKeys.HELP_ADMIN;
-            default -> MessageKeys.HELP_UNKNOWN_CATEGORY;
-        };
-        sender.sendMessage(messages.messageFor(key));
     }
-
 }
