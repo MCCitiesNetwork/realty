@@ -3,12 +3,12 @@ package io.github.md5sha256.realty.api.event;
 import io.github.md5sha256.realty.api.FeeSide;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.WorldGuardRegion;
-import java.util.UUID;
 import org.bukkit.event.HandlerList;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Called after the seller has refused a seller-paid fee. The fee is deleted.

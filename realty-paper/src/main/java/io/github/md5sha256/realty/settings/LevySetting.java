@@ -4,10 +4,9 @@ import io.github.md5sha256.realty.api.FeeSide;
 import io.github.md5sha256.realty.api.PartyKind;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.spongepowered.configurate.ConfigurationNode;
 import org.spongepowered.configurate.objectmapping.ConfigSerializable;
 import org.spongepowered.configurate.objectmapping.meta.Setting;
-
-import org.spongepowered.configurate.ConfigurationNode;
 
 import java.util.List;
 

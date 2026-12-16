@@ -1,9 +1,9 @@
 package io.github.md5sha256.realty.command;
 
 import net.kyori.adventure.text.Component;
-import org.incendo.cloud.paper.util.sender.Source;
 import org.incendo.cloud.Command;
 import org.incendo.cloud.context.CommandContext;
+import org.incendo.cloud.paper.util.sender.Source;
 import org.jetbrains.annotations.NotNull;
 
 /**

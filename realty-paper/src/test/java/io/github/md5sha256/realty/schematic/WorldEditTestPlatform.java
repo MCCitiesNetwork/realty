@@ -6,13 +6,13 @@ import com.sk89q.worldedit.event.platform.PlatformsRegisteredEvent;
 import com.sk89q.worldedit.extension.platform.Capability;
 import com.sk89q.worldedit.extension.platform.Platform;
 import com.sk89q.worldedit.extension.platform.Preference;
-import java.nio.file.Path;
 import com.sk89q.worldedit.world.DataFixer;
 import com.sk89q.worldedit.world.block.BlockType;
 import com.sk89q.worldedit.world.registry.BundledRegistries;
 import com.sk89q.worldedit.world.registry.Registries;
 import org.mockito.Mockito;
 
+import java.nio.file.Path;
 import java.util.EnumMap;
 import java.util.Map;
 

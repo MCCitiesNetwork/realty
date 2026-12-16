@@ -1,9 +1,9 @@
 package io.github.md5sha256.realty.database;
 
+import io.github.md5sha256.realty.DatabaseSettings;
 import io.github.md5sha256.realty.api.LevyCatalog;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.RealtyBackend;
-import io.github.md5sha256.realty.DatabaseSettings;
 import io.github.md5sha256.realty.database.maria.MariaDatabase;
 import io.github.md5sha256.realty.database.maria.MariaSchemaMigrator;
 import org.junit.jupiter.api.BeforeAll;

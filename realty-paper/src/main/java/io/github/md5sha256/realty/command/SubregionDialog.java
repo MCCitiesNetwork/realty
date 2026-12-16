@@ -21,6 +21,8 @@ import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.settings.ConfigRegionTag;
 import io.github.md5sha256.realty.settings.RealtyTags;
 import io.github.md5sha256.realty.settings.Settings;
+import io.github.md5sha256.realty.wand.SubregionWandManager;
+import io.github.md5sha256.realty.wand.WandSelection;
 import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.dialog.DialogResponseView;
 import io.papermc.paper.registry.data.dialog.ActionButton;
@@ -51,9 +53,6 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
-
-import io.github.md5sha256.realty.wand.SubregionWandManager;
-import io.github.md5sha256.realty.wand.WandSelection;
 
 /**
  * Guided two-page dialog for creating a subregion from the player's wand selection.

@@ -1,12 +1,12 @@
 package io.github.md5sha256.realty.util;
 
 import com.destroystokyo.paper.profile.PlayerProfile;
+import org.bukkit.Server;
 import org.enginehub.squirrelid.Profile;
 import org.enginehub.squirrelid.cache.ProfileCache;
 import org.enginehub.squirrelid.cache.SQLiteCache;
 import org.enginehub.squirrelid.resolver.HttpRepositoryService;
 import org.enginehub.squirrelid.resolver.ProfileService;
-import org.bukkit.Server;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.File;
