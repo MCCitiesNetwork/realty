@@ -19,7 +19,6 @@ import org.incendo.cloud.component.CommandComponent;
 import org.incendo.cloud.context.CommandContext;
 import org.incendo.cloud.paper.util.sender.Source;
 import org.incendo.cloud.parser.flag.CommandFlag;
-import org.incendo.cloud.parser.standard.StringParser;
 import org.incendo.cloud.suggestion.Suggestion;
 import org.incendo.cloud.suggestion.SuggestionProvider;
 import org.jetbrains.annotations.NotNull;
@@ -68,7 +67,7 @@ public final class PartyFlags {
     public static @NotNull CommandFlag<String> nameFlag(@NotNull String role,
                                                         @NotNull SuggestionProvider<Source> suggestions) {
         return CommandFlag.<Source>builder(role)
-                .withComponent(CommandComponent.<Source, String>builder(role, StringParser.stringParser())
+                .withComponent(CommandComponent.<Source, String>builder(role, PartyNameParser.partyName())
                         .suggestionProvider(suggestions))
                 .build();
     }

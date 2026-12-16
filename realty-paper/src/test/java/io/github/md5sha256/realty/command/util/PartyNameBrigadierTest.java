@@ -78,6 +78,12 @@ class PartyNameBrigadierTest {
             "realty list #105545 --business",
             "realty list #105545 --page 2 --business",
             "realty list --page 2",
+            "realty set landlord \"Acme Inc.\" sia1_10b",
+            "realty set landlord bus:\"Acme Inc.\"",
+            "realty set landlord bus:Acme sia1_10b",
+            "realty set landlord gov:#12",
+            "realty group map mayors bus:\"Acme Inc.\"",
+            "realty list grp:mayors --page 2",
     })
     void brigadierAcceptsTheCommand(String input) {
         ParseResults<Object> results = parse(input);
