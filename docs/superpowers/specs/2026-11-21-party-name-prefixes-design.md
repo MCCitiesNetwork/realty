@@ -202,7 +202,8 @@ commands use (`PartyArguments`, `PartyNameParser`, `PartySuggestions`) is in
   `TypedId(type, accountId)`, whose constructor refuses a type that is not an account type.
   `PartyName.parse(String)` returns a sealed `ParsedPartyName`, which is either a `PartyName` or a
   `PartyRefusal(String messageKey, String name, Map placeholders)`, where `name` is the part at
-  fault and fills `<name>`. The resolver switches over the four forms. It does no I/O and is unit-tested on its own.
+  fault and fills `<name>`. Parsing does no I/O and is unit-tested on its own. The resolver
+  switches over the four forms.
   `PartyName.argumentLength(String)` says where an argument ends (see `PartyNameParser`), so that
   one class reads the whole grammar.
 - **`PartyResolver.resolve(PartyName, Set<PartyType> accepted, @Nullable UUID sender)`** replaces
@@ -214,6 +215,10 @@ commands use (`PartyArguments`, `PartyNameParser`, `PartySuggestions`) is in
     not. An account of another type than the prefix says is `party.type-mismatch`. An account whose
     type the argument does not take is `party.not-accepted`. Any other account resolves to
     `Party.account(id, kind)` after the existing archived and requires-authorization checks.
+  - Whether an account found can be a party is one rule, `AccountProblem.of(account, kind)`: of
+    the kind, then not archived, then needing no authorization. The resolver refuses each problem
+    with its message, `PartyWallets` refuses to pay with it, and the suggestions leave out every
+    account that has one, so tab completion never offers a name the resolver refuses.
   - no type and a name: the lookup in *Bare names*, over the types in `accepted`. Each type's
     lookup is the same one its prefix uses below, except that "no match" counts the type out
     instead of refusing.
@@ -273,8 +278,9 @@ commands use (`PartyArguments`, `PartyNameParser`, `PartySuggestions`) is in
   sharing a read in progress and dropping a failed one). A fresh answer
   is given at once. A read that fails offers nothing, leaves the other suggestions, and is dropped
   from the cache, so the next request reads again.
-- **`DefaultParties`** (`realty-paper/.../settings/DefaultParties.java`) builds a `PartyName` from
-  `name`, `uuid` and `type` and calls the new `resolve`, as the console. Its own checks of the type
+- **`DefaultParties`** (`realty-paper/.../settings/DefaultParties.java`) resolves each setting
+  through `PartySetting.resolve`, which builds a `PartyName` from `name`, `uuid` and `type` and
+  calls the new `resolve`, as the console. Its own checks of the type
   are gone: a non-player type for a player-only setting is refused by the resolver with
   `party.not-accepted`, and a system account by name with `party.console-needs-id`. `bus:` names a
   firm globally when Business is present. The error line logged for a setting names the message
@@ -312,7 +318,8 @@ commands use (`PartyArguments`, `PartyNameParser`, `PartySuggestions`) is in
 | `party.invalid-id` | new: "`<name>` is not an account id: write `#` and then digits only." |
 | `party.unknown-id` | new: "No account has the id `<name>`." An id is unique across types, so this message has no `<type>`. |
 | `party.console-needs-id` | new: "A `<type>` account is found by its name among your own accounts, and the console has none: write `#<id>` instead of `<name>`." |
-| `party.unclosed-quote` | new: "A quoted name needs a closing quote: write `"<name>"`." |
+| `party.unclosed-quote` | new: "A quoted name must end with its closing quote: write `"<name>"`." |
+| `party.empty-name` | new: "Write a name after `<name>`." For empty quotes or a prefix with nothing after it; `<name>` is what was typed. |
 | `party.personal-account-id` | new: "Account `<name>` is a player's personal account. Name the player instead." |
 | `party.ambiguous-name` | new: "`<name>` could mean more than one party: `<choices>`. Write one of them." `<choices>` lists the prefixed form of each match, such as `plr:Acme`, `bus:Acme`. |
 | `party.not-found` | new: "No player, account or group named `<name>` was found." |
@@ -335,7 +342,9 @@ only then, and again whenever it is reloaded. A firm named by its name in `setti
 - **Levies** compile at once while Realty enables, so that no sale can lock its fees before the
   levies are known. When Treasury is installed, `FirmLookupRegisteredListener` listens for
   `ServiceRegisterEvent` of `BusinessAccountLookup`, and the levies compile again at once when it
-  fires, so that a firm recipient is in the catalog before any player can run a command.
+  fires before the first tick, so that a firm recipient is in the catalog before any player can run
+  a command. When it fires later (a Business reload), a catalog is already in use, so the levies
+  recompile in the background and report, as a reload of `fees.yml` does.
   `ConfiguredLevyCatalog.compile` returns what is wrong with `fees.yml` as data, beside the
   catalog. A compile before the first tick logs nothing, as a firm recipient would be reported
   missing before Business registers. The first tick compiles again in the background and reports,
@@ -370,9 +379,11 @@ government names itself, so neither is needed.
   executor through `resolveThen`. The new `ServicesManager` and Treasury calls stay there,
   including the up to five lookups for a bare name. They run one after another: running them at
   once would take up to five of the database executor's threads for one command, for little gain.
-  The one exception is the levy compile when Business registers its lookup, which blocks the main
-  thread as the compile at enable already does, for the reason given in *Startup order*. Its
-  report, which reads the database, runs on the database executor.
+  The one exception is the levy compile when Business registers its lookup before the first tick,
+  which blocks the main thread as the compile at enable already does, for the reason given in
+  *Startup order*. Its report, which reads the database, runs on the database executor. Once a
+  catalog is in use, a later registration (a Business reload) compiles in the background, as a
+  reload of `fees.yml` does.
 - **Configuration** (`paper-plugin-playbook:configuration`): `settings.yml` keeps its keys and
   `type:` values, so no server needs to edit it. `player` and an untyped `#<id>` are new accepted
   values.
@@ -410,7 +421,7 @@ Unit tests in `realty-paper/src/test/java/io/github/md5sha256/realty/party/` and
 - **`PartyNameParserTest`** (new): the argument boundary. `"Acme Inc." plot1` and
   `bus:"Acme Inc." plot1` each read the quoted argument and leave `plot1`; `Acme plot1` reads one
   word; `"Acme Inc.` with no closing quote reads the rest, for `PartyName` to refuse.
-- **`PartyResolverTest`** (updated): an untyped `#id` of each account type; a personal `#id`
+- **`PartyResolverTest`** (moved to the `party` package and extended): an untyped `#id` of each account type; a personal `#id`
   refused; a bare name that matches only a player, only a government, only a firm, only an own
   system account and only a group, each resolved; a bare name that matches a player and a
   government, and one that matches a firm and a group, refused with both prefixed forms listed,
@@ -426,9 +437,9 @@ Unit tests in `realty-paper/src/test/java/io/github/md5sha256/realty/party/` and
   name, through a class loader that cannot see Treasury.
 - **`PartySuggestionsTest`** (new): the prefixed and bare suggestions, their order, one failed read
   leaving the rest, and each sender's accounts and the groups read once while fresh.
-- **`ExpiringCacheTest`**, **`NewestWinsTest`**, **`BusinessFirmLookupTest`**,
-  **`FirmLookupRegisteredListenerTest`**, **`TreasuryAccountKindsTest`** and **`PartyTypeTest`**
-  (new), for the classes of the same names. `PartyTypeTest` also checks that `PartyType.of` maps
+- **`ExpiringCacheTest`**, **`ExpiringReadsTest`**, **`NewestWinsTest`**, **`BusinessFirmLookupTest`**,
+  **`FirmLookupRegisteredListenerTest`**, **`TreasuryAccountKindsTest`**, **`AccountProblemTest`**
+  and **`PartyTypeTest`** (new), for the classes of the same names. `PartyTypeTest` also checks that `PartyType.of` maps
   the account kinds one to one onto `PartyType.ACCOUNTS`. `PartyResolverTest` checks that the name
   a resolution carries is the prefixed form one lookup finds again.
 - **`FeesConfigTest`** checks the errors `ConfiguredLevyCatalog.compile` returns.

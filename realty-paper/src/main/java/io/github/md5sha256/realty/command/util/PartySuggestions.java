@@ -3,6 +3,7 @@ package io.github.md5sha256.realty.command.util;
 import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.database.entity.GroupMapping;
+import io.github.md5sha256.realty.party.AccountProblem;
 import io.github.md5sha256.realty.party.PartyName;
 import io.github.md5sha256.realty.party.PartyType;
 import io.github.md5sha256.realty.party.TreasuryAccountKinds;
@@ -112,8 +113,8 @@ public final class PartySuggestions {
     }
 
     /**
-     * The sender's non-personal, non-archived accounts. An account with no display name is offered
-     * by its id, as {@code gov:#12}.
+     * The sender's accounts that can be named as a party, which are not personal and have no
+     * {@link AccountProblem}. An account with no display name is offered by its id, as {@code gov:#12}.
      */
     @NotNull CompletableFuture<List<Suggestion>> accountsOf(@Nullable UUID sender) {
         return sender == null
@@ -125,7 +126,7 @@ public final class PartySuggestions {
         List<Suggestion> suggestions = new ArrayList<>();
         for (Account account : treasury.getAccountsByMember(sender)) {
             Optional<AccountKind> kind = TreasuryAccountKinds.of(account.getAccountType());
-            if (kind.isEmpty() || account.isArchived()) {
+            if (kind.isEmpty() || AccountProblem.of(account, kind.get()).isPresent()) {
                 continue;
             }
             PartyType type = PartyType.of(kind.get());

@@ -194,7 +194,7 @@ public final class PartyResolver {
         if (account == null || account.isArchived() && !includeArchived) {
             return null;
         }
-        return checkKind(account, kind, name, Resolution.Resolved.account(account.getAccountId(), kind));
+        return check(account, kind, name, Resolution.Resolved.account(account.getAccountId(), kind));
     }
 
     private @Nullable Resolution findOwn(@NotNull String name, @NotNull AccountKind kind, @NotNull Lookups lookups,
@@ -210,9 +210,8 @@ public final class PartyResolver {
         if (matches.size() > 1) {
             return refused(MessageKeys.PARTY_ACCOUNT_AMBIGUOUS, name, PartyType.of(kind));
         }
-        // Only accounts of the kind were kept, so only whether it can hold a role is left to check.
         Account account = matches.getFirst();
-        return checkAvailable(account, name, Resolution.Resolved.account(account.getAccountId(), kind));
+        return check(account, kind, name, Resolution.Resolved.account(account.getAccountId(), kind));
     }
 
     private @NotNull Resolution notFound(@NotNull PartyType type, @NotNull String name, @NotNull Lookups lookups) {
@@ -253,7 +252,7 @@ public final class PartyResolver {
         if (!accepted.contains(actual)) {
             return notAccepted(accepted, shown);
         }
-        return checkAvailable(account, shown, Resolution.Resolved.account(accountId, kind));
+        return check(account, kind, shown, Resolution.Resolved.account(accountId, kind));
     }
 
     // --- Checks common to every account found ---
@@ -264,28 +263,21 @@ public final class PartyResolver {
         if (account == null) {
             return refused(MessageKeys.PARTY_UNKNOWN_ACCOUNT, name, PartyType.GROUP);
         }
-        return checkKind(account, group.accountKind(), name, Resolution.Resolved.group(group));
+        return check(account, group.accountKind(), name, Resolution.Resolved.group(group));
     }
 
-    /** @return {@code found}, unless the account is not of {@code wanted} or cannot hold a role */
-    private static @NotNull Resolution checkKind(@NotNull Account account, @NotNull AccountKind wanted,
-                                                 @NotNull String name, @NotNull Resolution.Resolved found) {
-        if (!TreasuryAccountKinds.is(account.getAccountType(), wanted)) {
-            return refused(MessageKeys.PARTY_TYPE_MISMATCH, name, PartyType.of(wanted));
+    /** @return {@code found}, unless the account cannot be named as {@code kind}: see {@link AccountProblem} */
+    private static @NotNull Resolution check(@NotNull Account account, @NotNull AccountKind kind,
+                                             @NotNull String name, @NotNull Resolution.Resolved found) {
+        Optional<AccountProblem> problem = AccountProblem.of(account, kind);
+        if (problem.isEmpty()) {
+            return found;
         }
-        return checkAvailable(account, name, found);
-    }
-
-    /** @return {@code found}, unless the account cannot hold a role */
-    private static @NotNull Resolution checkAvailable(@NotNull Account account, @NotNull String name,
-                                                      @NotNull Resolution.Resolved found) {
-        if (account.isArchived()) {
-            return new PartyRefusal(MessageKeys.PARTY_ARCHIVED_ACCOUNT, name);
-        }
-        if (account.isRequiresAuthorization()) {
-            return new PartyRefusal(MessageKeys.PARTY_REQUIRES_AUTHORIZATION, name);
-        }
-        return found;
+        return switch (problem.get()) {
+            case WRONG_KIND -> refused(MessageKeys.PARTY_TYPE_MISMATCH, name, PartyType.of(kind));
+            case ARCHIVED -> new PartyRefusal(MessageKeys.PARTY_ARCHIVED_ACCOUNT, name);
+            case REQUIRES_AUTHORIZATION -> new PartyRefusal(MessageKeys.PARTY_REQUIRES_AUTHORIZATION, name);
+        };
     }
 
     /** Lists the prefixes the argument takes, which name a party of each type. */

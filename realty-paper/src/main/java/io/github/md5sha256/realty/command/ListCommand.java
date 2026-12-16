@@ -327,7 +327,7 @@ public record ListCommand(
             command.append(' ').append(name);
         }
         command.append(" --page ").append(targetPage);
-        // A player's or a group's name goes into the click event as plain text.
+        // The name goes into the click event as plain text.
         return messages.commandLink(key, command.toString());
     }
 

@@ -86,7 +86,9 @@ class PartySuggestionsTest {
                 TestAccounts.account(2, AccountType.BUSINESS, "Acme Inc."),
                 TestAccounts.account(3, AccountType.SYSTEM, " "),
                 TestAccounts.account(4, AccountType.PERSONAL, "Steve"),
-                TestAccounts.account(5, AccountType.GOVERNMENT, "Old").withArchived(true)));
+                TestAccounts.account(5, AccountType.GOVERNMENT, "Old").withArchived(true),
+                // Realty is never the authorizer such an account's payments need, so it cannot be a party.
+                TestAccounts.account(6, AccountType.GOVERNMENT, "Vault").withRequiresAuthorization(true)));
 
         Assertions.assertEquals(List.of("Interior", "gov:Interior", "\"Acme Inc.\"", "bus:\"Acme Inc.\"", "sys:#3"),
                 texts(suggestions.accountsOf(senderId).join()));

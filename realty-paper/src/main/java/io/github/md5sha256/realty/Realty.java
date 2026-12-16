@@ -876,12 +876,15 @@ public final class Realty extends JavaPlugin {
 
     /** The Business plugin has registered its firm lookup: at enable, or on a reload. */
     private void onFirmLookupRegistered() {
-        // At once, as at startup, so that no sale locks its fees without a firm's levy. Before the
-        // first tick, the first tick reports the levies and resolves the default parties.
-        compileLevyCatalog(true, this.firstTickRan);
-        if (this.firstTickRan) {
-            resolveDefaultParties();
+        if (!this.firstTickRan) {
+            // At once, as at startup, so that no sale locks its fees without a firm's levy. The first
+            // tick reports the levies and resolves the default parties.
+            compileLevyCatalog(true, false);
+            return;
         }
+        // A catalog is in use by now, so the levies are recompiled in the background, as on a reload.
+        compileLevyCatalog(false, true);
+        resolveDefaultParties();
     }
 
     /** Logs a warning for each levy a plot or an authority has chosen that the catalog no longer has. */
