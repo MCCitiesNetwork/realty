@@ -3,7 +3,7 @@ package io.github.md5sha256.realty.settings;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.party.PartyName;
 import io.github.md5sha256.realty.party.PartyRefusal;
-import io.github.md5sha256.realty.party.PartyResolver;
+import io.github.md5sha256.realty.party.PartyResolver.Resolution;
 import io.github.md5sha256.realty.party.PartyType;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -11,8 +11,8 @@ import org.spongepowered.configurate.objectmapping.ConfigSerializable;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 
 /**
  * A party named in {@code settings.yml} or {@code fees.yml}: a {@code name}, read as a party name is on
@@ -33,11 +33,13 @@ public record PartySetting(@Nullable String name, @Nullable UUID uuid, @Nullable
     }
 
     /**
-     * Resolves this party, of one of the {@code accepted} types, as the console; a failure is added to
-     * {@code errors} and gives an empty result.
+     * Resolves this party; a failure is added to {@code errors} and gives an empty result.
+     *
+     * @param lookup resolves a name as the setting takes it, such as
+     *               {@code name -> resolver.resolve(name, PartyType.ALL, null)}, as the console
      */
-    public @NotNull Optional<Party> resolve(@NotNull String key, @NotNull Set<PartyType> accepted,
-                                           @NotNull PartyResolver resolver, @NotNull List<String> errors) {
+    public @NotNull Optional<Party> resolve(@NotNull String key, @NotNull Function<PartyName, Resolution> lookup,
+                                           @NotNull List<String> errors) {
         boolean mayBePlayer = type == null || type == PartyType.PLAYER;
         if (mayBePlayer && uuid != null) {
             return Optional.of(Party.personal(uuid));
@@ -54,8 +56,8 @@ public record PartySetting(@Nullable String name, @Nullable UUID uuid, @Nullable
                 return Optional.empty();
             }
         }
-        return switch (resolver.resolve(partyName, accepted, null)) {
-            case PartyResolver.Resolution.Resolved resolved -> Optional.of(resolved.party());
+        return switch (lookup.apply(partyName)) {
+            case Resolution.Resolved resolved -> Optional.of(resolved.party());
             case PartyRefusal refusal -> {
                 errors.add(key + " could not be resolved: " + refusal.describe());
                 yield Optional.empty();

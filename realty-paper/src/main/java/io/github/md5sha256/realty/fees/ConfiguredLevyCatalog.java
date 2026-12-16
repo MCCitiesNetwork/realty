@@ -6,7 +6,9 @@ import io.github.md5sha256.realty.api.LevyDefinition;
 import io.github.md5sha256.realty.api.LevyRule;
 import io.github.md5sha256.realty.api.LevyTier;
 import io.github.md5sha256.realty.api.Party;
+import io.github.md5sha256.realty.party.PartyName;
 import io.github.md5sha256.realty.party.PartyResolver;
+import io.github.md5sha256.realty.party.PartyResolver.Resolution;
 import io.github.md5sha256.realty.party.PartyType;
 import io.github.md5sha256.realty.settings.FeeSettings;
 import io.github.md5sha256.realty.settings.LevyRuleSetting;
@@ -19,12 +21,14 @@ import org.spongepowered.configurate.ConfigurationNode;
 import org.spongepowered.configurate.serialize.SerializationException;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 
 /** The levies of {@code fees.yml}, compiled. */
 public final class ConfiguredLevyCatalog implements LevyCatalog {
@@ -81,10 +85,14 @@ public final class ConfiguredLevyCatalog implements LevyCatalog {
      * Compiles {@code settings}. A levy that is unnamed, has no {@code paid-by}, repeats a name or
      * has a recipient that does not resolve is dropped with an error. More than one default levy
      * gives {@link LevyCatalog#EMPTY}. Does blocking I/O when a recipient names an account or a
-     * player.
+     * player, once for each distinct name, however many levies it pays.
      */
     public static @NotNull Compiled compile(@NotNull FeeSettings settings, @NotNull PartyResolver resolver) {
         List<String> errors = new ArrayList<>();
+        // Several levies often pay one recipient; a bare name costs up to one lookup per party type.
+        Map<PartyName, Resolution> resolved = new HashMap<>();
+        Function<PartyName, Resolution> lookup =
+                name -> resolved.computeIfAbsent(name, n -> resolver.resolve(n, PartyType.ALL, null));
         long defaults = settings.levies().stream().filter(LevySetting::isDefault).count();
         if (defaults > 1) {
             errors.add("fees.yml marks " + defaults + " levies as default, and at most one may be. "
@@ -94,7 +102,7 @@ public final class ConfiguredLevyCatalog implements LevyCatalog {
         Map<String, LevyDefinition> levies = new LinkedHashMap<>();
         LevyDefinition defaultLevy = null;
         for (LevySetting setting : settings.levies()) {
-            LevyDefinition levy = compileLevy(setting, resolver, errors);
+            LevyDefinition levy = compileLevy(setting, lookup, errors);
             if (levy == null) {
                 continue;
             }
@@ -111,7 +119,8 @@ public final class ConfiguredLevyCatalog implements LevyCatalog {
         return new Compiled(new ConfiguredLevyCatalog(Map.copyOf(levies), defaultLevy), errors);
     }
 
-    private static @Nullable LevyDefinition compileLevy(@NotNull LevySetting setting, @NotNull PartyResolver resolver,
+    private static @Nullable LevyDefinition compileLevy(@NotNull LevySetting setting,
+                                                        @NotNull Function<PartyName, Resolution> lookup,
                                                         @NotNull List<String> errors) {
         String name = setting.name();
         if (name == null || name.isBlank()) {
@@ -133,7 +142,7 @@ public final class ConfiguredLevyCatalog implements LevyCatalog {
             return null;
         }
         if (recipientSetting != null) {
-            recipient = recipientSetting.resolve("levy '" + name + "' recipient", PartyType.ALL, resolver, errors)
+            recipient = recipientSetting.resolve("levy '" + name + "' recipient", lookup, errors)
                     .orElse(null);
             if (recipient == null) {
                 errors.add("fees.yml levy '" + name + "' is dropped because its recipient does not resolve");

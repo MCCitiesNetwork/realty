@@ -7,6 +7,7 @@ import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.party.PartyName;
 import io.github.md5sha256.realty.party.PartyRefusal;
 import io.github.md5sha256.realty.party.PartyResolver;
+import io.github.md5sha256.realty.party.PartyResolver.Resolution;
 import io.github.md5sha256.realty.party.PartyType;
 import io.github.md5sha256.realty.settings.DefaultParties;
 import net.kyori.adventure.text.Component;
@@ -96,18 +97,30 @@ public final class PartyArguments {
                                    @NotNull MessageContainer messages, @NotNull CommandSender sender,
                                    @NotNull String typed, @NotNull Set<PartyType> accepted,
                                    @NotNull Consumer<Party> onResolved) {
-        resolveNamedThen(resolver, executorState, messages, sender, typed, accepted,
+        resolve(resolver, executorState, messages, sender, typed, accepted, true,
                 resolved -> onResolved.accept(resolved.party()));
     }
 
     /**
-     * As {@link #resolveThen}, but passes on the {@link PartyResolver.Resolution.Resolved resolution},
-     * whose name finds the party again with one lookup.
+     * As {@link #resolveThen}, but passes on the {@link Resolution.Resolved resolution}, whose name
+     * finds the party again with one lookup, and stays on the database executor, for a caller whose
+     * next step reads the database: going through the main thread would only delay it.
      */
     public static void resolveNamedThen(@NotNull PartyResolver resolver, @NotNull ExecutorState executorState,
                                         @NotNull MessageContainer messages, @NotNull CommandSender sender,
                                         @NotNull String typed, @NotNull Set<PartyType> accepted,
-                                        @NotNull Consumer<PartyResolver.Resolution.Resolved> onResolved) {
+                                        @NotNull Consumer<Resolution.Resolved> onResolved) {
+        resolve(resolver, executorState, messages, sender, typed, accepted, false, onResolved);
+    }
+
+    /**
+     * @param onMainThread whether {@code onResolved} and a refusal run on the main thread, or stay on
+     *                     the database executor
+     */
+    private static void resolve(@NotNull PartyResolver resolver, @NotNull ExecutorState executorState,
+                                @NotNull MessageContainer messages, @NotNull CommandSender sender,
+                                @NotNull String typed, @NotNull Set<PartyType> accepted, boolean onMainThread,
+                                @NotNull Consumer<Resolution.Resolved> onResolved) {
         PartyName name;
         switch (PartyName.parse(typed)) {
             case PartyName parsed -> name = parsed;
@@ -117,13 +130,15 @@ public final class PartyArguments {
             }
         }
         UUID senderId = sender instanceof Player player ? player.getUniqueId() : null;
-        CompletableFuture.supplyAsync(() -> resolver.resolve(name, accepted, senderId), executorState.dbExec())
-                .thenAcceptAsync(resolution -> {
-                    switch (resolution) {
-                        case PartyResolver.Resolution.Resolved resolved -> onResolved.accept(resolved);
-                        case PartyRefusal refusal -> sender.sendMessage(message(messages, refusal));
-                    }
-                }, executorState.mainThreadExec())
+        Consumer<Resolution> handle = resolution -> {
+            switch (resolution) {
+                case Resolution.Resolved resolved -> onResolved.accept(resolved);
+                case PartyRefusal refusal -> sender.sendMessage(message(messages, refusal));
+            }
+        };
+        CompletableFuture<Resolution> resolving =
+                CompletableFuture.supplyAsync(() -> resolver.resolve(name, accepted, senderId), executorState.dbExec());
+        (onMainThread ? resolving.thenAcceptAsync(handle, executorState.mainThreadExec()) : resolving.thenAccept(handle))
                 .exceptionally(ex -> {
                     Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
                     sender.sendMessage(messages.messageFor(MessageKeys.COMMON_ERROR,

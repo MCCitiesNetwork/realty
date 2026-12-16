@@ -91,6 +91,17 @@ class PartyArgumentsTest {
         Assertions.assertEquals(GOV_SECURITY, resolved.get());
     }
 
+    /** The list command's next step reads the database, so the main thread would only delay it. */
+    @Test
+    void resolveNamedThen_staysOffTheMainThread() {
+        Mockito.when(resolver.resolve(new PartyName.Bare("Interior"), PartyType.ALL, null))
+                .thenReturn(GOV_SECURITY_FOUND);
+        ExecutorState noMainThread = new ExecutorState(task -> Assertions.fail("ran on the main thread"), DIRECT, DIRECT);
+        AtomicReference<Resolved> found = new AtomicReference<>();
+        PartyArguments.resolveNamedThen(resolver, noMainThread, messages, sender, "Interior", PartyType.ALL, found::set);
+        Assertions.assertEquals(GOV_SECURITY_FOUND, found.get());
+    }
+
     @Test
     void aRefusal_isSentToTheSender() {
         Mockito.when(resolver.resolve(new PartyName.Bare("Nobody"), PartyType.ALL, null))

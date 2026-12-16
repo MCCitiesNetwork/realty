@@ -146,6 +146,39 @@ class FeesConfigTest {
     }
 
     @Test
+    @DisplayName("a recipient that several levies pay is looked up once, and each levy reports its own error")
+    void sharedRecipient_isLookedUpOnce() throws IOException {
+        FeeSettings settings = parse("""
+                levies:
+                  - name: first
+                    enabled: true
+                    paid-by: buyer
+                    recipient: { name: Known }
+                  - name: second
+                    enabled: true
+                    paid-by: seller
+                    recipient: { name: Known }
+                  - name: bad-one
+                    enabled: true
+                    paid-by: buyer
+                    recipient: { name: Nobody }
+                  - name: bad-two
+                    enabled: true
+                    paid-by: seller
+                    recipient: { name: Nobody }
+                """);
+        PartyResolver resolver = resolver();
+        ConfiguredLevyCatalog.Compiled compiled = ConfiguredLevyCatalog.compile(settings, resolver);
+        Mockito.verify(resolver, Mockito.times(1)).resolve(new PartyName.Bare("Known"), PartyType.ALL, null);
+        Mockito.verify(resolver, Mockito.times(1)).resolve(new PartyName.Bare("Nobody"), PartyType.ALL, null);
+        Assertions.assertEquals(Party.personal(KNOWN), compiled.catalog().find("second").orElseThrow().recipient());
+        Assertions.assertTrue(compiled.errors().stream().anyMatch(error -> error.contains("'bad-one' recipient")),
+                compiled.errors().toString());
+        Assertions.assertTrue(compiled.errors().stream().anyMatch(error -> error.contains("'bad-two' recipient")),
+                compiled.errors().toString());
+    }
+
+    @Test
     @DisplayName("a levy whose recipient does not resolve is dropped")
     void unknownRecipient_dropsThatLevy() throws IOException {
         FeeSettings settings = parse("""

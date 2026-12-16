@@ -387,7 +387,7 @@ public final class Realty extends JavaPlugin {
         this.partyResolver = new PartyResolver(getServer(), this.treasury, this.logic,
                 firmsSupported ? new BusinessFirmLookup(getServer()) : FirmLookup.NONE);
         this.partyNames = new PartyNames(getServer(), this.treasury, Clock.systemUTC());
-        compileLevyCatalog(true, false);
+        compileLevyCatalog(true);
         if (firmsSupported) {
             // Business soft-depends on Realty, so it registers the lookup that a firm named by its
             // name is found through only after Realty enables, and again when it is reloaded.
@@ -822,14 +822,15 @@ public final class Realty extends JavaPlugin {
      * fails keeps the catalog in use: none at startup, the previous one on a reload. Only the
      * newest compile's catalog is kept.
      *
-     * <p>A compile before the first tick reports nothing: a firm recipient is found only once the
-     * Business plugin, which enables after Realty, registers its lookup, so it would be reported as
-     * missing. The first tick compiles again and reports.</p>
+     * <p>A compile at startup reports nothing: a firm recipient is found only once the Business
+     * plugin, which enables after Realty, registers its lookup, so it would be reported as missing.
+     * The first tick compiles again in the background and reports, as every later compile does.</p>
      *
-     * @param now    whether to compile on this thread, as at startup
-     * @param report whether to log what is wrong with fees.yml and the levy choices it drops
+     * @param startup whether to compile on this thread and report nothing, as before the first tick;
+     *                otherwise the compile runs in the background and logs what is wrong with
+     *                fees.yml and the levy choices it drops
      */
-    private void compileLevyCatalog(boolean now, boolean report) {
+    private void compileLevyCatalog(boolean startup) {
         FeeSettings current = this.feeSettings.get();
         PartyResolver resolver = this.partyResolver;
         long ticket = this.levyCompiles.start();
@@ -842,19 +843,15 @@ public final class Realty extends JavaPlugin {
                         + " are kept", ex);
                 return;
             }
-            boolean newest = this.levyCompiles.applyIfNewest(ticket,
-                    () -> this.levyCatalog.getAndSet(compiled.catalog())).isPresent();
-            if (!newest || !report) {
-                return;
-            }
-            if (now) {
-                // The report reads the levy choices from the database, which the main thread must not wait for.
-                this.executorState.dbExec().execute(() -> reportLevies(compiled));
-            } else {
+            boolean newest = this.levyCompiles.applyIfNewest(ticket, () -> {
+                this.levyCatalog.set(compiled.catalog());
+                return compiled;
+            }).isPresent();
+            if (newest && !startup) {
                 reportLevies(compiled);
             }
         };
-        if (now) {
+        if (startup) {
             compile.run();
         } else {
             this.executorState.dbExec().execute(compile);
@@ -870,7 +867,15 @@ public final class Realty extends JavaPlugin {
     /** Every plugin has enabled by the first tick, so a firm recipient or default party can be found. */
     private void onFirstTick() {
         this.firstTickRan = true;
-        compileLevyCatalog(false, true);
+        reresolveParties();
+    }
+
+    /**
+     * Resolves again, in the background, every party named in settings.yml and fees.yml, and reports
+     * what does not resolve. For when the parties a name can find may have changed.
+     */
+    private void reresolveParties() {
+        compileLevyCatalog(false);
         resolveDefaultParties();
     }
 
@@ -879,12 +884,11 @@ public final class Realty extends JavaPlugin {
         if (!this.firstTickRan) {
             // At once, as at startup, so that no sale locks its fees without a firm's levy. The first
             // tick reports the levies and resolves the default parties.
-            compileLevyCatalog(true, false);
+            compileLevyCatalog(true);
             return;
         }
-        // A catalog is in use by now, so the levies are recompiled in the background, as on a reload.
-        compileLevyCatalog(false, true);
-        resolveDefaultParties();
+        // A catalog is in use by now, so the parties are resolved again in the background, as on a reload.
+        reresolveParties();
     }
 
     /** Logs a warning for each levy a plot or an authority has chosen that the catalog no longer has. */
@@ -1021,8 +1025,7 @@ public final class Realty extends JavaPlugin {
         this.profileApplicator.applyAll(this.settings.get().profileReapplyPerTick());
         this.taxSettings.set(loadTaxSettings());
         this.feeSettings.set(loadFeeSettings());
-        resolveDefaultParties();
-        compileLevyCatalog(false, true);
+        reresolveParties();
         reloadMessages();
         warnOrphanedTags();
         reloadModules();

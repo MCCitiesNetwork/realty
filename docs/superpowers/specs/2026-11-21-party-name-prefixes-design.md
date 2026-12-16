@@ -154,7 +154,11 @@ With Treasury present, a bare name is looked up as each type the argument accept
 Every accepted type is looked up even after one matches, because a name is safe to use only when
 no other type has it. Archived accounts and firms that are no longer live are not matches, so they
 never make a name ambiguous. An archived account can still be named by `#<id>`, and is refused with
-today's `party.archived-account`.
+today's `party.archived-account`. An account that requires authorization does count: it is live,
+and its owner can lift the requirement, so skipping it would let a bare name it shares with a
+player resolve silently to the player, the wrong-wallet case this design exists to prevent. Its
+match is refused with `party.requires-authorization`. Suggestions still leave it out, as they offer
+only names that can be used now.
 
 Without Treasury, only players are looked up, as today: a bare name is looked up as a player alone,
 if the argument takes players, by the same path as with Treasury. A bare name that is no player is therefore refused with `party.not-found`, as it
@@ -185,7 +189,8 @@ commands, are in the package `io.github.md5sha256.realty.party`: `PartyType`, `P
 `ParsedPartyName`, `PartyRefusal`, `PartyPlaceholders`, `PartyResolver`, `FirmLookup` and
 `TreasuryAccountKinds`, the one mapping of Treasury's account types to Realty's kinds. Economy
 depends on the party package, not the other way round. A party in `settings.yml` or `fees.yml`
-resolves through `PartySetting.resolve`, which both the defaults and the levy catalog call. What only
+resolves through `PartySetting.resolve(key, lookup, errors)`, which both the defaults and the levy
+catalog call; each passes the lookup, so the catalog can share one per compile. What only
 commands use (`PartyArguments`, `PartyNameParser`, `PartySuggestions`) is in
 `io.github.md5sha256.realty.command.util`. The party package depends on no command class.
 
@@ -259,7 +264,9 @@ commands use (`PartyArguments`, `PartyNameParser`, `PartySuggestions`) is in
     every such path through a class loader that cannot see Treasury.
 - **`PartyFlags` is renamed `PartyArguments`.** It keeps `nameFlag`, `resolveOrDefault`,
   `resolveThen`, and `message`, which shows any `PartyRefusal`, and gains `resolveNamedThen`, which
-  passes on the whole `Resolved` for a caller that needs its name. It loses `addTo`, `read` and `Read`. `resolveOrDefault` and
+  passes on the whole `Resolved` for a caller that needs its name and stays on the database
+  executor, as the list command's next step reads the database; `resolveThen` still continues on
+  the main thread. It loses `addTo`, `read` and `Read`. `resolveOrDefault` and
   `resolveThen` lose their `PartyFlag` parameter. `resolveOrDefault` loses the
   type-flag-without-name branch.
 - **Suggestions** move to a new class, `PartySuggestions`, with `parties()`, `accounts()` and
@@ -346,11 +353,13 @@ only then, and again whenever it is reloaded. A firm named by its name in `setti
   a command. When it fires later (a Business reload), a catalog is already in use, so the levies
   recompile in the background and report, as a reload of `fees.yml` does.
   `ConfiguredLevyCatalog.compile` returns what is wrong with `fees.yml` as data, beside the
-  catalog. A compile before the first tick logs nothing, as a firm recipient would be reported
+  catalog. One compile resolves each distinct recipient name once, however many levies pay it, as
+  a bare name costs up to one lookup per party type and the startup compile blocks the main thread;
+  each levy still reports its own error. A compile before the first tick logs nothing, as a firm recipient would be reported
   missing before Business registers. The first tick compiles again in the background and reports,
-  as a reload does, so the report is that of a compile that could see every plugin. A report reads
-  the levy choices from the database, so after a compile on the main thread it runs on the
-  database executor.
+  as a reload does, so the report is that of a compile that could see every plugin. Only a
+  background compile reports, so the report, which reads the levy choices from the database, never
+  runs on the main thread.
   Unregistering the lookup compiles nothing: a recipient already resolved keeps its account id,
   which stays valid, and Business unregisters at every shutdown.
 - **Default parties** are resolved on the first server tick, by a task Realty schedules while it
@@ -381,8 +390,7 @@ government names itself, so neither is needed.
   once would take up to five of the database executor's threads for one command, for little gain.
   The one exception is the levy compile when Business registers its lookup before the first tick,
   which blocks the main thread as the compile at enable already does, for the reason given in
-  *Startup order*. Its report, which reads the database, runs on the database executor. Once a
-  catalog is in use, a later registration (a Business reload) compiles in the background, as a
+  *Startup order*; it reports nothing, as the first tick does. Once a catalog is in use, a later registration (a Business reload) compiles in the background, as a
   reload of `fees.yml` does.
 - **Configuration** (`paper-plugin-playbook:configuration`): `settings.yml` keeps its keys and
   `type:` values, so no server needs to edit it. `player` and an untyped `#<id>` are new accepted

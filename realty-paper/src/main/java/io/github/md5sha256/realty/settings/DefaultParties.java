@@ -61,7 +61,7 @@ public record DefaultParties(@Nullable Party freeholdAuthority,
             errors.add(key + " is not set");
             return null;
         }
-        return setting.resolve(key, PartyType.ALL, resolver, errors).orElse(null);
+        return setting.resolve(key, name -> resolver.resolve(name, PartyType.ALL, null), errors).orElse(null);
     }
 
     /** A setting that names a player only, or nobody. */
@@ -70,7 +70,7 @@ public record DefaultParties(@Nullable Party freeholdAuthority,
         if (setting == null) {
             return null;
         }
-        return setting.resolve(key, PartyType.PLAYERS, resolver, errors)
+        return setting.resolve(key, name -> resolver.resolve(name, PartyType.PLAYERS, null), errors)
                 .flatMap(Party::playerUuidOf)
                 .orElse(null);
     }

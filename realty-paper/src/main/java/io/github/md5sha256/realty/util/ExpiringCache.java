@@ -25,7 +25,7 @@ import java.util.function.Function;
  *
  * @param <V> the value, which may be {@code null}: a {@code null} is kept like any other value
  */
-public final class ExpiringCache<K, V> {
+final class ExpiringCache<K, V> {
 
     private record Entry<V>(V value, @NotNull Instant expiresAt) {}
 
@@ -34,13 +34,13 @@ public final class ExpiringCache<K, V> {
     private final Map<K, Entry<V>> entries = new ConcurrentHashMap<>();
     private final AtomicReference<Instant> nextSweep = new AtomicReference<>(Instant.MIN);
 
-    public ExpiringCache(@NotNull Clock clock, @NotNull Duration ttl) {
+    ExpiringCache(@NotNull Clock clock, @NotNull Duration ttl) {
         this.clock = clock;
         this.ttl = ttl;
     }
 
     /** @return the value kept for {@code key}, or the one {@code loader} gives, which is then kept */
-    public V get(@NotNull K key, @NotNull Function<? super K, ? extends V> loader) {
+    V get(@NotNull K key, @NotNull Function<? super K, ? extends V> loader) {
         Instant now = clock.instant();
         Entry<V> entry = entries.get(key);
         if (isFresh(entry, now)) {
