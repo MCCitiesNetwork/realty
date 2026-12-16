@@ -1,14 +1,16 @@
 package io.github.md5sha256.realty.settings;
 
 import io.github.md5sha256.realty.api.Party;
-import io.github.md5sha256.realty.command.util.PartyFlag;
+import io.github.md5sha256.realty.command.util.PartyName;
 import io.github.md5sha256.realty.command.util.PartyResolver;
+import io.github.md5sha256.realty.command.util.PartyType;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -71,37 +73,54 @@ public record DefaultParties(@Nullable Party freeholdAuthority,
         if (setting == null) {
             return null;
         }
-        if (setting.type() != null) {
-            errors.add(key + " must be a player, so it cannot have a type");
+        if (setting.type() != null && setting.type() != PartyType.PLAYER) {
+            errors.add(key + " must be a player, so its type can only be player");
             return null;
         }
-        return resolveSetting(key, setting, resolver, errors)
+        return resolveSetting(key, setting, PartyType.PLAYERS, resolver, errors)
                 .flatMap(Party::playerUuidOf)
                 .orElse(null);
     }
 
-    /** Resolves one named party; a failure is added to {@code errors} and gives an empty result. */
+    /** Resolves one named party of any type; a failure is added to {@code errors} and gives an empty result. */
     public static @NotNull Optional<Party> resolveSetting(@NotNull String key, @NotNull PartySetting setting,
                                                           @NotNull PartyResolver resolver,
                                                           @NotNull List<String> errors) {
-        PartyFlag type = setting.type();
-        if (type == null && setting.uuid() != null) {
+        return resolveSetting(key, setting, PartyType.ALL, resolver, errors);
+    }
+
+    private static @NotNull Optional<Party> resolveSetting(@NotNull String key, @NotNull PartySetting setting,
+                                                           @NotNull Set<PartyType> accepted,
+                                                           @NotNull PartyResolver resolver,
+                                                           @NotNull List<String> errors) {
+        PartyType type = setting.type();
+        if ((type == null || type == PartyType.PLAYER) && setting.uuid() != null) {
             return Optional.of(Party.personal(setting.uuid()));
         }
         String name = setting.name();
         if (name == null || name.isBlank()) {
-            errors.add(key + " needs a name" + (type == null ? " or a uuid" : ""));
+            errors.add(key + " needs a name" + (type == null || type == PartyType.PLAYER ? " or a uuid" : ""));
             return Optional.empty();
         }
-        if ((type == PartyFlag.BUSINESS || type == PartyFlag.SYSTEM) && !name.startsWith("#")) {
-            errors.add(key + " names a " + type.name().toLowerCase() + " account, which must be given as #<id>, not '"
-                    + name + "'");
+        // The console has no accounts of its own to search, so a system account needs its id.
+        if (type == PartyType.SYSTEM && !name.startsWith("#")) {
+            errors.add(key + " names a system account, which must be given as #<id>, not '" + name + "'");
             return Optional.empty();
         }
-        return switch (resolver.resolve(name, type, null)) {
+        PartyName partyName;
+        switch (PartyName.fromSetting(type, name)) {
+            case PartyName.Parsed.Valid valid -> partyName = valid.name();
+            case PartyName.Parsed.Invalid invalid -> {
+                errors.add(key + " could not be read: '" + name + "' (" + invalid.messageKey() + ")");
+                return Optional.empty();
+            }
+        }
+        return switch (resolver.resolve(partyName, accepted, null)) {
             case PartyResolver.Resolution.Resolved resolved -> Optional.of(resolved.party());
             case PartyResolver.Resolution.Refused refused -> {
-                errors.add(key + " could not be resolved: '" + refused.name() + "' (" + refused.messageKey() + ")");
+                String choices = refused.choices().isEmpty() ? "" : "; write one of " + String.join(", ", refused.choices());
+                errors.add(key + " could not be resolved: '" + refused.name() + "' (" + refused.messageKey() + ")"
+                        + choices);
                 yield Optional.empty();
             }
         };

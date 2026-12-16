@@ -106,26 +106,6 @@ public final class PartyResolver {
         };
     }
 
-    /**
-     * The flag form commands used before prefixes: no flag is a player, and a flag names the type,
-     * with {@code #<id>} for an account id. Kept until every caller passes a {@link PartyName}.
-     */
-    @Deprecated
-    public @NotNull Resolution resolve(@NotNull String name, @Nullable PartyFlag flag, @Nullable UUID sender) {
-        if (flag == null) {
-            return resolve(new PartyName(PartyType.PLAYER, name, null), PartyType.ALL, sender);
-        }
-        PartyType type = PartyType.valueOf(flag.name());
-        if (name.startsWith("#") && type != PartyType.GROUP) {
-            Integer id = parseId(name.substring(1));
-            if (id == null) {
-                return refused(MessageKeys.PARTY_UNKNOWN_ACCOUNT, name, type);
-            }
-            return resolve(new PartyName(type, null, id), PartyType.ALL, sender);
-        }
-        return resolve(new PartyName(type, name, null), PartyType.ALL, sender);
-    }
-
     private static @NotNull Resolution notAccepted(@NotNull Set<PartyType> accepted, @NotNull String shown) {
         if (accepted.equals(PartyType.ACCOUNTS)) {
             return refused(MessageKeys.GROUP_ACCOUNT_REQUIRED, shown);
@@ -345,14 +325,6 @@ public final class PartyResolver {
             return refused(MessageKeys.PARTY_REQUIRES_AUTHORIZATION, name);
         }
         return null;
-    }
-
-    private static @Nullable Integer parseId(@NotNull String digits) {
-        try {
-            return Integer.parseInt(digits);
-        } catch (NumberFormatException e) {
-            return null;
-        }
     }
 
     private static @NotNull Resolution.Refused refused(@NotNull String messageKey, @NotNull String name) {

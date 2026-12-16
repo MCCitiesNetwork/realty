@@ -5,7 +5,9 @@ import io.github.md5sha256.realty.api.LevyCatalog;
 import io.github.md5sha256.realty.api.LevyDefinition;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.PartyKind;
+import io.github.md5sha256.realty.command.util.PartyName;
 import io.github.md5sha256.realty.command.util.PartyResolver;
+import io.github.md5sha256.realty.command.util.PartyType;
 import io.github.md5sha256.realty.fees.ConfiguredLevyCatalog;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
@@ -61,9 +63,9 @@ class FeesConfigTest {
 
     private static PartyResolver resolver() {
         PartyResolver resolver = Mockito.mock(PartyResolver.class);
-        Mockito.when(resolver.resolve(Mockito.eq("Known"), Mockito.isNull(), Mockito.isNull()))
+        Mockito.when(resolver.resolve(new PartyName(null, "Known", null), PartyType.ALL, null))
                 .thenReturn(new PartyResolver.Resolution.Resolved(Party.personal(KNOWN)));
-        Mockito.when(resolver.resolve(Mockito.eq("Nobody"), Mockito.isNull(), Mockito.isNull()))
+        Mockito.when(resolver.resolve(new PartyName(null, "Nobody", null), PartyType.ALL, null))
                 .thenReturn(new PartyResolver.Resolution.Refused("unknown", "Nobody"));
         return resolver;
     }
