@@ -86,6 +86,53 @@ class PartyResolverTest {
     }
 
     @Test
+    void sharedName_onlineRequiresExplicitGovernmentFlag() {
+        UUID uuid = UUID.randomUUID();
+        when(server.getPlayerExact("Police")).thenReturn(onlinePlayer);
+        when(onlinePlayer.getUniqueId()).thenReturn(uuid);
+        when(treasury.getGovernmentAccountByName("Police")).thenReturn(account(42, AccountType.GOVERNMENT, "Police"));
+
+        assertEquals(new PartyResolver.Resolution.Resolved(Party.personal(uuid)), resolver.resolvePlayer("Police"));
+        assertEquals(new PartyResolver.Resolution.Refused(MessageKeys.PARTY_PLAYER_GOVERNMENT_COLLISION, "Police"),
+                resolver.resolve("Police", null, null));
+        assertEquals(new PartyResolver.Resolution.Resolved(Party.account(42, AccountKind.GOVERNMENT)),
+                resolver.resolve("Police", PartyFlag.GOVERNMENT, null));
+    }
+
+    @Test
+    void sharedName_cachedPlayerIsRefused() {
+        when(server.getOfflinePlayerIfCached("Police")).thenReturn(offlinePlayer);
+        when(offlinePlayer.hasPlayedBefore()).thenReturn(true);
+        when(offlinePlayer.getUniqueId()).thenReturn(UUID.randomUUID());
+        when(treasury.getGovernmentAccountByName("Police")).thenReturn(account(42, AccountType.GOVERNMENT, "Police"));
+
+        assertEquals(new PartyResolver.Resolution.Refused(MessageKeys.PARTY_PLAYER_GOVERNMENT_COLLISION, "Police"),
+                resolver.resolve("Police", null, null));
+    }
+
+    @Test
+    void archivedGovernmentDoesNotBlockPlayer() {
+        UUID uuid = UUID.randomUUID();
+        when(server.getPlayerExact("Police")).thenReturn(onlinePlayer);
+        when(onlinePlayer.getUniqueId()).thenReturn(uuid);
+        when(treasury.getGovernmentAccountByName("Police"))
+                .thenReturn(account(42, AccountType.GOVERNMENT, "Police").withArchived(true));
+
+        assertEquals(new PartyResolver.Resolution.Resolved(Party.personal(uuid)),
+                resolver.resolve("Police", null, null));
+    }
+
+    @Test
+    void playerOnlyServerStillResolvesPlayers() {
+        UUID uuid = UUID.randomUUID();
+        when(server.getPlayerExact("Steve")).thenReturn(onlinePlayer);
+        when(onlinePlayer.getUniqueId()).thenReturn(uuid);
+
+        assertEquals(new PartyResolver.Resolution.Resolved(Party.personal(uuid)),
+                new PartyResolver(server, null, backend).resolve("Steve", null, null));
+    }
+
+    @Test
     void plainName_neverPlayed_isRefused() {
         when(server.getPlayerExact("Ghost")).thenReturn(null);
         when(server.getOfflinePlayerIfCached("Ghost")).thenReturn(null);

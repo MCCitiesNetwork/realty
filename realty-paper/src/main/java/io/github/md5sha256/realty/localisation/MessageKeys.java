@@ -17,6 +17,7 @@ public final class MessageKeys {
 
     // party
     public static final String PARTY_UNKNOWN_ACCOUNT = "party.unknown-account";
+    public static final String PARTY_PLAYER_GOVERNMENT_COLLISION = "party.player-government-collision";
     public static final String PARTY_ACCOUNT_AMBIGUOUS = "party.account-ambiguous";
     public static final String PARTY_ARCHIVED_ACCOUNT = "party.archived-account";
     public static final String PARTY_TYPE_MISMATCH = "party.type-mismatch";

@@ -2,6 +2,7 @@
 # logged as an error, and the commands that need it refuse to run.
 # type: government | business | system | group. Leave type out for a player.
 # For a player, `uuid: <uuid>` may be given instead of `name`.
+# If a player and government share a name, use the player UUID or specify type: government.
 # A business or system account is named as #<id>.
 default-freehold-authority: { name: GovSecurity, type: government }
 default-leasehold-landlord: { name: GovSecurity, type: government }

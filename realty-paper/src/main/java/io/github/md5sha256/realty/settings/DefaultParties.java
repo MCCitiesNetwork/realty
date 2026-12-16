@@ -75,7 +75,7 @@ public record DefaultParties(@Nullable Party freeholdAuthority,
             errors.add(key + " must be a player, so it cannot have a type");
             return null;
         }
-        return resolveSetting(key, setting, resolver, errors)
+        return resolveSetting(key, setting, resolver, errors, true)
                 .flatMap(Party::playerUuidOf)
                 .orElse(null);
     }
@@ -84,6 +84,12 @@ public record DefaultParties(@Nullable Party freeholdAuthority,
     public static @NotNull Optional<Party> resolveSetting(@NotNull String key, @NotNull PartySetting setting,
                                                           @NotNull PartyResolver resolver,
                                                           @NotNull List<String> errors) {
+        return resolveSetting(key, setting, resolver, errors, false);
+    }
+
+    private static @NotNull Optional<Party> resolveSetting(@NotNull String key, @NotNull PartySetting setting,
+                                                           @NotNull PartyResolver resolver,
+                                                           @NotNull List<String> errors, boolean playerOnly) {
         PartyFlag type = setting.type();
         if (type == null && setting.uuid() != null) {
             return Optional.of(Party.personal(setting.uuid()));
@@ -98,7 +104,7 @@ public record DefaultParties(@Nullable Party freeholdAuthority,
                     + name + "'");
             return Optional.empty();
         }
-        return switch (resolver.resolve(name, type, null)) {
+        return switch (playerOnly ? resolver.resolvePlayer(name) : resolver.resolve(name, type, null)) {
             case PartyResolver.Resolution.Resolved resolved -> Optional.of(resolved.party());
             case PartyResolver.Resolution.Refused refused -> {
                 errors.add(key + " could not be resolved: '" + refused.name() + "' (" + refused.messageKey() + ")");

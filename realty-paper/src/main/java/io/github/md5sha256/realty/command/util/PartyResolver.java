@@ -18,7 +18,7 @@ import java.util.UUID;
 
 /**
  * Turns a name and an optional type flag into a {@link Party}, the way {@code /realty} commands
- * accept one: a plain name is a player, found the way {@link AuthorityParser} finds one today;
+ * accept one: a plain name identifies a player unless it also names an active government;
  * {@code --government}, {@code --business}, {@code --system} or {@code --group} makes it a
  * Treasury account or a mapped group instead.
  *
@@ -51,7 +51,15 @@ public final class PartyResolver {
      */
     public @NotNull Resolution resolve(@NotNull String name, @Nullable PartyFlag flag, @Nullable UUID sender) {
         if (flag == null) {
-            return resolvePlayer(name);
+            Resolution player = resolvePlayer(name);
+            // Once saved, a personal landlord or authority always uses the personal wallet.
+            if (player instanceof Resolution.Resolved && treasury != null) {
+                Account government = treasury.getGovernmentAccountByName(name);
+                if (government != null && !government.isArchived()) {
+                    return refused(MessageKeys.PARTY_PLAYER_GOVERNMENT_COLLISION, name);
+                }
+            }
+            return player;
         }
         if (treasury == null) {
             return refused(MessageKeys.PARTY_REQUIRES_TREASURY, name);
@@ -62,7 +70,8 @@ public final class PartyResolver {
         return resolveAccount(name, flag, sender);
     }
 
-    private @NotNull Resolution resolvePlayer(@NotNull String name) {
+    /** For fields that can only name a player, such as a freehold titleholder. */
+    public @NotNull Resolution resolvePlayer(@NotNull String name) {
         Player online = server.getPlayerExact(name);
         if (online != null) {
             return new Resolution.Resolved(Party.personal(online.getUniqueId()));

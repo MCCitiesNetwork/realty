@@ -49,7 +49,7 @@ class DefaultPartiesTest {
     void everythingResolves_noErrors() {
         govResolves();
         UUID steve = UUID.randomUUID();
-        when(resolver.resolve("Steve", null, null))
+        when(resolver.resolvePlayer("Steve"))
                 .thenReturn(new PartyResolver.Resolution.Resolved(Party.personal(steve)));
 
         DefaultParties parties = DefaultParties.resolve(
@@ -117,7 +117,7 @@ class DefaultPartiesTest {
     @Test
     void unknownTitleholder_isUnresolvedNotAbsent() {
         govResolves();
-        when(resolver.resolve("Nobody", null, null))
+        when(resolver.resolvePlayer("Nobody"))
                 .thenReturn(new PartyResolver.Resolution.Refused(MessageKeys.COMMON_PLAYER_NOT_FOUND, "Nobody"));
 
         DefaultParties parties = DefaultParties.resolve(
@@ -161,7 +161,7 @@ class DefaultPartiesTest {
     void escrow_resolvesToAPlayer() {
         govResolves();
         UUID banker = UUID.randomUUID();
-        when(resolver.resolve("Banker", null, null))
+        when(resolver.resolvePlayer("Banker"))
                 .thenReturn(new PartyResolver.Resolution.Resolved(Party.personal(banker)));
 
         DefaultParties parties = DefaultParties.resolve(

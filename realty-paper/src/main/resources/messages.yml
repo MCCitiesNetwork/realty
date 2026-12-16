@@ -9,6 +9,7 @@ common:
     error: 'An error occurred: <error>'
     action-cancelled: That action was blocked.
 party:
+    player-government-collision: <prefix> <red><name> is both a player and a government account. Use --government to assign the government.</red>
     unknown-account: <prefix> <red>No <type> account named <yellow><name></yellow> was found.
         For a business or system account that is not yours, write <yellow>#<id></yellow>.
     account-ambiguous: <prefix> <red>You belong to more than one <type> account named
