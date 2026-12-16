@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static io.github.md5sha256.realty.economy.TestAccounts.account;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -35,7 +36,12 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class PartySuggestionsTest {
 
-    private static final Executor DIRECT = Runnable::run;
+    /** Runs each task on the calling thread, and counts them. */
+    private final AtomicInteger tasks = new AtomicInteger();
+    private final Executor counting = command -> {
+        tasks.incrementAndGet();
+        command.run();
+    };
 
     @Mock
     private Server server;
@@ -61,7 +67,7 @@ class PartySuggestionsTest {
 
     @BeforeEach
     void setUp() {
-        suggestions = new PartySuggestions(server, treasury, backend, DIRECT, clock);
+        suggestions = new PartySuggestions(server, treasury, backend, counting, clock);
     }
 
     private static List<String> texts(Iterable<? extends Suggestion> suggestions) {
@@ -159,10 +165,23 @@ class PartySuggestionsTest {
     }
 
     @Test
+    void parties_readBothInOneTask_thenAnswerFromTheCache() {
+        sentBySteve();
+        when(treasury.getAccountsByMember(senderId)).thenReturn(List.of());
+        when(backend.listGroupMappings()).thenReturn(List.of());
+
+        suggestions.parties().suggestionsFuture(ctx, CommandInput.empty()).join();
+        assertEquals(1, tasks.get());
+
+        suggestions.parties().suggestionsFuture(ctx, CommandInput.empty()).join();
+        assertEquals(1, tasks.get(), "a fresh answer is given without the lookup executor");
+    }
+
+    @Test
     void withoutTreasury_onlyPlayers() {
         when(steve.getName()).thenReturn("Steve");
         doReturn(List.of(steve)).when(server).getOnlinePlayers();
-        PartySuggestions noTreasury = new PartySuggestions(server, null, backend, DIRECT, clock);
+        PartySuggestions noTreasury = new PartySuggestions(server, null, backend, counting, clock);
 
         assertEquals(List.of("Steve"), texts(noTreasury.parties().suggestionsFuture(ctx, CommandInput.empty()).join()));
         assertEquals(List.of(), texts(noTreasury.accounts().suggestionsFuture(ctx, CommandInput.empty()).join()));

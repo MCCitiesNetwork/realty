@@ -3,10 +3,12 @@ package io.github.md5sha256.realty.command.util;
 import io.github.md5sha256.realty.api.AccountKind;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.Locale;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * The kind of party a name is, and the prefix that names it, such as {@code gov:Interior}. A name
@@ -30,10 +32,6 @@ public enum PartyType {
     PartyType(@NotNull String prefix, @Nullable AccountKind accountKind) {
         this.prefix = prefix;
         this.accountKind = accountKind;
-    }
-
-    public @NotNull String prefix() {
-        return prefix;
     }
 
     /** Lower case, as messages and settings.yml name the type: {@code government}. */
@@ -66,6 +64,23 @@ public enum PartyType {
 
     /** What a sender types to name {@code name} as this type, such as {@code bus:"Acme Inc."}. */
     public @NotNull String typed(@NotNull String name) {
-        return prefix + ":" + PartyName.quoteIfNeeded(name);
+        return label() + PartyName.quoteIfNeeded(name);
+    }
+
+    /** What a sender types to name an account of this type by its id, such as {@code gov:#12}. */
+    public @NotNull String typedId(int accountId) {
+        return label() + "#" + accountId;
+    }
+
+    /** The prefixes of {@code types}, in declaration order, as a message lists them: {@code gov:, bus:}. */
+    public static @NotNull String prefixes(@NotNull Set<PartyType> types) {
+        return Arrays.stream(values())
+                .filter(types::contains)
+                .map(PartyType::label)
+                .collect(Collectors.joining(", "));
+    }
+
+    private @NotNull String label() {
+        return prefix + ":";
     }
 }

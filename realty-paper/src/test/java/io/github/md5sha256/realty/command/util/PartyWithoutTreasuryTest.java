@@ -3,15 +3,20 @@ package io.github.md5sha256.realty.command.util;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
+import io.github.md5sha256.realty.api.RealtyBackend;
+import org.bukkit.Server;
+import org.incendo.cloud.context.CommandInput;
 import java.io.File;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.net.URLClassLoader;
-import java.util.ArrayList;
-import java.util.List;
 import java.time.Clock;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
 import java.util.concurrent.Executor;
 
 /**
@@ -30,28 +35,32 @@ class PartyWithoutTreasuryTest {
     private static final String TREASURY_PACKAGE = "io.paradaux.treasury.";
 
     @Test
-    void suggestionsBuildWithoutTreasury() throws Exception {
+    void theLoaderHidesTreasury() throws Exception {
         try (URLClassLoader loader = withoutTreasury()) {
             Class<?> treasuryApi = Class.forName(TREASURY_PACKAGE + "api.TreasuryApi", false,
                     getClass().getClassLoader());
             Assertions.assertThrows(ClassNotFoundException.class,
                     () -> loader.loadClass(treasuryApi.getName()), "the loader must hide Treasury");
-
-            Assertions.assertNotNull(call(loader, "suggestions"));
         }
     }
 
+    /** Every suggestion provider is built and asked, as a client typing would. */
     @Test
-    void resolverBuildsAndResolvesWithoutTreasury() throws Exception {
+    void suggestionsRunWithoutTreasury() throws Exception {
         try (URLClassLoader loader = withoutTreasury()) {
-            Assertions.assertNotNull(call(loader, "resolver"));
+            Assertions.assertEquals(List.of(List.of(), List.of(), List.of()), call(loader, "suggestions"));
         }
     }
 
+    /** Every form of name is resolved: a player name, and each form that needs Treasury. */
     @Test
-    void accountSuggestionsBuildWithoutTreasury() throws Exception {
+    void resolverRunsWithoutTreasury() throws Exception {
         try (URLClassLoader loader = withoutTreasury()) {
-            Assertions.assertNotNull(call(loader, "accountSuggestions"));
+            Assertions.assertEquals(List.of(
+                            "party.player-not-found", "party.player-not-found",
+                            "party.requires-treasury", "party.requires-treasury", "party.requires-treasury",
+                            "party.requires-treasury", "party.requires-treasury", "party.requires-treasury"),
+                    call(loader, "resolver"));
         }
     }
 
@@ -61,29 +70,47 @@ class PartyWithoutTreasuryTest {
             return method.invoke(null);
         } catch (InvocationTargetException ex) {
             if (ex.getCause() instanceof NoClassDefFoundError error) {
-                Assertions.fail(name + " needs Treasury to build its provider", error);
+                Assertions.fail(name + " needs Treasury", error);
             }
             throw ex;
         }
     }
 
-    /** Calls in as Realty does, with no Treasury type in its own signatures. */
+    /**
+     * Calls in as Realty does, with no Treasury type in its own signatures. Returns only JDK types,
+     * which both class loaders share.
+     */
     public static final class Caller {
 
         private static final Executor DIRECT = Runnable::run;
 
+        /** A stand-in for {@code type} whose every method returns an empty list, or null. */
+        private static <T> T empty(Class<T> type) {
+            return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type},
+                    (proxy, method, args) -> method.getReturnType().isAssignableFrom(List.class) ? List.of() : null));
+        }
+
         public static Object suggestions() {
-            return new PartySuggestions(null, null, null, DIRECT, Clock.systemUTC()).parties();
+            PartySuggestions suggestions = new PartySuggestions(empty(Server.class), null,
+                    empty(RealtyBackend.class), DIRECT, Clock.systemUTC());
+            List<Object> results = new ArrayList<>();
+            for (var provider : List.of(suggestions.parties(), suggestions.accounts(), suggestions.groups())) {
+                results.add(List.copyOf((Collection<?>) provider.suggestionsFuture(null,
+                        CommandInput.empty()).join()));
+            }
+            return results;
         }
 
-        public static Object accountSuggestions() {
-            return new PartySuggestions(null, null, null, DIRECT, Clock.systemUTC()).accounts();
-        }
-
-        /** As Realty builds the resolver without Treasury, then a lookup that stops at Treasury's absence. */
         public static Object resolver() {
-            PartyResolver resolver = new PartyResolver(null, null, null, FirmLookup.NONE);
-            return resolver.resolve(new PartyName(PartyType.GOVERNMENT, "Interior", null), PartyType.ALL, null);
+            PartyResolver resolver = new PartyResolver(empty(Server.class), null, empty(RealtyBackend.class),
+                    FirmLookup.NONE);
+            List<String> keys = new ArrayList<>();
+            for (String typed : List.of("Steve", "plr:Steve", "gov:Interior", "bus:Acme", "sys:Mint",
+                    "grp:mayors", "#12", "gov:#12")) {
+                PartyName name = ((PartyName.Parsed.Valid) PartyName.parse(typed)).name();
+                keys.add(((PartyResolver.Resolution.Refused) resolver.resolve(name, PartyType.ALL, null)).messageKey());
+            }
+            return keys;
         }
     }
 

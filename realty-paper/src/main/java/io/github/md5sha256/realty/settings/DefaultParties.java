@@ -108,12 +108,8 @@ public record DefaultParties(@Nullable Party freeholdAuthority,
             case PartyResolver.Resolution.Refused refused -> {
                 StringBuilder error = new StringBuilder(key).append(" could not be resolved: '")
                         .append(refused.name()).append("' (").append(refused.messageKey()).append(')');
-                // <player> repeats the name.
-                refused.placeholders().forEach((placeholder, value) -> {
-                    if (!placeholder.equals(PartyResolver.PLAYER)) {
-                        error.append("; ").append(placeholder).append(": ").append(value);
-                    }
-                });
+                refused.placeholders().forEach((placeholder, value) ->
+                        error.append("; ").append(placeholder).append(": ").append(value));
                 errors.add(error.toString());
                 yield Optional.empty();
             }

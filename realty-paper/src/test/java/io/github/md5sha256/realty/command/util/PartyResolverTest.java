@@ -95,22 +95,21 @@ class PartyResolverTest {
     }
 
     private static PartyResolver.Resolution.Refused refused(String key, String name, PartyType type) {
-        return new PartyResolver.Resolution.Refused(key, name, Map.of(PartyResolver.TYPE, type.typeName()));
+        return new PartyResolver.Resolution.Refused(key, name, Map.of(PartyPlaceholders.TYPE, type.typeName()));
     }
 
     private static PartyResolver.Resolution.Refused playerNotFound(String name) {
-        return new PartyResolver.Resolution.Refused(MessageKeys.COMMON_PLAYER_NOT_FOUND, name,
-                Map.of(PartyResolver.PLAYER, name));
+        return new PartyResolver.Resolution.Refused(MessageKeys.PARTY_PLAYER_NOT_FOUND, name);
     }
 
     private static PartyResolver.Resolution.Refused ambiguous(String name, String choices) {
         return new PartyResolver.Resolution.Refused(MessageKeys.PARTY_AMBIGUOUS_NAME, name,
-                Map.of(PartyResolver.CHOICES, choices));
+                Map.of(PartyPlaceholders.CHOICES, choices));
     }
 
     private static PartyResolver.Resolution.Refused notAccepted(String name, String types) {
         return new PartyResolver.Resolution.Refused(MessageKeys.PARTY_NOT_ACCEPTED, name,
-                Map.of(PartyResolver.TYPES, types));
+                Map.of(PartyPlaceholders.TYPES, types));
     }
 
     private static PartyResolver.Resolution.Resolved resolved(Party party) {
@@ -341,6 +340,12 @@ class PartyResolverTest {
     @Test
     void business_fromConsole_withoutBusiness_needsAnId() {
         assertEquals(refused(MessageKeys.PARTY_CONSOLE_NEEDS_ID, "Acme", PartyType.BUSINESS), resolve("bus:Acme"));
+    }
+
+    @Test
+    void business_fromConsole_withBusiness_noFirm_isUnknownNotAnIdRequest() {
+        assertEquals(refused(MessageKeys.PARTY_UNKNOWN_ACCOUNT, "Acme", PartyType.BUSINESS),
+                resolve(withBusiness, "bus:Acme", null));
     }
 
     @Test

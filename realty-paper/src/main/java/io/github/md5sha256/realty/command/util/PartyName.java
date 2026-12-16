@@ -4,6 +4,8 @@ import io.github.md5sha256.realty.localisation.MessageKeys;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Map;
+
 /**
  * A party name as a sender typed it: an optional {@link PartyType}, then either a name or an account
  * id. Exactly one of {@code name} and {@code accountId} is set, and an id is given only with no type
@@ -34,8 +36,21 @@ public record PartyName(@Nullable PartyType type, @Nullable String name, @Nullab
     public sealed interface Parsed {
         record Valid(@NotNull PartyName name) implements Parsed {}
 
-        /** @param text what the message shows as {@code <name>}: the part at fault */
-        record Invalid(@NotNull String messageKey, @NotNull String text) implements Parsed {}
+        /**
+         * @param text         what the message shows as {@code <name>}: the part at fault
+         * @param placeholders the message's other placeholders, by the names in {@link PartyPlaceholders}
+         */
+        record Invalid(@NotNull String messageKey, @NotNull String text,
+                       @NotNull Map<String, String> placeholders) implements Parsed {
+
+            public Invalid {
+                placeholders = Map.copyOf(placeholders);
+            }
+
+            public Invalid(@NotNull String messageKey, @NotNull String text) {
+                this(messageKey, text, Map.of());
+            }
+        }
     }
 
     /** Parses what a sender typed. Does no I/O. */
@@ -47,7 +62,8 @@ public record PartyName(@Nullable PartyType type, @Nullable String name, @Nullab
         String prefix = typed.substring(0, colon);
         PartyType type = PartyType.byPrefix(prefix);
         if (type == null) {
-            return new Parsed.Invalid(MessageKeys.PARTY_UNKNOWN_PREFIX, prefix);
+            return new Parsed.Invalid(MessageKeys.PARTY_UNKNOWN_PREFIX, prefix,
+                    Map.of(PartyPlaceholders.TYPES, PartyType.prefixes(PartyType.ALL)));
         }
         return parseBody(type, typed.substring(colon + 1), typed);
     }

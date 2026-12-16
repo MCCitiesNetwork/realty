@@ -33,8 +33,10 @@ import java.util.function.Supplier;
  * {@code bus:"Acme Inc."}, {@code mayors}, {@code grp:mayors}. A bare name resolves when nothing
  * else has it, and the prefixed form when something does.
  *
- * <p>Accounts and groups are read on {@code lookupExecutor}, because both reads do blocking I/O,
- * and kept for {@link #TTL}, because a client asks again at every key typed.</p>
+ * <p>Accounts and groups are kept for {@link #TTL}, because a client asks again at every key
+ * typed. A fresh answer is given at once. Otherwise they are read in one task on
+ * {@code lookupExecutor}, because both reads do blocking I/O, and that executor is shared with
+ * every database task.</p>
  *
  * <p>Without Treasury, this class is still built, and offers players only. Its lambdas capture
  * {@code this} and never a Treasury type, which would load that type when the lambda is
@@ -73,8 +75,14 @@ public final class PartySuggestions {
                 return CompletableFuture.completedFuture(players);
             }
             UUID sender = senderId(ctx);
-            return lookUp(() -> accountsOf(sender))
-                    .thenCombine(lookUp(this::mappedGroups), (accounts, groups) -> combined(players, accounts, groups));
+            List<Suggestion> accounts = cachedAccounts(sender);
+            List<Suggestion> groups = this.groups.getIfPresent(ALL_GROUPS);
+            if (accounts != null && groups != null) {
+                return CompletableFuture.completedFuture(combined(players, accounts, groups));
+            }
+            return CompletableFuture.supplyAsync(
+                    () -> combined(players, readOrNone(() -> accountsOf(sender)), readOrNone(this::mappedGroups)),
+                    lookupExecutor);
         };
     }
 
@@ -85,18 +93,34 @@ public final class PartySuggestions {
                 return CompletableFuture.completedFuture(List.of());
             }
             UUID sender = senderId(ctx);
-            return lookUp(() -> accountsOf(sender));
+            return cachedOrRead(cachedAccounts(sender), () -> accountsOf(sender));
         };
     }
 
     /** Mapped groups only. */
     public @NotNull SuggestionProvider<Source> groups() {
-        return (ctx, input) -> lookUp(this::mappedGroups);
+        return (ctx, input) -> cachedOrRead(this.groups.getIfPresent(ALL_GROUPS), this::mappedGroups);
+    }
+
+    private @NotNull CompletableFuture<List<Suggestion>> cachedOrRead(@Nullable List<Suggestion> cached,
+                                                                      @NotNull Supplier<List<Suggestion>> read) {
+        return cached != null
+                ? CompletableFuture.completedFuture(cached)
+                : CompletableFuture.supplyAsync(() -> readOrNone(read), lookupExecutor);
     }
 
     /** A failed read offers nothing rather than failing the suggestions it is combined with. */
-    private @NotNull CompletableFuture<List<Suggestion>> lookUp(@NotNull Supplier<List<Suggestion>> read) {
-        return CompletableFuture.supplyAsync(read, lookupExecutor).exceptionally(_ -> List.of());
+    private static @NotNull List<Suggestion> readOrNone(@NotNull Supplier<List<Suggestion>> read) {
+        try {
+            return read.get();
+        } catch (RuntimeException ex) {
+            return List.of();
+        }
+    }
+
+    /** @return the sender's fresh accounts, none for the console, or {@code null} if they must be read */
+    private @Nullable List<Suggestion> cachedAccounts(@Nullable UUID sender) {
+        return sender == null ? List.of() : accounts.getIfPresent(sender);
     }
 
     private static @Nullable UUID senderId(@NotNull CommandContext<Source> ctx) {
@@ -125,12 +149,12 @@ public final class PartySuggestions {
             if (kind == null || account.isArchived()) {
                 continue;
             }
-            String prefix = PartyType.of(kind).prefix() + ":";
+            PartyType type = PartyType.of(kind);
             String name = account.getDisplayName();
             if (name == null || name.isBlank()) {
-                suggestions.add(Suggestion.suggestion(prefix + "#" + account.getAccountId()));
+                suggestions.add(Suggestion.suggestion(type.typedId(account.getAccountId())));
             } else {
-                addBareAndPrefixed(suggestions, prefix, name);
+                addBareAndTyped(suggestions, type, name);
             }
         }
         return List.copyOf(suggestions);
@@ -142,18 +166,16 @@ public final class PartySuggestions {
 
     private @NotNull List<Suggestion> readGroups() {
         List<Suggestion> suggestions = new ArrayList<>();
-        String prefix = PartyType.GROUP.prefix() + ":";
         for (var mapping : backend.listGroupMappings()) {
-            addBareAndPrefixed(suggestions, prefix, mapping.group().groupName());
+            addBareAndTyped(suggestions, PartyType.GROUP, mapping.group().groupName());
         }
         return List.copyOf(suggestions);
     }
 
-    private static void addBareAndPrefixed(@NotNull List<Suggestion> suggestions, @NotNull String prefix,
-                                           @NotNull String name) {
-        String quoted = PartyName.quoteIfNeeded(name);
-        suggestions.add(Suggestion.suggestion(quoted));
-        suggestions.add(Suggestion.suggestion(prefix + quoted));
+    private static void addBareAndTyped(@NotNull List<Suggestion> suggestions, @NotNull PartyType type,
+                                        @NotNull String name) {
+        suggestions.add(Suggestion.suggestion(PartyName.quoteIfNeeded(name)));
+        suggestions.add(Suggestion.suggestion(type.typed(name)));
     }
 
     /** The lists in order, each text once: a player and an account of the same name share one bare entry. */

@@ -195,8 +195,8 @@ All in `realty-paper`, package `io.github.md5sha256.realty.command.util` unless 
     instead of refusing.
   - `PLAYER`: today's player lookup.
   - `GOVERNMENT` with a name: `getGovernmentAccountByName`, as today.
-  - `BUSINESS` with a name: through `FirmLookup`, an interface Realty owns, so that
-    `PartyResolver` names no Treasury type for it. `BusinessFirmLookup`, built only when Treasury is
+  - `BUSINESS` with a name: through `FirmLookup`, an interface Realty owns, so that a server
+    without Treasury builds `PartyResolver` with `FirmLookup.NONE`. `BusinessFirmLookup`, built only when Treasury is
     present, loads `BusinessAccountLookup` from Bukkit's `ServicesManager` at each call (Business
     enables after Realty, and may be reloaded); without Treasury, `FirmLookup.NONE` is used. If
     Business is present and returns an id, that account is used. If it is absent, the sender's own
@@ -211,7 +211,16 @@ All in `realty-paper`, package `io.github.md5sha256.realty.command.util` unless 
   - Each type is found by one method, which a prefixed name and a bare name share. One resolution
     reads the sender's accounts at most once, though a bare name searches them for two types.
   - A refusal is `Refused(messageKey, name, placeholders)`, where `placeholders` holds only the
-    placeholders its message uses besides `<name>`: `<player>`, `<type>`, `<types>` or `<choices>`.
+    placeholders its message uses besides `<name>`: `<type>`, `<types>` or `<choices>`, named in
+    `PartyPlaceholders`. A parse refusal, `PartyName.Parsed.Invalid`, carries them the same way.
+    No placeholder repeats the name: a player that is not found is `party.player-not-found`, which
+    shows `<name>`.
+  - Whether a type is searched among the sender's own accounts is one rule
+    (`searchesOwnAccounts`), used both to look the name up and to choose the console's refusal.
+  - Without Treasury, every path the resolver and the suggestions can take on such a server runs
+    no Treasury code: each Treasury call sits behind a check that Treasury is present. Rather than
+    hide Treasury behind a Realty-owned copy of its account model, `PartyWithoutTreasuryTest` runs
+    every such path through a class loader that cannot see Treasury.
 - **`PartyFlags` is renamed `PartyArguments`.** It keeps `nameFlag`, `resolveOrDefault`,
   `resolveThen` and `refusal`. It loses `addTo`, `read` and `Read`. `resolveOrDefault` and
   `resolveThen` lose their `PartyFlag` parameter. `resolveOrDefault` loses the
@@ -222,10 +231,13 @@ All in `realty-paper`, package `io.github.md5sha256.realty.command.util` unless 
   `mayors` and `grp:mayors`. The bare name is the one to use unless another party has it; the
   prefixed form settles that case. A text already offered (a player and an account of the same
   name) is offered once. An account with a blank display name is offered as `gov:#id` and so on.
-  `accounts()` offers only the account forms. A client asks for suggestions at every key typed, so
-  each sender's accounts and the group mappings are kept for 5 seconds (`ExpiringCache`, in
-  `util`, which `PartyNames` now uses too), and the two are read at the same time. A read that
-  fails offers nothing and leaves the other suggestions.
+  `accounts()` offers only the account forms. Each typed form comes from `PartyType.typed` and
+  `typedId`, so suggestions and refusals write a name as `PartyName` reads it. A client asks for
+  suggestions at every key typed, so each sender's accounts and the group mappings are kept for 5
+  seconds (`ExpiringCache`, in `util`, which `PartyNames` now uses too, and which drops expired
+  entries at most once per lifetime). A fresh answer is given at once, without the database
+  executor, which every database task shares; otherwise both are read in one task on it. A read
+  that fails offers nothing and leaves the other suggestions.
 - **`DefaultParties`** (`realty-paper/.../settings/DefaultParties.java`) builds a `PartyName` from
   `name`, `uuid` and `type` and calls the new `resolve`, as the console. Its own checks of the type
   are gone: a non-player type for a player-only setting is refused by the resolver with
@@ -259,7 +271,8 @@ All in `realty-paper`, package `io.github.md5sha256.realty.command.util` unless 
 | `party.type-flag-without-name` | removed |
 | `group.account-flag-required` | removed, replaced by `party.not-accepted` |
 | `party.not-accepted` | new: "`<name>` cannot be used here. Name a party with `<types>`." `<types>` lists the prefixes the argument takes, such as `gov:, bus:, sys:`. |
-| `party.unknown-prefix` | new: "`<name>:` is not a type. Use `plr:`, `gov:`, `bus:`, `sys:` or `grp:`, or `#<id>` for any account." `<name>` is the unknown prefix. |
+| `party.unknown-prefix` | new: "`<name>:` is not a type. Use `<types>`, or `#<id>` for any account." `<name>` is the unknown prefix; `<types>` lists every prefix, from `PartyType`, so a server's own copy of the file never lists stale ones. |
+| `party.player-not-found` | new: "Player `<name>` has never played on this server." The resolver's own key, so that its refusals all show the name as `<name>`. `common.player-not-found` is unchanged for other commands. |
 | `party.name-not-id` | new: "`<name>` is an account id, but a player or a group is named by its name: write `plr:<name>` or `grp:<name>`." |
 | `party.invalid-id` | new: "`<name>` is not an account id: write `#` and then digits only." |
 | `party.unknown-id` | new: "No account has the id `<name>`." An id is unique across types, so this message has no `<type>`. |
@@ -281,19 +294,25 @@ the defaults, as the localisation convention already handles.
 ### Startup order
 
 Business soft-depends on Realty, so it enables after Realty and registers `BusinessAccountLookup`
-only then. A firm named by its name in `settings.yml` or `fees.yml` can only be found once it has.
+only then, and again whenever it is reloaded. A firm named by its name in `settings.yml` or
+`fees.yml` can only be found once it has.
 
+- **Levies** compile at once while Realty enables, so that no sale can lock its fees before the
+  levies are known. When Treasury is installed, `FirmLookupRegisteredListener` listens for
+  `ServiceRegisterEvent` of `BusinessAccountLookup`, and the levies compile again at once when it
+  fires, so that a firm recipient is in the catalog before any player can run a command.
+  `ConfiguredLevyCatalog.compile` returns what is wrong with `fees.yml` as data, beside the
+  catalog. Before the first tick, nothing is logged; the first tick logs the errors of the newest
+  compile, so a firm recipient that Business then resolved is not reported as missing.
+  Unregistering the lookup compiles nothing: a recipient already resolved keeps its account id,
+  which stays valid, and Business unregisters at every shutdown.
 - **Default parties** are resolved on the first server tick, by a task Realty schedules while it
   enables (`BukkitScheduler.runTask`, as Realty already does for `Occlusion::learnEveryMaterial`).
-  Every plugin has enabled by then. Until they resolve, the commands that need a default refuse,
-  as they already do while the background resolution runs. Each resolution carries a generation, as
-  the levy compile does, so that an older one that finishes after a newer one (a reload during
-  startup) is dropped.
-- **Levies** keep compiling at once while Realty enables, so that no sale can lock its fees before
-  the levies are known. When the Business plugin is installed but not yet enabled, that compile
-  logs nothing, and the first-tick task compiles again, at once on the main thread, and reports.
-  A firm recipient is then in the catalog before any player can run a command.
-
+  Every plugin has enabled by then. Once the first tick has run, Business registering its lookup
+  (a reload) resolves them again. Until they resolve, the commands that need a default refuse, as
+  they already do while the background resolution runs.
+- Both apply only the newest result (`NewestWins`, in `util`), so that an older run that finishes
+  after a newer one on the database executor's several threads is dropped.
 
 ### Treasury dependency
 
@@ -313,8 +332,8 @@ government names itself, so neither is needed.
   executor through `resolveThen`. The new `ServicesManager` and Treasury calls stay there,
   including the up to five lookups for a bare name. They run one after another: running them at
   once would take up to five of the database executor's threads for one command, for little gain.
-  The one exception is the levy compile on the first tick when Business is installed, which blocks
-  the main thread as the compile at enable already does, for the reason given in *Startup order*.
+  The one exception is the levy compile when Business registers its lookup, which blocks the main
+  thread as the compile at enable already does, for the reason given in *Startup order*.
 - **Configuration** (`paper-plugin-playbook:configuration`): `settings.yml` keeps its keys and
   `type:` values, so no server needs to edit it. `player` and an untyped `#<id>` are new accepted
   values.
@@ -367,12 +386,16 @@ Unit tests in `realty-paper/src/test/java/io/github/md5sha256/realty/command/uti
   name, through a class loader that cannot see Treasury.
 - **`PartySuggestionsTest`** (new): the prefixed and bare suggestions, their order, one failed read
   leaving the rest, and each sender's accounts and the groups read once while fresh.
-- **`ExpiringCacheTest`**, **`BusinessFirmLookupTest`** and **`TreasuryAccountKindsTest`** (new),
-  for the classes of the same names.
+- **`ExpiringCacheTest`**, **`NewestWinsTest`**, **`BusinessFirmLookupTest`**,
+  **`FirmLookupRegisteredListenerTest`**, **`TreasuryAccountKindsTest`** and **`PartyTypeTest`**
+  (new), for the classes of the same names. `PartyTypeTest` also checks that `PartyType.of` and
+  each type's account kind agree.
+- **`FeesConfigTest`** checks the errors `ConfiguredLevyCatalog.compile` returns.
 - **`PartyFlagPositionTest`** becomes `PartyNamePositionTest`: the same positions with prefixed and
   quoted names through real Cloud commands, a prefixed quoted name as a `--landlord` value, and an
   old type flag refused.
 - The startup order is checked live (step 7 below): the plugin lifecycle does not run under JUnit.
+  The parts it is built from (`NewestWins`, the listener, the compile's errors) are unit-tested.
 - **`PartyNameBrigadierTest`** gains `bus:Acme`, `gov:#12`, `grp:mayors` and `bus:"Acme Inc."`
   cases for each command that takes a party name, beside its existing `#` cases, including a
   quoted name followed by a region and a quoted name as a `--landlord` or `--authority` value.
@@ -413,8 +436,11 @@ Live checks, because Brigadier parsing and suggestions only show on a real clien
 - **`--titleholder` stays a player.** A non-player titleholder is stage 2 of treasury parties.
 - **Suggestions can be up to 5 seconds old.** An account or group mapping made in that time is
   offered once the cache expires; resolving a name always reads afresh.
-- **The first levy compile is quiet when Business is installed.** Its errors are reported by the
-  first-tick compile instead, which reads the same `fees.yml`.
+- **`fees.yml` errors at startup are logged on the first tick**, not while Realty enables, so that
+  they are those of the newest compile.
+- **Business disabling at runtime changes nothing already resolved.** A firm's account id stays in
+  the levy catalog and the defaults until the next reload; payments to it go on working, because
+  the account itself is in Treasury.
 - **Existing parties are not re-checked.** A landlord set before this change to a colliding
   player's personal wallet stays as it is. The `DCGovernmentOR` and `DCGovernmentAV` plots need the
   one-time government UUID fix from the 2.0.0 release notes. That is an operator task outside this

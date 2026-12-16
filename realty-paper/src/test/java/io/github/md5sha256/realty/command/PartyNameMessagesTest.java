@@ -30,7 +30,8 @@ class PartyNameMessagesTest {
             MessageKeys.PARTY_INVALID_ID,
             MessageKeys.PARTY_UNKNOWN_ID,
             MessageKeys.PARTY_NOT_ACCEPTED,
-            MessageKeys.PARTY_CONSOLE_NEEDS_ID
+            MessageKeys.PARTY_CONSOLE_NEEDS_ID,
+            MessageKeys.PARTY_PLAYER_NOT_FOUND
     })
     void keyIsShipped(String key) {
         ShippedMessages.assertShipped(MESSAGES, key);
@@ -39,7 +40,8 @@ class PartyNameMessagesTest {
     @Test
     void unknownPrefixListsTheValidOnes() {
         String text = plain(MESSAGES.messageFor(MessageKeys.PARTY_UNKNOWN_PREFIX,
-                Placeholder.unparsed("name", "g")));
+                Placeholder.unparsed("name", "g"),
+                Placeholder.unparsed("types", "plr:, gov:, bus:, sys:, grp:")));
         Assertions.assertTrue(text.contains("g:"), text);
         Assertions.assertTrue(text.contains("grp:"), text);
         Assertions.assertTrue(text.contains("gov:"), text);
@@ -100,8 +102,8 @@ class PartyNameMessagesTest {
             MessageKeys.PARTY_INVALID_ID,
             MessageKeys.PARTY_PERSONAL_ACCOUNT_ID,
             MessageKeys.PARTY_NAME_NOT_ID,
-            MessageKeys.PARTY_UNKNOWN_PREFIX,
-            MessageKeys.PARTY_NOT_FOUND
+            MessageKeys.PARTY_NOT_FOUND,
+            MessageKeys.PARTY_PLAYER_NOT_FOUND
     })
     void nameOnlyRefusalsHaveNoUnfilledTag(String key) {
         String text = plain(MESSAGES.messageFor(key, Placeholder.unparsed("name", "#5")));

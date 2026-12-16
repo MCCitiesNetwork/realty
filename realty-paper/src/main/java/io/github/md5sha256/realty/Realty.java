@@ -114,6 +114,7 @@ import io.github.md5sha256.realty.settings.RegionTagSettings;
 import io.github.md5sha256.realty.settings.Settings;
 import io.github.md5sha256.realty.settings.TaxSettings;
 import io.github.md5sha256.realty.util.NamebookPlayerNameService;
+import io.github.md5sha256.realty.util.NewestWins;
 import io.github.md5sha256.realty.util.SquirrelIdPlayerNameService;
 import io.github.md5sha256.realty.util.TreasuryAccountNameService;
 import io.github.md5sha256.realty.notify.PartyRecipients;
@@ -124,6 +125,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import io.github.md5sha256.realty.economy.BusinessFirmLookup;
 import io.github.md5sha256.realty.economy.EconomyProvider;
+import io.github.md5sha256.realty.economy.FirmLookupRegisteredListener;
 import io.github.md5sha256.realty.economy.HoldingAccount;
 import io.github.md5sha256.realty.economy.HoldingWatch;
 import io.github.md5sha256.realty.economy.SaleSettlement;
@@ -134,7 +136,6 @@ import io.github.md5sha256.realty.economy.VaultEconomyProvider;
 import net.milkbowl.vault.economy.Economy;
 import org.bukkit.permissions.Permission;
 import org.bukkit.permissions.PermissionDefault;
-import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -167,6 +168,7 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -176,10 +178,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
-import java.util.logging.Logger;
 
 public final class Realty extends JavaPlugin {
 
@@ -196,8 +196,12 @@ public final class Realty extends JavaPlugin {
     private final AtomicReference<TaxSettings> taxSettings = new AtomicReference<>();
     private final AtomicReference<FeeSettings> feeSettings = new AtomicReference<>();
     private final AtomicReference<LevyCatalog> levyCatalog = new AtomicReference<>(LevyCatalog.EMPTY);
-    private final AtomicLong levyCatalogGeneration = new AtomicLong();
-    private final AtomicLong defaultPartiesGeneration = new AtomicLong();
+    private final NewestWins levyCompiles = new NewestWins();
+    private final NewestWins defaultPartyResolutions = new NewestWins();
+    /** Guards {@link #firstTickRan} and {@link #unreportedLevies}. */
+    private final Object levyReports = new Object();
+    private boolean firstTickRan;
+    private ConfiguredLevyCatalog.Compiled unreportedLevies;
     private final RegionProfileService regionProfileService = new RegionProfileService(getLogger());
     private final SignCache signCache = new SignCache();
     private EconomyProvider economyProvider;
@@ -384,20 +388,15 @@ public final class Realty extends JavaPlugin {
         this.partyResolver = new PartyResolver(getServer(), this.treasury, this.logic,
                 this.treasury != null ? new BusinessFirmLookup(getServer()) : FirmLookup.NONE);
         this.partyNames = new PartyNames(getServer(), this.treasury, Clock.systemUTC());
-        // Business soft-depends on Realty, so it enables after it, and only then registers the
-        // lookup that a firm named by its name is found through.
-        boolean businessPending = isPending("Business");
-        // Quietly while Business is pending: a firm recipient would be reported missing, and the
-        // compile on the first tick reports everything.
-        compileLevyCatalog(true, !businessPending);
+        compileLevyCatalog(true);
+        if (this.treasury != null) {
+            // Business soft-depends on Realty, so it registers the lookup that a firm named by its
+            // name is found through only after Realty enables, and again when it is reloaded.
+            getServer().getPluginManager().registerEvents(
+                    new FirmLookupRegisteredListener(this::onFirmLookupRegistered), this);
+        }
         // On the first tick, every plugin has enabled.
-        getServer().getScheduler().runTask(this, () -> {
-            resolveDefaultParties();
-            if (businessPending) {
-                // At once, as at startup, so that no sale locks its fees without a firm's levy.
-                compileLevyCatalog(true, true);
-            }
-        });
+        getServer().getScheduler().runTask(this, this::onFirstTick);
         SafeLocationFinder safeLocationFinder = new SafeLocationFinder();
         this.signTextApplicator = new SignTextApplicator(
                 this.regionProfileService, this.logic, this.database, this.signCache, getLogger());
@@ -705,7 +704,7 @@ public final class Realty extends JavaPlugin {
     private void resolveDefaultParties() {
         Settings current = this.settings.get();
         PartyResolver resolver = this.partyResolver;
-        long generation = this.defaultPartiesGeneration.incrementAndGet();
+        long ticket = this.defaultPartyResolutions.start();
         this.executorState.dbExec().execute(() -> {
             DefaultParties resolved;
             try {
@@ -714,17 +713,16 @@ public final class Realty extends JavaPlugin {
                 getLogger().log(Level.SEVERE, "Failed to resolve the default parties", ex);
                 resolved = DefaultParties.unresolved();
             }
-            DefaultParties previous;
-            // dbExec has several threads, so an older resolution can finish after a newer one.
-            synchronized (this.defaultPartiesGeneration) {
-                if (this.defaultPartiesGeneration.get() != generation) {
-                    return;
-                }
-                previous = this.defaultParties.getAndSet(resolved);
+            DefaultParties result = resolved;
+            Optional<DefaultParties> previous = this.defaultPartyResolutions.applyIfNewest(ticket, () -> {
                 this.defaultPartiesResolved = true;
+                return this.defaultParties.getAndSet(result);
+            });
+            if (previous.isEmpty()) {
+                return;
             }
             resolved.errors().forEach(error -> getLogger().severe(error));
-            warnIfEscrowChanged(previous, resolved);
+            warnIfEscrowChanged(previous.get(), resolved);
             warnIfNoHoldingAccount();
         });
     }
@@ -821,33 +819,36 @@ public final class Realty extends JavaPlugin {
      * the background, because a recipient is looked up in Treasury and the database. A compile that
      * fails keeps the catalog in use: none at startup, the previous one on a reload.
      *
-     * @param now    whether to compile on this thread, as at startup
-     * @param report whether to log what is wrong with fees.yml; {@code false} for a compile that
-     *               another, which does report, follows
+     * <p>Before the first tick, what is wrong with fees.yml is kept rather than logged, and the
+     * first tick logs it for the newest compile. A firm recipient is found only once the Business
+     * plugin, which enables after Realty, registers its lookup, which compiles again.</p>
+     *
+     * @param now whether to compile on this thread, as at startup
      */
-    private void compileLevyCatalog(boolean now, boolean report) {
+    private void compileLevyCatalog(boolean now) {
         FeeSettings current = this.feeSettings.get();
         PartyResolver resolver = this.partyResolver;
-        Logger logger = report ? getLogger() : mutedLogger();
-        long generation = this.levyCatalogGeneration.incrementAndGet();
+        long ticket = this.levyCompiles.start();
         Runnable compile = () -> {
-            LevyCatalog compiled;
+            ConfiguredLevyCatalog.Compiled compiled;
             try {
-                compiled = ConfiguredLevyCatalog.compile(current, resolver, logger);
+                compiled = ConfiguredLevyCatalog.compile(current, resolver);
             } catch (RuntimeException ex) {
-                logger.log(Level.SEVERE, "Failed to compile the levies of fees.yml; the levies in use"
+                getLogger().log(Level.SEVERE, "Failed to compile the levies of fees.yml; the levies in use"
                         + " are kept", ex);
                 return;
             }
-            // dbExec has several threads, so an older compile can finish after a newer one.
-            synchronized (this.levyCatalogGeneration) {
-                if (this.levyCatalogGeneration.get() != generation) {
-                    return;
+            boolean reportNow = this.levyCompiles.applyIfNewest(ticket, () -> {
+                synchronized (this.levyReports) {
+                    this.levyCatalog.set(compiled.catalog());
+                    if (!this.firstTickRan) {
+                        this.unreportedLevies = compiled;
+                    }
+                    return this.firstTickRan;
                 }
-                this.levyCatalog.set(compiled);
-            }
-            if (report) {
-                warnMissingLevyChoices(compiled);
+            }).orElse(false);
+            if (reportNow) {
+                reportLevies(compiled);
             }
         };
         if (now) {
@@ -857,17 +858,37 @@ public final class Realty extends JavaPlugin {
         }
     }
 
-    private static @NotNull Logger mutedLogger() {
-        Logger logger = Logger.getAnonymousLogger();
-        logger.setUseParentHandlers(false);
-        logger.setLevel(Level.OFF);
-        return logger;
+    private void reportLevies(@NotNull ConfiguredLevyCatalog.Compiled compiled) {
+        compiled.errors().forEach(getLogger()::severe);
+        warnMissingLevyChoices(compiled.catalog());
     }
 
-    /** Whether a plugin is installed but not yet enabled. */
-    private boolean isPending(@NotNull String pluginName) {
-        Plugin plugin = getServer().getPluginManager().getPlugin(pluginName);
-        return plugin != null && !plugin.isEnabled();
+    /** Every plugin has enabled by the first tick. */
+    private void onFirstTick() {
+        ConfiguredLevyCatalog.Compiled unreported;
+        synchronized (this.levyReports) {
+            this.firstTickRan = true;
+            unreported = this.unreportedLevies;
+            this.unreportedLevies = null;
+        }
+        if (unreported != null) {
+            reportLevies(unreported);
+        }
+        resolveDefaultParties();
+    }
+
+    /** The Business plugin has registered its firm lookup: at enable, or on a reload. */
+    private void onFirmLookupRegistered() {
+        // At once, as at startup, so that no sale locks its fees without a firm's levy.
+        compileLevyCatalog(true);
+        boolean started;
+        synchronized (this.levyReports) {
+            started = this.firstTickRan;
+        }
+        // Before the first tick, the first tick resolves them.
+        if (started) {
+            resolveDefaultParties();
+        }
     }
 
     /** Logs a warning for each levy a plot or an authority has chosen that the catalog no longer has. */
@@ -1005,7 +1026,7 @@ public final class Realty extends JavaPlugin {
         this.taxSettings.set(loadTaxSettings());
         this.feeSettings.set(loadFeeSettings());
         resolveDefaultParties();
-        compileLevyCatalog(false, true);
+        compileLevyCatalog(false);
         reloadMessages();
         warnOrphanedTags();
         reloadModules();

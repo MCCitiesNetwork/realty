@@ -35,6 +35,7 @@ public final class MessageKeys {
     public static final String PARTY_INVALID_ID = "party.invalid-id";
     public static final String PARTY_UNKNOWN_ID = "party.unknown-id";
     public static final String PARTY_NOT_ACCEPTED = "party.not-accepted";
+    public static final String PARTY_PLAYER_NOT_FOUND = "party.player-not-found";
     public static final String PARTY_CONSOLE_NEEDS_ID = "party.console-needs-id";
 
     // group

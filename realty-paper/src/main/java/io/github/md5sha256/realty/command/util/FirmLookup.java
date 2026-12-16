@@ -6,8 +6,10 @@ import org.jetbrains.annotations.Nullable;
 /**
  * Finds a firm's default account by the firm's name, through the Business plugin.
  *
- * <p>Realty owns this interface so that {@link PartyResolver} names no Treasury type for it: the
- * implementation that does is built only when Treasury is installed.</p>
+ * <p>Realty owns this interface so that a server without Treasury can build {@link PartyResolver}
+ * with {@link #NONE}: the implementation that names Treasury's {@code BusinessAccountLookup} is
+ * built only when Treasury is installed. The resolver's other Treasury calls run only when it was
+ * given Treasury, which {@code PartyWithoutTreasuryTest} checks for every path.</p>
  */
 public interface FirmLookup {
 

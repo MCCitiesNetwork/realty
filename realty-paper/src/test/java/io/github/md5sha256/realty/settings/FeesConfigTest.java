@@ -22,12 +22,10 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Set;
 import java.util.UUID;
-import java.util.logging.Logger;
 
 /** Guards the shipped fees.yml and the compilation of levies into a catalog. */
 class FeesConfigTest {
 
-    private static final Logger LOG = Logger.getLogger("test");
     private static final UUID KNOWN = new UUID(0, 1);
 
     private static final String TOWNVILLE = """
@@ -73,7 +71,7 @@ class FeesConfigTest {
     @Test
     @DisplayName("the shipped file has one disabled default national levy")
     void shippedFile_hasDisabledDefaultNationalLevy() throws IOException {
-        LevyCatalog catalog = ConfiguredLevyCatalog.compile(shipped(), resolver(), LOG);
+        LevyCatalog catalog = ConfiguredLevyCatalog.compile(shipped(), resolver()).catalog();
         Assertions.assertEquals(1, catalog.all().size());
         LevyDefinition levy = catalog.find("national-levy").orElseThrow();
         Assertions.assertFalse(levy.enabled());
@@ -86,7 +84,7 @@ class FeesConfigTest {
     @Test
     @DisplayName("tiers and paid-by are read")
     void parsesTiersAndPaidBy() throws IOException {
-        LevyCatalog catalog = ConfiguredLevyCatalog.compile(parse(TOWNVILLE), resolver(), LOG);
+        LevyCatalog catalog = ConfiguredLevyCatalog.compile(parse(TOWNVILLE), resolver()).catalog();
         LevyDefinition levy = catalog.find("townville-levy").orElseThrow();
         Assertions.assertEquals(FeeSide.BUYER, levy.paidBy());
         Assertions.assertNull(levy.recipient());
@@ -106,7 +104,10 @@ class FeesConfigTest {
                   - { name: a, enabled: true, default: true, paid-by: buyer }
                   - { name: b, enabled: true, default: true, paid-by: seller }
                 """);
-        Assertions.assertSame(LevyCatalog.EMPTY, ConfiguredLevyCatalog.compile(settings, resolver(), LOG));
+        ConfiguredLevyCatalog.Compiled compiled = ConfiguredLevyCatalog.compile(settings, resolver());
+        Assertions.assertSame(LevyCatalog.EMPTY, compiled.catalog());
+        Assertions.assertEquals(1, compiled.errors().size());
+        Assertions.assertTrue(compiled.errors().getFirst().contains("2 levies as default"), compiled.errors().getFirst());
     }
 
     @Test
@@ -120,7 +121,7 @@ class FeesConfigTest {
                   - { name: from, enabled: true, paid-by: buyer, rules: [{ tiers: [{ from-plots: -1, percent: 5 }] }] }
                   - { name: ok, enabled: true, paid-by: buyer, rules: [{ tiers: [{ from-plots: 0, percent: 100 }] }] }
                 """);
-        LevyCatalog catalog = ConfiguredLevyCatalog.compile(settings, resolver(), LOG);
+        LevyCatalog catalog = ConfiguredLevyCatalog.compile(settings, resolver()).catalog();
         Assertions.assertEquals(1, catalog.all().size());
         Assertions.assertTrue(catalog.find("ok").isPresent());
     }
@@ -135,7 +136,7 @@ class FeesConfigTest {
                   - { name: auth, enabled: true, paid-by: buyer, recipient: authority }
                   - { name: omitted, enabled: true, paid-by: buyer }
                 """);
-        LevyCatalog catalog = ConfiguredLevyCatalog.compile(settings, resolver(), LOG);
+        LevyCatalog catalog = ConfiguredLevyCatalog.compile(settings, resolver()).catalog();
         Assertions.assertTrue(catalog.find("typo").isEmpty());
         Assertions.assertTrue(catalog.find("empty").isEmpty());
         Assertions.assertTrue(catalog.find("auth").isPresent());
@@ -156,14 +157,19 @@ class FeesConfigTest {
                     paid-by: seller
                     recipient: { name: Known }
                 """);
-        LevyCatalog catalog = ConfiguredLevyCatalog.compile(settings, resolver(), LOG);
+        ConfiguredLevyCatalog.Compiled compiled = ConfiguredLevyCatalog.compile(settings, resolver());
+        LevyCatalog catalog = compiled.catalog();
         Assertions.assertTrue(catalog.find("bad").isEmpty());
+        // The recipient's own error, then the levy dropped for it; the good levy reports nothing.
+        Assertions.assertEquals(2, compiled.errors().size(), compiled.errors().toString());
+        Assertions.assertTrue(compiled.errors().get(0).contains("Nobody"), compiled.errors().get(0));
+        Assertions.assertTrue(compiled.errors().get(1).contains("'bad' is dropped"), compiled.errors().get(1));
         Assertions.assertEquals(Party.personal(KNOWN), catalog.find("good").orElseThrow().recipient());
     }
 
     @Test
     void missingChoices_namesEachChosenLevyTheCatalogLacks_once() throws IOException {
-        LevyCatalog catalog = ConfiguredLevyCatalog.compile(parse(TOWNVILLE), resolver(), LOG);
+        LevyCatalog catalog = ConfiguredLevyCatalog.compile(parse(TOWNVILLE), resolver()).catalog();
         String defined = catalog.all().getFirst().name();
 
         Assertions.assertEquals(java.util.List.of("old-levy", "gone"), ConfiguredLevyCatalog.missingChoices(catalog,

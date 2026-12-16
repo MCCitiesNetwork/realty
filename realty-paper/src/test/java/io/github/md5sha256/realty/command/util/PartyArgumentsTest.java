@@ -143,7 +143,7 @@ class PartyArgumentsTest {
     void refusal_fillsTheNameAndTheRefusalsPlaceholders() {
         messages.setMessage(MessageKeys.PARTY_AMBIGUOUS_NAME, "<name>: <choices>");
         String text = plain(PartyArguments.refusal(messages, new PartyResolver.Resolution.Refused(
-                MessageKeys.PARTY_AMBIGUOUS_NAME, "Acme", Map.of(PartyResolver.CHOICES, "plr:Acme, bus:Acme"))));
+                MessageKeys.PARTY_AMBIGUOUS_NAME, "Acme", Map.of(PartyPlaceholders.CHOICES, "plr:Acme, bus:Acme"))));
         assertEquals("Acme: plr:Acme, bus:Acme", text);
     }
 

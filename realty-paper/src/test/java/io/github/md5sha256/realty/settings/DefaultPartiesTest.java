@@ -3,6 +3,7 @@ package io.github.md5sha256.realty.settings;
 import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.command.util.PartyName;
+import io.github.md5sha256.realty.command.util.PartyPlaceholders;
 import io.github.md5sha256.realty.command.util.PartyType;
 import io.github.md5sha256.realty.command.util.PartyResolver;
 import io.github.md5sha256.realty.localisation.MessageKeys;
@@ -96,7 +97,7 @@ class DefaultPartiesTest {
     private void govIsNotAPlayer() {
         when(resolver.resolve(new PartyName(PartyType.GOVERNMENT, "GovSecurity", null), PartyType.PLAYERS, null))
                 .thenReturn(new PartyResolver.Resolution.Refused(MessageKeys.PARTY_NOT_ACCEPTED, "GovSecurity",
-                        Map.of(PartyResolver.TYPES, "plr:")));
+                        Map.of(PartyPlaceholders.TYPES, "plr:")));
     }
 
     @Test
@@ -128,7 +129,7 @@ class DefaultPartiesTest {
     void unknownTitleholder_isUnresolvedNotAbsent() {
         govResolves();
         when(resolver.resolve(new PartyName(null, "Nobody", null), PartyType.PLAYERS, null))
-                .thenReturn(new PartyResolver.Resolution.Refused(MessageKeys.COMMON_PLAYER_NOT_FOUND, "Nobody"));
+                .thenReturn(new PartyResolver.Resolution.Refused(MessageKeys.PARTY_PLAYER_NOT_FOUND, "Nobody"));
 
         DefaultParties parties = DefaultParties.resolve(
                 settings(GOV_SETTING, GOV_SETTING, new PartySetting("Nobody", null, null)), resolver);
@@ -173,7 +174,7 @@ class DefaultPartiesTest {
         PartySetting system = new PartySetting("Mint", null, PartyType.SYSTEM);
         when(resolver.resolve(new PartyName(PartyType.SYSTEM, "Mint", null), PartyType.ALL, null))
                 .thenReturn(new PartyResolver.Resolution.Refused(MessageKeys.PARTY_CONSOLE_NEEDS_ID, "Mint",
-                        Map.of(PartyResolver.TYPE, "system")));
+                        Map.of(PartyPlaceholders.TYPE, "system")));
 
         DefaultParties parties = DefaultParties.resolve(settings(system, system, null), resolver);
 

@@ -52,4 +52,29 @@ class ExpiringCacheTest {
 
         assertEquals(1, cache.size());
     }
+
+    @Test
+    void getIfPresent_givesOnlyAFreshValue() {
+        assertNull(cache.getIfPresent("a"));
+        cache.get("a", this::load);
+        assertEquals("a1", cache.getIfPresent("a"));
+        clock.advance(Duration.ofSeconds(5));
+        assertNull(cache.getIfPresent("a"));
+    }
+
+    @Test
+    void expiredEntriesAreDroppedAtMostOncePerLifetime() {
+        cache.get("a", this::load);
+        clock.advance(Duration.ofSeconds(3));
+        cache.get("b", this::load);
+        clock.advance(Duration.ofSeconds(2));
+        // "a" has expired, and a lifetime has passed since the last sweep.
+        cache.get("c", this::load);
+        assertEquals(2, cache.size());
+
+        clock.advance(Duration.ofSeconds(3));
+        // "b" has expired, but the last sweep was less than a lifetime ago.
+        cache.get("d", this::load);
+        assertEquals(3, cache.size());
+    }
 }

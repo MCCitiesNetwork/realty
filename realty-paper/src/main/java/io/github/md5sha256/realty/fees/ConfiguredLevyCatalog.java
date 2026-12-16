@@ -26,7 +26,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.logging.Logger;
 
 /** The levies of {@code fees.yml}, compiled. */
 public final class ConfiguredLevyCatalog implements LevyCatalog {
@@ -70,29 +69,39 @@ public final class ConfiguredLevyCatalog implements LevyCatalog {
     }
 
     /**
-     * Compiles {@code settings}. A levy that is unnamed, has no {@code paid-by}, repeats a name or
-     * has a recipient that does not resolve is dropped with a SEVERE log. More than one default
-     * levy gives {@link LevyCatalog#EMPTY}. Does blocking I/O when a recipient names an account or
-     * a player; call it on the database executor.
+     * A compiled catalog, and what is wrong with fees.yml, one line each, for the caller to log.
      */
-    public static @NotNull LevyCatalog compile(@NotNull FeeSettings settings, @NotNull PartyResolver resolver,
-                                               @NotNull Logger logger) {
+    public record Compiled(@NotNull LevyCatalog catalog, @NotNull List<String> errors) {
+
+        public Compiled {
+            errors = List.copyOf(errors);
+        }
+    }
+
+    /**
+     * Compiles {@code settings}. A levy that is unnamed, has no {@code paid-by}, repeats a name or
+     * has a recipient that does not resolve is dropped with an error. More than one default levy
+     * gives {@link LevyCatalog#EMPTY}. Does blocking I/O when a recipient names an account or a
+     * player.
+     */
+    public static @NotNull Compiled compile(@NotNull FeeSettings settings, @NotNull PartyResolver resolver) {
+        List<String> errors = new ArrayList<>();
         long defaults = settings.levies().stream().filter(LevySetting::isDefault).count();
         if (defaults > 1) {
-            logger.severe("fees.yml marks " + defaults + " levies as default, and at most one may be. "
+            errors.add("fees.yml marks " + defaults + " levies as default, and at most one may be. "
                     + "No levies are loaded.");
-            return LevyCatalog.EMPTY;
+            return new Compiled(LevyCatalog.EMPTY, errors);
         }
         Map<String, LevyDefinition> levies = new LinkedHashMap<>();
         LevyDefinition defaultLevy = null;
         for (LevySetting setting : settings.levies()) {
-            LevyDefinition levy = compileLevy(setting, resolver, logger);
+            LevyDefinition levy = compileLevy(setting, resolver, errors);
             if (levy == null) {
                 continue;
             }
             String key = levy.name().toLowerCase(Locale.ROOT);
             if (levies.containsKey(key)) {
-                logger.severe("fees.yml defines the levy '" + levy.name() + "' more than once; the later one is dropped");
+                errors.add("fees.yml defines the levy '" + levy.name() + "' more than once; the later one is dropped");
                 continue;
             }
             levies.put(key, levy);
@@ -100,19 +109,19 @@ public final class ConfiguredLevyCatalog implements LevyCatalog {
                 defaultLevy = levy;
             }
         }
-        return new ConfiguredLevyCatalog(Map.copyOf(levies), defaultLevy);
+        return new Compiled(new ConfiguredLevyCatalog(Map.copyOf(levies), defaultLevy), errors);
     }
 
     private static @Nullable LevyDefinition compileLevy(@NotNull LevySetting setting, @NotNull PartyResolver resolver,
-                                                        @NotNull Logger logger) {
+                                                        @NotNull List<String> errors) {
         String name = setting.name();
         if (name == null || name.isBlank()) {
-            logger.severe("fees.yml has a levy with no name; it is dropped");
+            errors.add("fees.yml has a levy with no name; it is dropped");
             return null;
         }
         FeeSide paidBy = setting.paidBy();
         if (paidBy == null) {
-            logger.severe("fees.yml levy '" + name + "' has no paid-by (buyer or seller); it is dropped");
+            errors.add("fees.yml levy '" + name + "' has no paid-by (buyer or seller); it is dropped");
             return null;
         }
         Party recipient = null;
@@ -120,17 +129,15 @@ public final class ConfiguredLevyCatalog implements LevyCatalog {
         try {
             recipientSetting = recipientSetting(setting.recipient());
         } catch (SerializationException ex) {
-            logger.severe("fees.yml levy '" + name + "' has an invalid recipient (" + ex.getMessage()
+            errors.add("fees.yml levy '" + name + "' has an invalid recipient (" + ex.getMessage()
                     + "); it is dropped");
             return null;
         }
         if (recipientSetting != null) {
-            List<String> errors = new ArrayList<>();
             recipient = DefaultParties.resolveSetting("levy '" + name + "' recipient", recipientSetting,
                     PartyType.ALL, resolver, errors).orElse(null);
             if (recipient == null) {
-                errors.forEach(logger::severe);
-                logger.severe("fees.yml levy '" + name + "' is dropped because its recipient does not resolve");
+                errors.add("fees.yml levy '" + name + "' is dropped because its recipient does not resolve");
                 return null;
             }
         }
@@ -140,7 +147,7 @@ public final class ConfiguredLevyCatalog implements LevyCatalog {
             for (LevyTierSetting tier : rule.tiers()) {
                 double percent = tier.percent();
                 if (Double.isNaN(percent) || percent < 0 || percent > 100 || tier.fromPlots() < 0) {
-                    logger.severe("fees.yml levy '" + name + "' has a tier with from-plots " + tier.fromPlots()
+                    errors.add("fees.yml levy '" + name + "' has a tier with from-plots " + tier.fromPlots()
                             + " and percent " + percent + "; from-plots must be 0 or more and percent from 0 to 100."
                             + " The levy is dropped");
                     return null;
