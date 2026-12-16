@@ -242,6 +242,16 @@ All in `realty-paper`, package `io.github.md5sha256.realty.command.util` unless 
 Existing `messages.yml` files on servers keep the removed keys harmlessly. The new keys fall back to
 the defaults, as the localisation convention already handles.
 
+### Startup order
+
+Business soft-depends on Realty, so it enables after Realty and registers `BusinessAccountLookup`
+only then. The default parties and the levies, which Realty resolves while it enables, are resolved
+again on `ServerLoadEvent`, once every plugin has enabled, so that a firm named by its name in
+`settings.yml` or `fees.yml` is found, and a bare name there is checked against firms too. No player
+can join before that event. `PartyResolver` takes the lookup as a loosely typed `Supplier<?>`,
+because a lambda typed with `BusinessAccountLookup` loads that Treasury class when it is created,
+which would stop Realty from enabling on a server without Treasury.
+
 ### Treasury dependency
 
 No `treasury-api` bump is needed. The pinned build (`2026.11.38.1-gf6a41413b320`) already has
@@ -304,7 +314,12 @@ Unit tests in `realty-paper/src/test/java/io/github/md5sha256/realty/command/uti
   system, group and archived cases ported to `PartyName`.
 - **`PartyFlagsTest`** and **`PartyFlagsWithoutTreasuryTest`** become `PartyArgumentsTest` and
   `PartyArgumentsWithoutTreasuryTest`, asserting the prefixed suggestions.
-- **`PartyFlagPositionTest`** is deleted, since no type flag remains to position.
+- **`PartyFlagPositionTest`** becomes `PartyNamePositionTest`: the same positions with prefixed and
+  quoted names, and an old type flag refused.
+- **`PartyNameCloudTest`** (new) runs real Cloud commands: a quoted name before a region, and a
+  prefixed quoted name as a `--landlord` value.
+- **`ServerLoadedListenerTest`** (new): the defaults and levies are resolved again once the server
+  has loaded.
 - **`PartyNameBrigadierTest`** gains `bus:Acme`, `gov:#12`, `grp:mayors` and `bus:"Acme Inc."`
   cases for each command that takes a party name, beside its existing `#` cases, including a
   quoted name followed by a region and a quoted name as a `--landlord` or `--authority` value.
