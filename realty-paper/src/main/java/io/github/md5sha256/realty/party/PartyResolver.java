@@ -55,14 +55,24 @@ public final class PartyResolver {
     /** What {@link #resolve} gives: the party, or a {@link PartyRefusal} saying why there is none. */
     public sealed interface Resolution permits Resolution.Resolved, PartyRefusal {
         /**
-         * @param name names {@code party} so that one lookup finds it again, such as {@code gov:#12};
-         *             a player by the name it was found by, as a {@link Party.Personal} holds only an id
+         * @param name names {@code party} so that one lookup finds it again, such as {@code gov:#12}:
+         *             the inverse of resolving
          */
         record Resolved(@NotNull Party party, @NotNull PartyName name) implements Resolution {
 
-            /** {@code party}, found by the name {@code foundBy}, which names it only if it is a player. */
-            public Resolved(@NotNull Party party, @NotNull String foundBy) {
-                this(party, PartyName.of(party, foundBy));
+            /** A player, named by the name it was found by, as a {@link Party.Personal} holds only an id. */
+            public static @NotNull Resolved player(@NotNull UUID player, @NotNull String foundBy) {
+                return new Resolved(Party.personal(player), new PartyName.Typed(PartyType.PLAYER, foundBy));
+            }
+
+            /** An account, named by its type and id. */
+            public static @NotNull Resolved account(@NotNull Party.Account account) {
+                return new Resolved(account, new PartyName.TypedId(PartyType.of(account.kind()), account.accountId()));
+            }
+
+            /** A group, named by its name. */
+            public static @NotNull Resolved group(@NotNull Party.Group group) {
+                return new Resolved(group, new PartyName.Typed(PartyType.GROUP, group.groupName()));
             }
         }
     }
@@ -137,7 +147,7 @@ public final class PartyResolver {
         return switch (type) {
             case PLAYER -> {
                 UUID player = findPlayer(name);
-                yield player != null ? new Resolution.Resolved(Party.personal(player), name) : null;
+                yield player != null ? Resolution.Resolved.player(player, name) : null;
             }
             case GOVERNMENT -> found(treasury.getGovernmentAccountByName(name), AccountKind.GOVERNMENT, name,
                     includeArchived);
@@ -182,7 +192,7 @@ public final class PartyResolver {
         if (account == null || account.isArchived() && !includeArchived) {
             return null;
         }
-        return checkKind(account, kind, name, Party.account(account.getAccountId(), kind));
+        return checkKind(account, kind, name, Resolution.Resolved.account(Party.account(account.getAccountId(), kind)));
     }
 
     private @Nullable Resolution findOwn(@NotNull String name, @NotNull AccountKind kind, @NotNull Lookups lookups,
@@ -200,7 +210,7 @@ public final class PartyResolver {
         }
         // Only accounts of the kind were kept, so only whether it can hold a role is left to check.
         Account account = matches.getFirst();
-        return checkAvailable(account, name, Party.account(account.getAccountId(), kind));
+        return checkAvailable(account, name, Resolution.Resolved.account(Party.account(account.getAccountId(), kind)));
     }
 
     private @NotNull Resolution notFound(@NotNull PartyType type, @NotNull String name, @NotNull Lookups lookups) {
@@ -241,7 +251,7 @@ public final class PartyResolver {
         if (!accepted.contains(actual)) {
             return notAccepted(accepted, shown);
         }
-        return checkAvailable(account, shown, Party.account(accountId, kind));
+        return checkAvailable(account, shown, Resolution.Resolved.account(Party.account(accountId, kind)));
     }
 
     // --- Checks common to every account found ---
@@ -252,28 +262,28 @@ public final class PartyResolver {
         if (account == null) {
             return refused(MessageKeys.PARTY_UNKNOWN_ACCOUNT, name, PartyType.GROUP);
         }
-        return checkKind(account, group.accountKind(), name, group);
+        return checkKind(account, group.accountKind(), name, Resolution.Resolved.group(group));
     }
 
-    /** @return {@code party}, unless the account is not of {@code wanted} or cannot hold a role */
+    /** @return {@code found}, unless the account is not of {@code wanted} or cannot hold a role */
     private static @NotNull Resolution checkKind(@NotNull Account account, @NotNull AccountKind wanted,
-                                                 @NotNull String name, @NotNull Party party) {
+                                                 @NotNull String name, @NotNull Resolution.Resolved found) {
         if (!TreasuryAccountKinds.is(account.getAccountType(), wanted)) {
             return refused(MessageKeys.PARTY_TYPE_MISMATCH, name, PartyType.of(wanted));
         }
-        return checkAvailable(account, name, party);
+        return checkAvailable(account, name, found);
     }
 
-    /** @return {@code party}, unless the account cannot hold a role */
+    /** @return {@code found}, unless the account cannot hold a role */
     private static @NotNull Resolution checkAvailable(@NotNull Account account, @NotNull String name,
-                                                      @NotNull Party party) {
+                                                      @NotNull Resolution.Resolved found) {
         if (account.isArchived()) {
             return new PartyRefusal(MessageKeys.PARTY_ARCHIVED_ACCOUNT, name);
         }
         if (account.isRequiresAuthorization()) {
             return new PartyRefusal(MessageKeys.PARTY_REQUIRES_AUTHORIZATION, name);
         }
-        return new Resolution.Resolved(party, name);
+        return found;
     }
 
     /** Lists the prefixes the argument takes, which name a party of each type. */

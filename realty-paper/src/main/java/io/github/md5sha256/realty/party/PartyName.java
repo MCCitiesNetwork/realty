@@ -1,6 +1,5 @@
 package io.github.md5sha256.realty.party;
 
-import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.util.Digits;
 import org.jetbrains.annotations.NotNull;
@@ -89,19 +88,6 @@ public sealed interface PartyName extends ParsedPartyName
 
     /** What a sender types for this name, which {@link #parse} reads back as it: {@code bus:"Acme Inc."}. */
     @NotNull String typed();
-
-    /**
-     * The name that one lookup finds {@code party} by: the inverse of resolving it. An account is
-     * named by its type and id, a group by its name, and a player by {@code playerName}, as a
-     * {@link Party.Personal} holds only the player's id.
-     */
-    static @NotNull PartyName of(@NotNull Party party, @NotNull String playerName) {
-        return switch (party) {
-            case Party.Account account -> new TypedId(PartyType.of(account.kind()), account.accountId());
-            case Party.Group group -> new Typed(PartyType.GROUP, group.groupName());
-            case Party.Personal _ -> new Typed(PartyType.PLAYER, playerName);
-        };
-    }
 
     /** Parses what a sender typed. Does no I/O. */
     static @NotNull ParsedPartyName parse(@NotNull String typed) {

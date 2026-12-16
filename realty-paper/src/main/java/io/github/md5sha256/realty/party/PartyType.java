@@ -28,6 +28,7 @@ public enum PartyType {
 
     private final String prefix;
     private final String typeName;
+
     PartyType(@NotNull String prefix, @NotNull String typeName) {
         this.prefix = prefix;
         this.typeName = typeName;

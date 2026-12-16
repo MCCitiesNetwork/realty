@@ -1,14 +1,11 @@
 package io.github.md5sha256.realty.party;
 
-import io.github.md5sha256.realty.api.AccountKind;
-import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.localisation.MessageKeys;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import java.util.Map;
-import java.util.UUID;
 
 class PartyNameTest {
 
@@ -177,15 +174,5 @@ class PartyNameTest {
         PartyName name = (PartyName) PartyName.parse(typed);
         Assertions.assertEquals(typed, name.typed());
         Assertions.assertEquals(name, PartyName.parse(name.typed()));
-    }
-
-    @Test
-    void of_namesAResolvedPartyAsOneLookupFindsIt() {
-        Assertions.assertEquals(new PartyName.TypedId(PartyType.GOVERNMENT, 12),
-                PartyName.of(Party.account(12, AccountKind.GOVERNMENT), "unused"));
-        Assertions.assertEquals(new PartyName.Typed(PartyType.GROUP, "city hall"),
-                PartyName.of(Party.group("city hall", 3, AccountKind.GOVERNMENT), "unused"));
-        Assertions.assertEquals(new PartyName.Typed(PartyType.PLAYER, "Steve"),
-                PartyName.of(Party.personal(UUID.randomUUID()), "Steve"));
     }
 }

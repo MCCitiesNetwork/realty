@@ -84,8 +84,7 @@ public record ListCommand(
                     .build();
 
     /**
-     * Who is listed, and the name the page links repeat: the party already found, in a form that one
-     * lookup finds again, rather than what was typed, which may be a bare name searched as every type.
+     * Who is listed, and the name the page links repeat, which one lookup finds again.
      *
      * @param playerName how the sender is shown when listing their own regions; {@code null} when a
      *                   name was given, whose display form is looked up off the main thread

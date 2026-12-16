@@ -16,7 +16,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -114,22 +113,6 @@ class PartyResolverTest {
                 Map.of(PartyPlaceholders.TYPES, types));
     }
 
-    /** An account or a group, which its type and id or its name names again. */
-    private static PartyResolver.Resolution.Resolved resolved(Party party) {
-        PartyName name = switch (party) {
-            case Party.Account account -> new PartyName.TypedId(PartyType.of(account.kind()), account.accountId());
-            case Party.Group group -> new PartyName.Typed(PartyType.GROUP, group.groupName());
-            case Party.Personal _ -> throw new IllegalArgumentException("a player is found by a name: use player()");
-        };
-        return new PartyResolver.Resolution.Resolved(party, name);
-    }
-
-    /** A player, which the name it was found by names again. */
-    private static PartyResolver.Resolution.Resolved player(UUID id, String foundBy) {
-        return new PartyResolver.Resolution.Resolved(Party.personal(id),
-                new PartyName.Typed(PartyType.PLAYER, foundBy));
-    }
-
     private void stubOnlinePlayer(String name, UUID uuid) {
         when(server.getPlayerExact(name)).thenReturn(onlinePlayer);
         when(onlinePlayer.getUniqueId()).thenReturn(uuid);
@@ -142,7 +125,7 @@ class PartyResolverTest {
         UUID uuid = UUID.randomUUID();
         stubOnlinePlayer("Steve", uuid);
 
-        assertEquals(player(uuid, "Steve"), resolve("plr:Steve"));
+        assertEquals(PartyResolver.Resolution.Resolved.player(uuid, "Steve"), resolve("plr:Steve"));
         verifyNoInteractions(treasury, backend);
     }
 
@@ -153,7 +136,7 @@ class PartyResolverTest {
         when(offlinePlayer.hasPlayedBefore()).thenReturn(true);
         when(offlinePlayer.getUniqueId()).thenReturn(uuid);
 
-        assertEquals(player(uuid, "Steve"), resolve("plr:Steve"));
+        assertEquals(PartyResolver.Resolution.Resolved.player(uuid, "Steve"), resolve("plr:Steve"));
     }
 
     @Test
@@ -169,7 +152,7 @@ class PartyResolverTest {
         UUID uuid = UUID.randomUUID();
         stubOnlinePlayer("Steve", uuid);
 
-        assertEquals(player(uuid, "Steve"), resolve(noTreasury, "Steve", null));
+        assertEquals(PartyResolver.Resolution.Resolved.player(uuid, "Steve"), resolve(noTreasury, "Steve", null));
         verifyNoInteractions(backend);
     }
 
@@ -228,7 +211,7 @@ class PartyResolverTest {
         when(backend.findGroupParty("police")).thenReturn(group);
         when(treasury.getAccountById(42)).thenReturn(TestAccounts.account(42, AccountType.GOVERNMENT, "police"));
 
-        assertEquals(resolved(group), resolve("grp:police"));
+        assertEquals(PartyResolver.Resolution.Resolved.group(group), resolve("grp:police"));
     }
 
     @Test
@@ -237,7 +220,7 @@ class PartyResolverTest {
         when(backend.findGroupParty("Police")).thenReturn(group);
         when(treasury.getAccountById(42)).thenReturn(TestAccounts.account(42, AccountType.GOVERNMENT, "police"));
 
-        assertEquals(resolved(group), resolve("GRP:Police"));
+        assertEquals(PartyResolver.Resolution.Resolved.group(group), resolve("GRP:Police"));
     }
 
     @Test
@@ -295,7 +278,7 @@ class PartyResolverTest {
         when(treasury.getGovernmentAccountByName("GovSecurity"))
                 .thenReturn(TestAccounts.account(42, AccountType.GOVERNMENT, "GovSecurity"));
 
-        assertEquals(resolved(Party.account(42, AccountKind.GOVERNMENT)), resolve("gov:GovSecurity"));
+        assertEquals(PartyResolver.Resolution.Resolved.account(Party.account(42, AccountKind.GOVERNMENT)), resolve("gov:GovSecurity"));
     }
 
     @Test
@@ -336,7 +319,7 @@ class PartyResolverTest {
         firms.put("Acme Inc.", 7);
         when(treasury.getAccountById(7)).thenReturn(TestAccounts.account(7, AccountType.BUSINESS, "Acme Inc."));
 
-        assertEquals(resolved(Party.account(7, AccountKind.BUSINESS)),
+        assertEquals(PartyResolver.Resolution.Resolved.account(Party.account(7, AccountKind.BUSINESS)),
                 resolve(withBusiness, "bus:\"Acme Inc.\"", null));
         verify(treasury, never()).getAccountsByMember(any(UUID.class));
     }
@@ -357,7 +340,7 @@ class PartyResolverTest {
         when(treasury.getAccountsByMember(sender)).thenReturn(List.of(TestAccounts.account(7, AccountType.BUSINESS, "Acme")));
 
         // Matched without regard to case.
-        assertEquals(resolved(Party.account(7, AccountKind.BUSINESS)), resolve(resolver, "bus:acme", sender));
+        assertEquals(PartyResolver.Resolution.Resolved.account(Party.account(7, AccountKind.BUSINESS)), resolve(resolver, "bus:acme", sender));
     }
 
     @Test
@@ -402,7 +385,7 @@ class PartyResolverTest {
         firms.put("Acme", 7);
         when(treasury.getAccountById(7)).thenReturn(TestAccounts.account(7, AccountType.BUSINESS, "Acme"));
 
-        assertEquals(resolved(Party.account(7, AccountKind.BUSINESS)), resolve(withBusiness, "bus:Acme", null));
+        assertEquals(PartyResolver.Resolution.Resolved.account(Party.account(7, AccountKind.BUSINESS)), resolve(withBusiness, "bus:Acme", null));
     }
 
     @Test
@@ -412,7 +395,7 @@ class PartyResolverTest {
                 TestAccounts.account(3, AccountType.BUSINESS, "Mint"),
                 TestAccounts.account(4, AccountType.SYSTEM, "Mint")));
 
-        assertEquals(resolved(Party.account(4, AccountKind.SYSTEM)), resolve(resolver, "sys:Mint", sender));
+        assertEquals(PartyResolver.Resolution.Resolved.account(Party.account(4, AccountKind.SYSTEM)), resolve(resolver, "sys:Mint", sender));
     }
 
     // --- An id ---
@@ -421,7 +404,7 @@ class PartyResolverTest {
     void typedId_needsNoMembership() {
         when(treasury.getAccountById(7)).thenReturn(TestAccounts.account(7, AccountType.BUSINESS, "Acme"));
 
-        assertEquals(resolved(Party.account(7, AccountKind.BUSINESS)), resolve("bus:#7"));
+        assertEquals(PartyResolver.Resolution.Resolved.account(Party.account(7, AccountKind.BUSINESS)), resolve("bus:#7"));
         verify(treasury, never()).getAccountsByMember(any(UUID.class));
     }
 
@@ -449,7 +432,7 @@ class PartyResolverTest {
     void untypedId_ofEachAccountType_resolves(AccountType type, AccountKind kind) {
         when(treasury.getAccountById(12)).thenReturn(TestAccounts.account(12, type, "Any"));
 
-        assertEquals(resolved(Party.account(12, kind)), resolve("#12"));
+        assertEquals(PartyResolver.Resolution.Resolved.account(Party.account(12, kind)), resolve("#12"));
     }
 
     @Test
@@ -479,7 +462,7 @@ class PartyResolverTest {
         UUID uuid = UUID.randomUUID();
         stubOnlinePlayer("Steve", uuid);
 
-        assertEquals(player(uuid, "Steve"), resolve("Steve"));
+        assertEquals(PartyResolver.Resolution.Resolved.player(uuid, "Steve"), resolve("Steve"));
     }
 
     @Test
@@ -487,7 +470,7 @@ class PartyResolverTest {
         when(treasury.getGovernmentAccountByName("Interior"))
                 .thenReturn(TestAccounts.account(42, AccountType.GOVERNMENT, "Interior"));
 
-        assertEquals(resolved(Party.account(42, AccountKind.GOVERNMENT)), resolve("Interior"));
+        assertEquals(PartyResolver.Resolution.Resolved.account(Party.account(42, AccountKind.GOVERNMENT)), resolve("Interior"));
     }
 
     @Test
@@ -495,7 +478,7 @@ class PartyResolverTest {
         firms.put("Acme", 7);
         when(treasury.getAccountById(7)).thenReturn(TestAccounts.account(7, AccountType.BUSINESS, "Acme"));
 
-        assertEquals(resolved(Party.account(7, AccountKind.BUSINESS)), resolve(withBusiness, "Acme", null));
+        assertEquals(PartyResolver.Resolution.Resolved.account(Party.account(7, AccountKind.BUSINESS)), resolve(withBusiness, "Acme", null));
     }
 
     @Test
@@ -503,7 +486,7 @@ class PartyResolverTest {
         UUID sender = UUID.randomUUID();
         when(treasury.getAccountsByMember(sender)).thenReturn(List.of(TestAccounts.account(4, AccountType.SYSTEM, "Mint")));
 
-        assertEquals(resolved(Party.account(4, AccountKind.SYSTEM)), resolve(resolver, "Mint", sender));
+        assertEquals(PartyResolver.Resolution.Resolved.account(Party.account(4, AccountKind.SYSTEM)), resolve(resolver, "Mint", sender));
     }
 
     @Test
@@ -512,7 +495,7 @@ class PartyResolverTest {
         when(backend.findGroupParty("mayors")).thenReturn(group);
         when(treasury.getAccountById(42)).thenReturn(TestAccounts.account(42, AccountType.GOVERNMENT, "Mayors"));
 
-        assertEquals(resolved(group), resolve("mayors"));
+        assertEquals(PartyResolver.Resolution.Resolved.group(group), resolve("mayors"));
     }
 
     @Test
@@ -559,7 +542,7 @@ class PartyResolverTest {
         when(treasury.getGovernmentAccountByName("Steve"))
                 .thenReturn(TestAccounts.account(42, AccountType.GOVERNMENT, "Steve").withArchived(true));
 
-        assertEquals(player(uuid, "Steve"), resolve("Steve"));
+        assertEquals(PartyResolver.Resolution.Resolved.player(uuid, "Steve"), resolve("Steve"));
     }
 
     @Test
@@ -569,7 +552,7 @@ class PartyResolverTest {
         firms.put("Acme", 7);
         when(treasury.getAccountById(7)).thenReturn(TestAccounts.account(7, AccountType.BUSINESS, "Acme").withArchived(true));
 
-        assertEquals(player(uuid, "Acme"), resolve(withBusiness, "Acme", null));
+        assertEquals(PartyResolver.Resolution.Resolved.player(uuid, "Acme"), resolve(withBusiness, "Acme", null));
     }
 
     @Test
@@ -606,7 +589,7 @@ class PartyResolverTest {
         firms.put("Acme Inc.", 7);
         when(treasury.getAccountById(7)).thenReturn(TestAccounts.account(7, AccountType.BUSINESS, "Acme Inc."));
 
-        assertEquals(resolved(Party.account(7, AccountKind.BUSINESS)), resolve(withBusiness, "\"Acme Inc.\"", null));
+        assertEquals(PartyResolver.Resolution.Resolved.account(Party.account(7, AccountKind.BUSINESS)), resolve(withBusiness, "\"Acme Inc.\"", null));
     }
 
     // --- Only the accepted types ---
@@ -616,7 +599,7 @@ class PartyResolverTest {
         when(treasury.getGovernmentAccountByName("DCGovernmentOR"))
                 .thenReturn(TestAccounts.account(42, AccountType.GOVERNMENT, "DCGovernmentOR"));
 
-        assertEquals(resolved(Party.account(42, AccountKind.GOVERNMENT)),
+        assertEquals(PartyResolver.Resolution.Resolved.account(Party.account(42, AccountKind.GOVERNMENT)),
                 resolver.resolve(name("DCGovernmentOR"), PartyType.ACCOUNTS, null));
         verify(server, never()).getPlayerExact(ArgumentMatchers.anyString());
         verifyNoInteractions(backend);
@@ -667,7 +650,7 @@ class PartyResolverTest {
         UUID uuid = UUID.randomUUID();
         stubOnlinePlayer("Interior", uuid);
 
-        assertEquals(player(uuid, "Interior"),
+        assertEquals(PartyResolver.Resolution.Resolved.player(uuid, "Interior"),
                 resolver.resolve(name("Interior"), Set.of(PartyType.PLAYER), null));
         verifyNoInteractions(treasury, backend);
     }

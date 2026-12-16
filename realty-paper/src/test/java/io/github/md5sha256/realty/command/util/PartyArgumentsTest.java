@@ -4,7 +4,6 @@ import com.google.common.util.concurrent.MoreExecutors;
 import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.ExecutorState;
 import io.github.md5sha256.realty.api.Party;
-import io.github.md5sha256.realty.economy.TestAccounts;
 import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.localisation.PlainText;
@@ -28,7 +27,7 @@ import org.mockito.Mockito;
 
 class PartyArgumentsTest {
 
-    private static final Party GOV_SECURITY = Party.account(42, AccountKind.GOVERNMENT);
+    private static final Party.Account GOV_SECURITY = Party.account(42, AccountKind.GOVERNMENT);
     private static final Party DEFAULT_LANDLORD = Party.account(7, AccountKind.GOVERNMENT);
 
     /** Runs every task on the calling thread, so the tests see the result at once. */
@@ -58,7 +57,7 @@ class PartyArgumentsTest {
     @Test
     void aName_resolvesTheNamedParty() {
         Mockito.when(resolver.resolve(new PartyName.Typed(PartyType.GOVERNMENT, "GovSecurity"), PartyType.ALL, null))
-                .thenReturn(new PartyResolver.Resolution.Resolved(GOV_SECURITY, "GovSecurity"));
+                .thenReturn(PartyResolver.Resolution.Resolved.account(GOV_SECURITY));
         resolveOrDefault("gov:GovSecurity", DEFAULT_LANDLORD);
         Assertions.assertEquals(GOV_SECURITY, resolved.get());
         Mockito.verify(sender, Mockito.never()).sendMessage(ArgumentMatchers.any(Component.class));
@@ -67,7 +66,7 @@ class PartyArgumentsTest {
     @Test
     void aQuotedName_resolvesTheWholeName() {
         Mockito.when(resolver.resolve(new PartyName.Bare("Acme Inc."), PartyType.ALL, null))
-                .thenReturn(new PartyResolver.Resolution.Resolved(GOV_SECURITY, "Acme Inc."));
+                .thenReturn(PartyResolver.Resolution.Resolved.account(GOV_SECURITY));
         resolveOrDefault("\"Acme Inc.\"", DEFAULT_LANDLORD);
         Assertions.assertEquals(GOV_SECURITY, resolved.get());
     }
@@ -83,7 +82,7 @@ class PartyArgumentsTest {
     @Test
     void resolveThen_passesTheAcceptedTypes() {
         Mockito.when(resolver.resolve(new PartyName.Bare("Interior"), PartyType.ACCOUNTS, null))
-                .thenReturn(new PartyResolver.Resolution.Resolved(GOV_SECURITY, "Interior"));
+                .thenReturn(PartyResolver.Resolution.Resolved.account(GOV_SECURITY));
         PartyArguments.resolveThen(resolver, EXECUTORS, messages, sender, "Interior", PartyType.ACCOUNTS,
                 resolved::set);
         Assertions.assertEquals(GOV_SECURITY, resolved.get());
