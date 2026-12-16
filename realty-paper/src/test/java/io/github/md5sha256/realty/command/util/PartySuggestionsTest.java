@@ -126,6 +126,26 @@ class PartySuggestionsTest {
     }
 
     @Test
+    void groups_forAGroupNameArgument_areTheNamesAlone() {
+        Mockito.when(backend.listGroupMappings()).thenReturn(List.of(
+                new GroupMapping(Party.group("mayors", 1, AccountKind.GOVERNMENT), 0),
+                new GroupMapping(Party.group("city hall", 2, AccountKind.GOVERNMENT), 0)));
+
+        Assertions.assertEquals(List.of("mayors", "city hall"),
+                texts(suggestions.groups().suggestionsFuture(ctx, CommandInput.empty()).join()));
+    }
+
+    @Test
+    void groupNamesAndPartyGroups_shareOneRead() {
+        Mockito.when(backend.listGroupMappings()).thenReturn(List.of());
+
+        suggestions.groups().suggestionsFuture(ctx, CommandInput.empty()).join();
+        suggestions.mappedGroups().join();
+
+        Mockito.verify(backend, Mockito.times(1)).listGroupMappings();
+    }
+
+    @Test
     void combined_dropsADuplicateName() {
         List<Suggestion> players = List.of(Suggestion.suggestion("Steve"));
         List<Suggestion> accounts = List.of(Suggestion.suggestion("Steve"), Suggestion.suggestion("gov:Steve"));

@@ -3,7 +3,6 @@ package io.github.md5sha256.realty.command.util;
 import com.mojang.brigadier.LiteralMessage;
 import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.RealtyBackend;
-import io.github.md5sha256.realty.database.entity.GroupMapping;
 import io.github.md5sha256.realty.party.AccountProblem;
 import io.github.md5sha256.realty.party.FirmLookup;
 import io.github.md5sha256.realty.party.PartyName;
@@ -60,7 +59,7 @@ public final class PartySuggestions {
 
     static final Duration TTL = Duration.ofSeconds(5);
 
-    /** The one key of {@link #groups}: every sender sees the same groups. */
+    /** The one key of {@link #groupNames}: every sender sees the same groups. */
     private static final String ALL_GROUPS = "";
 
     private final Server server;
@@ -69,7 +68,7 @@ public final class PartySuggestions {
     private final RealtyBackend backend;
     private final Executor lookupExecutor;
     private final ExpiringReads<UUID, List<Suggestion>> accounts;
-    private final ExpiringReads<String, List<Suggestion>> groups;
+    private final ExpiringReads<String, List<String>> groupNames;
 
     /** @param treasury {@code null} without Treasury, when only players can be parties */
     public PartySuggestions(@NotNull Server server, @Nullable TreasuryApi treasury, @NotNull FirmLookup firms,
@@ -80,7 +79,7 @@ public final class PartySuggestions {
         this.backend = backend;
         this.lookupExecutor = lookupExecutor;
         this.accounts = new ExpiringReads<>(clock, TTL);
-        this.groups = new ExpiringReads<>(clock, TTL);
+        this.groupNames = new ExpiringReads<>(clock, TTL);
     }
 
     /** Players first, then the sender's accounts, then mapped groups, for an argument of any type. */
@@ -102,12 +101,15 @@ public final class PartySuggestions {
                 : accountsOf(senderId(ctx));
     }
 
-    /** Mapped groups only. */
+    /**
+     * Mapped groups by their names alone, for an argument that takes a group's name rather than a
+     * party, such as {@code /realty group map <group>}.
+     */
     public @NotNull SuggestionProvider<Source> groups() {
-        return (ctx, input) -> mappedGroups();
+        return (ctx, input) -> groupNames().thenApply(names -> names.stream().map(Suggestion::suggestion).toList());
     }
 
-    private @NotNull CompletableFuture<List<Suggestion>> read(@NotNull Supplier<List<Suggestion>> read) {
+    private <T> @NotNull CompletableFuture<T> read(@NotNull Supplier<T> read) {
         return CompletableFuture.supplyAsync(read, lookupExecutor);
     }
 
@@ -154,16 +156,25 @@ public final class PartySuggestions {
         return List.copyOf(suggestions);
     }
 
+    /** Mapped groups as parties, each by its bare name and as {@code grp:}. */
     @NotNull CompletableFuture<List<Suggestion>> mappedGroups() {
-        return groups.get(ALL_GROUPS, _ -> read(this::readGroups), List.of());
+        return groupNames().thenApply(names -> {
+            List<Suggestion> suggestions = new ArrayList<>();
+            for (String name : names) {
+                addBareAndTyped(suggestions, PartyType.GROUP, name);
+            }
+            return suggestions;
+        });
     }
 
-    private @NotNull List<Suggestion> readGroups() {
-        List<Suggestion> suggestions = new ArrayList<>();
-        for (GroupMapping mapping : backend.listGroupMappings()) {
-            addBareAndTyped(suggestions, PartyType.GROUP, mapping.group().groupName());
-        }
-        return List.copyOf(suggestions);
+    private @NotNull CompletableFuture<List<String>> groupNames() {
+        return groupNames.get(ALL_GROUPS, _ -> read(this::readGroupNames), List.of());
+    }
+
+    private @NotNull List<String> readGroupNames() {
+        return backend.listGroupMappings().stream()
+                .map(mapping -> mapping.group().groupName())
+                .toList();
     }
 
     private static void addBareAndTyped(@NotNull List<Suggestion> suggestions, @NotNull PartyType type,

@@ -16,13 +16,19 @@ public final class TreasuryAccountKinds {
         return of(type).filter(kind::equals).isPresent();
     }
 
-    /** @return the kind; empty for a personal account, which a party names as its player */
+    /**
+     * @return the kind; empty for a personal account, which a party names as its player, and for a
+     *         type added to Treasury after this was written, which cannot be a party until it is
+     *         mapped here. Without the {@code default}, such a type would throw
+     *         {@link MatchException}, since this is compiled against the old enum.
+     */
     public static @NotNull Optional<AccountKind> of(@NotNull AccountType type) {
         return switch (type) {
             case PERSONAL -> Optional.empty();
             case BUSINESS -> Optional.of(AccountKind.BUSINESS);
             case GOVERNMENT -> Optional.of(AccountKind.GOVERNMENT);
             case SYSTEM -> Optional.of(AccountKind.SYSTEM);
+            default -> Optional.empty();
         };
     }
 }

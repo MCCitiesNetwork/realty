@@ -282,7 +282,9 @@ commands use (`PartyArguments`, `PartyNameParser`, `PartySuggestions`) is in
   the firm (`Acme Corporate Account`), so the account's display name would find no firm, or
   another firm whose name it is. Without Business, a business account is offered by name, as `bus:`
   then searches the sender's business accounts by display name.
-  `accounts()` offers only the account forms. Each typed form comes from `PartyType.typed` and
+  `accounts()` offers only the account forms. `groups()` serves `/realty group map` and `unmap`,
+  whose `<group>` argument is a group's own name, not a party, so it offers the names alone
+  (`mayors`), from the same read as the parties' `grp:` forms. Each typed form comes from `PartyType.typed` and
   `typedId`, so suggestions and refusals write a name as `PartyName` reads it. A client asks for
   suggestions at every key typed, so each sender's accounts and the group mappings are kept for 5
   seconds (`ExpiringCache`, in `util`, which `PartyNames` now uses too, and which drops expired
@@ -455,7 +457,8 @@ Unit tests in `realty-paper/src/test/java/io/github/md5sha256/realty/party/` and
   name, through a class loader that cannot see Treasury.
 - **`PartySuggestionsTest`** (new): the prefixed and bare suggestions, their order, a business
   account offered by id with its name as the tooltip under Business, one failed read leaving the
-  rest, and each sender's accounts and the groups read once while fresh.
+  rest, each sender's accounts and the groups read once while fresh, and `groups()` offering
+  group names without a prefix or quotes.
 - **`ConfigDefaultsTest`** (new): a setting the operator wrote gains no key from its default, a
   missing setting is added, and `messages.yml`'s merge still adds a key inside a section.
 - **`ExpiringCacheTest`**, **`ExpiringReadsTest`**, **`NewestWinsTest`**, **`BusinessFirmLookupTest`**,
