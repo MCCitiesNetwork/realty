@@ -127,6 +127,13 @@ class PartyNamePositionTest {
     }
 
     @Test
+    void aPrefixedQuotedNameAsAFlagValue_parses() {
+        CommandContext<Object> ctx = run("register leasehold -1 myregion --landlord bus:\"Acme Inc.\"");
+        assertEquals("bus:\"Acme Inc.\"", ctx.flags().getValue("landlord", null));
+        assertEquals("myregion", ctx.<String>get("region"));
+    }
+
+    @Test
     void liberalFlagParsing_wouldTakeMinusOneForAFlag() {
         // Why that setting stays off: it would read the -1 that means "unlimited" as a flag.
         manager = manager(true);

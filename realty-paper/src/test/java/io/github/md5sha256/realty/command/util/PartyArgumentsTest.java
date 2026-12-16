@@ -1,27 +1,20 @@
 package io.github.md5sha256.realty.command.util;
 
+import com.google.common.util.concurrent.MoreExecutors;
 import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.ExecutorState;
 import io.github.md5sha256.realty.api.Party;
-import io.github.md5sha256.realty.api.RealtyBackend;
-import io.github.md5sha256.realty.database.entity.GroupMapping;
 import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.settings.DefaultParties;
-import io.paradaux.treasury.api.TreasuryApi;
-import io.paradaux.treasury.model.economy.AccountType;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.command.CommandSender;
-import org.incendo.cloud.suggestion.Suggestion;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import static io.github.md5sha256.realty.economy.TestAccounts.account;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -41,16 +34,7 @@ class PartyArgumentsTest {
     private static final Party DEFAULT_LANDLORD = Party.account(7, AccountKind.GOVERNMENT);
 
     /** Runs every task on the calling thread, so the tests see the result at once. */
-    private static final class DirectExecutor extends AbstractExecutorService {
-        @Override public void execute(Runnable command) { command.run(); }
-        @Override public void shutdown() {}
-        @Override public List<Runnable> shutdownNow() { return List.of(); }
-        @Override public boolean isShutdown() { return false; }
-        @Override public boolean isTerminated() { return false; }
-        @Override public boolean awaitTermination(long timeout, TimeUnit unit) { return true; }
-    }
-
-    private static final ExecutorService DIRECT = new DirectExecutor();
+    private static final ExecutorService DIRECT = MoreExecutors.newDirectExecutorService();
     private static final ExecutorState EXECUTORS = new ExecutorState(DIRECT, DIRECT, DIRECT);
 
     private final PartyResolver resolver = mock(PartyResolver.class);
@@ -169,41 +153,5 @@ class PartyArgumentsTest {
         String text = plain(PartyArguments.invalid(messages,
                 new PartyName.Parsed.Invalid(MessageKeys.PARTY_UNKNOWN_PREFIX, "x")));
         assertEquals("x: is not a type", text);
-    }
-
-    // --- Suggestions ---
-
-    @Test
-    void accountSuggestions_areBareAndPrefixed() {
-        UUID senderId = UUID.randomUUID();
-        TreasuryApi treasury = mock(TreasuryApi.class);
-        when(treasury.getAccountsByMember(senderId)).thenReturn(List.of(
-                account(1, AccountType.GOVERNMENT, "Interior"),
-                account(2, AccountType.BUSINESS, "Acme Inc."),
-                account(3, AccountType.SYSTEM, " "),
-                account(4, AccountType.PERSONAL, "Steve"),
-                account(5, AccountType.GOVERNMENT, "Old").withArchived(true)));
-
-        assertEquals(List.of("Interior", "gov:Interior", "\"Acme Inc.\"", "bus:\"Acme Inc.\"", "sys:#3"),
-                PartyArguments.accountsOf(treasury, senderId).stream().map(Suggestion::suggestion).toList());
-    }
-
-    @Test
-    void groupSuggestions_areBareAndPrefixed() {
-        RealtyBackend backend = mock(RealtyBackend.class);
-        when(backend.listGroupMappings()).thenReturn(List.of(
-                new GroupMapping(Party.group("mayors", 1, AccountKind.GOVERNMENT), 0)));
-
-        assertEquals(List.of("mayors", "grp:mayors"),
-                PartyArguments.mappedGroups(backend).stream().map(Suggestion::suggestion).toList());
-    }
-
-    @Test
-    void combined_dropsADuplicateName() {
-        List<Suggestion> players = List.of(Suggestion.suggestion("Steve"));
-        List<Suggestion> accounts = List.of(Suggestion.suggestion("Steve"), Suggestion.suggestion("gov:Steve"));
-
-        assertEquals(List.of("Steve", "gov:Steve"),
-                PartyArguments.combined(players, accounts).stream().map(Suggestion::suggestion).toList());
     }
 }

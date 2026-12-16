@@ -1,40 +1,32 @@
 package io.github.md5sha256.realty.command.util;
 
-import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.ExecutorState;
 import io.github.md5sha256.realty.api.Party;
-import io.github.md5sha256.realty.api.RealtyBackend;
-import io.github.md5sha256.realty.economy.TreasuryAccountKinds;
 import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.settings.DefaultParties;
-import io.paradaux.treasury.api.TreasuryApi;
-import io.paradaux.treasury.model.economy.Account;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
-import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.incendo.cloud.component.CommandComponent;
 import org.incendo.cloud.paper.util.sender.Source;
 import org.incendo.cloud.parser.flag.CommandFlag;
-import org.incendo.cloud.suggestion.Suggestion;
 import org.incendo.cloud.suggestion.SuggestionProvider;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
 /**
  * The party name a command takes for a landlord, an authority, a fee recipient, a listing or a
- * group's account: its suggestions, and its resolution to a {@link Party}. A name says its own type
+ * group's account: its flag, and its resolution to a {@link Party}. Its suggestions are
+ * {@link PartySuggestions}. A name says its own type
  * with a prefix, such as {@code gov:Interior}; see {@link PartyName}.
  */
 public final class PartyArguments {
@@ -51,129 +43,6 @@ public final class PartyArguments {
                 .withComponent(CommandComponent.<Source, String>builder(role, PartyNameParser.partyName())
                         .suggestionProvider(suggestions))
                 .build();
-    }
-
-    /**
-     * Online players first, then the sender's accounts, then mapped groups: each by its bare name
-     * and, for accounts and groups, also prefixed with its type, such as {@code Steve},
-     * {@code Interior}, {@code gov:Interior}, {@code "Acme Inc."}, {@code bus:"Acme Inc."},
-     * {@code mayors}, {@code grp:mayors}.
-     * The accounts and groups are looked up on {@code lookupExecutor}, because both lookups do
-     * blocking I/O.
-     */
-    public static @NotNull SuggestionProvider<Source> suggestions(@Nullable TreasuryApi treasury,
-                                                                  @NotNull RealtyBackend backend,
-                                                                  @NotNull Executor lookupExecutor) {
-        if (treasury == null) {
-            // Without Treasury only players can be parties.
-            return (ctx, input) -> CompletableFuture.completedFuture(onlinePlayers());
-        }
-        return treasurySuggestions(treasury, backend, lookupExecutor);
-    }
-
-    // A lambda capturing a TreasuryApi loads that class when it is created, even if the captured
-    // value is null, so it must not be created on a server without Treasury. Keeping each such
-    // lambda in a method that is only called once Treasury is known to be present guarantees that.
-    private static @NotNull SuggestionProvider<Source> treasurySuggestions(@NotNull TreasuryApi treasury,
-                                                                           @NotNull RealtyBackend backend,
-                                                                           @NotNull Executor lookupExecutor) {
-        return (ctx, input) -> {
-            List<Suggestion> players = onlinePlayers();
-            UUID senderId = ctx.sender().source() instanceof Player player ? player.getUniqueId() : null;
-            return CompletableFuture.supplyAsync(
-                    () -> combined(players, accountsOf(treasury, senderId), mappedGroups(backend)),
-                    lookupExecutor).exceptionally(_ -> players);
-        };
-    }
-
-    /**
-     * The sender's accounts only, offered as {@link #suggestions} offers them, for an argument
-     * that must name an account.
-     */
-    public static @NotNull SuggestionProvider<Source> accountSuggestions(@Nullable TreasuryApi treasury,
-                                                                         @NotNull Executor lookupExecutor) {
-        if (treasury == null) {
-            return (ctx, input) -> CompletableFuture.completedFuture(List.of());
-        }
-        return treasuryAccountSuggestions(treasury, lookupExecutor);
-    }
-
-    private static @NotNull SuggestionProvider<Source> treasuryAccountSuggestions(@NotNull TreasuryApi treasury,
-                                                                                  @NotNull Executor lookupExecutor) {
-        return (ctx, input) -> {
-            UUID senderId = ctx.sender().source() instanceof Player player ? player.getUniqueId() : null;
-            return CompletableFuture.supplyAsync(() -> accountsOf(treasury, senderId), lookupExecutor)
-                    .exceptionally(_ -> List.of());
-        };
-    }
-
-    /** Mapped groups only, looked up on {@code lookupExecutor}. */
-    public static @NotNull SuggestionProvider<Source> groupSuggestions(@NotNull RealtyBackend backend,
-                                                                       @NotNull Executor lookupExecutor) {
-        return (ctx, input) -> CompletableFuture.supplyAsync(() -> mappedGroups(backend), lookupExecutor)
-                .exceptionally(_ -> List.of());
-    }
-
-    private static @NotNull List<Suggestion> onlinePlayers() {
-        return Bukkit.getOnlinePlayers().stream()
-                .map(Player::getName)
-                .map(Suggestion::suggestion)
-                .toList();
-    }
-
-    /**
-     * The sender's non-personal, non-archived accounts, each by its bare name and prefixed with its
-     * type: {@code Interior}, {@code gov:Interior}. A bare name resolves when nothing else has it, and
-     * the prefixed form when something does. An account with no display name is offered by its id,
-     * as {@code gov:#12}.
-     */
-    static @NotNull List<Suggestion> accountsOf(@NotNull TreasuryApi treasury, @Nullable UUID senderId) {
-        if (senderId == null) {
-            return List.of();
-        }
-        List<Suggestion> accounts = new ArrayList<>();
-        for (Account account : treasury.getAccountsByMember(senderId)) {
-            AccountKind kind = TreasuryAccountKinds.of(account.getAccountType());
-            if (kind == null || account.isArchived()) {
-                continue;
-            }
-            String prefix = PartyType.of(kind).prefix() + ":";
-            String name = account.getDisplayName();
-            if (name == null || name.isBlank()) {
-                accounts.add(Suggestion.suggestion(prefix + "#" + account.getAccountId()));
-            } else {
-                String quoted = PartyName.quoteIfNeeded(name);
-                accounts.add(Suggestion.suggestion(quoted));
-                accounts.add(Suggestion.suggestion(prefix + quoted));
-            }
-        }
-        return accounts;
-    }
-
-    /** Mapped groups, each by its bare name and as {@code grp:<name>}. */
-    static @NotNull List<Suggestion> mappedGroups(@NotNull RealtyBackend backend) {
-        List<Suggestion> groups = new ArrayList<>();
-        for (var mapping : backend.listGroupMappings()) {
-            String name = mapping.group().groupName();
-            groups.add(Suggestion.suggestion(PartyName.quoteIfNeeded(name)));
-            groups.add(Suggestion.suggestion(PartyType.GROUP.typed(name)));
-        }
-        return groups;
-    }
-
-    /** The lists in order, each text once: a player and an account of the same name share one bare entry. */
-    @SafeVarargs
-    static @NotNull List<Suggestion> combined(@NotNull List<Suggestion>... lists) {
-        Set<String> seen = new HashSet<>();
-        List<Suggestion> all = new ArrayList<>();
-        for (List<Suggestion> list : lists) {
-            for (Suggestion suggestion : list) {
-                if (seen.add(suggestion.suggestion())) {
-                    all.add(suggestion);
-                }
-            }
-        }
-        return all;
     }
 
     /**

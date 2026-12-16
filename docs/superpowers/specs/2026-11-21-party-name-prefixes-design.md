@@ -69,9 +69,11 @@ Rules:
   (`""`, `bus:""`) are refused as an empty name. The closing quote must end the argument: `"Acme"x`
   is refused.
 - An unknown prefix (`x:foo`) is refused, and the message lists the valid prefixes.
-- `grp:#123` is refused: a group has a name, not an account id.
+- `plr:#123` and `grp:#123` are refused with `party.name-not-id`: a player and a group have a name,
+  not an account id. No player or group name can contain `#`, so `#` always means an id.
 - An id is written with `#` (`bus:#123`, not `bus:123`), so that a firm whose name is all digits is
-  never read as an id. `#` already means an account id in Realty.
+  never read as an id. `#` already means an account id in Realty. It is followed by digits only:
+  `#abc`, `#+5`, `#-5` and an id too large to be one are refused with `party.invalid-id`.
 - A prefix limits the lookup to its type. It is needed only when a bare name matches more than
   one party, or when the sender wants to be sure a name cannot resolve to another type.
 
@@ -112,7 +114,9 @@ special rule for it.
 `/realty group map` used to require a type flag. It now requires the account argument to resolve to
 an account: `#123`, `gov:`, `bus:`, `sys:`, or a bare name. A bare name is looked up there as the
 three account types only, because a player or a group cannot be a group's account. `plr:` and
-`grp:` are refused with `group.account-required`.
+`grp:`, and an untyped `#<id>` of a type the argument does not take, are refused with
+`party.not-accepted`, which lists the prefixes the argument takes. Every argument that takes fewer
+than all five types refuses the others with this one message.
 
 In the same way, `--titleholder` accepts players only, so a bare name there is looked up as a
 player only, as today.
@@ -171,55 +175,78 @@ All in `realty-paper`, package `io.github.md5sha256.realty.command.util` unless 
   `type: government` and the other lower-case names into it. `player` becomes a valid `type` too.
 - **`PartyName`**, a new record parsed from what the sender typed:
   `PartyName(@Nullable PartyType type, @Nullable String name, @Nullable Integer accountId)`.
-  Exactly one of `name` and `accountId` is set. `PartyName.parse(String)` returns a sealed
-  `PartyName.Parsed` with two cases, `Valid(PartyName)` and `Invalid(String messageKey)`. It does no
-  I/O and is unit-tested on its own.
+  Exactly one of `name` and `accountId` is set, and an id only with no type or an account type; the
+  record's constructor enforces both. `PartyName.parse(String)` returns a sealed `PartyName.Parsed`
+  with two cases, `Valid(PartyName)` and `Invalid(String messageKey, String text)`, where `text` is
+  the part at fault and fills `<name>`. It does no I/O and is unit-tested on its own.
+  `PartyName.argumentLength(String)` says where an argument ends (see `PartyNameParser`), so that
+  one class reads the whole grammar.
 - **`PartyResolver.resolve(PartyName, Set<PartyType> accepted, @Nullable UUID sender)`** replaces
   `resolve(String, PartyFlag, UUID)`. `accepted` is the set of types the argument takes: all five
   for most roles, the three account types for `group map`, `PLAYER` for `--titleholder`. A
-  prefixed name whose type is not in `accepted` is refused with that role's existing message.
-  - no type, an account id: `getAccountById`. A personal account is refused with
-    `party.personal-account-id`. Any other type resolves to `Party.account(id, kind)` after the
-    existing archived and requires-authorization checks.
+  prefixed name whose type is not in `accepted` is refused with `party.not-accepted`.
+  - an account id, with or without a type: `getAccountById`. No account with the id is
+    `party.unknown-id`. A personal account is refused with `party.personal-account-id`, typed or
+    not. An account of another type than the prefix says is `party.type-mismatch`. An account whose
+    type the argument does not take is `party.not-accepted`. Any other account resolves to
+    `Party.account(id, kind)` after the existing archived and requires-authorization checks.
   - no type and a name: the lookup in *Bare names*, over the types in `accepted`. Each type's
     lookup is the same one its prefix uses below, except that "no match" counts the type out
     instead of refusing.
   - `PLAYER`: today's player lookup.
-  - `GOVERNMENT`, `BUSINESS`, `SYSTEM` with an id: today's `#id` path with the type checked.
   - `GOVERNMENT` with a name: `getGovernmentAccountByName`, as today.
-  - `BUSINESS` with a name: `BusinessAccountLookup` from Bukkit's `ServicesManager`, loaded at
-    each call (Business may load or unload after Realty). If the service is present and returns an
-    id, that account is used. If the service is absent, the sender's own accounts are searched by
-    display name, as today. If the service is present and finds no firm, the name is refused:
-    Treasury does the same, so that a released firm name cannot reach an archived firm's accounts.
+  - `BUSINESS` with a name: through `FirmLookup`, an interface Realty owns, so that
+    `PartyResolver` names no Treasury type for it. `BusinessFirmLookup`, built only when Treasury is
+    present, loads `BusinessAccountLookup` from Bukkit's `ServicesManager` at each call (Business
+    enables after Realty, and may be reloaded); without Treasury, `FirmLookup.NONE` is used. If
+    Business is present and returns an id, that account is used. If it is absent, the sender's own
+    accounts are searched by display name, as today. If it is present and finds no firm, the name
+    is refused: Treasury does the same, so that a released firm name cannot reach an archived
+    firm's accounts.
   - `SYSTEM` with a name: the sender's own accounts, as today.
-  - `GROUP`: today's group lookup. A group with an id is refused at parse time.
-- **`PartyFlags` is renamed `PartyArguments`.** It keeps `nameFlag`, `suggestions`,
-  `accountSuggestions`, `groupSuggestions`, `resolveOrDefault`, `resolveThen` and `refusal`. It
-  loses `addTo`, `read` and `Read`. `resolveOrDefault` and `resolveThen` lose their `PartyFlag`
-  parameter. `resolveOrDefault` loses the type-flag-without-name branch.
-- **Suggestions** offer players by name, and the sender's accounts and mapped groups both by their
+  - `GROUP`: today's group lookup.
+  - A name of a type searched among the sender's own accounts (`sys:`, and `bus:` without
+    Business) from the console, which has none, is refused with `party.console-needs-id`, which
+    asks for `#<id>`.
+  - Each type is found by one method, which a prefixed name and a bare name share. One resolution
+    reads the sender's accounts at most once, though a bare name searches them for two types.
+  - A refusal is `Refused(messageKey, name, placeholders)`, where `placeholders` holds only the
+    placeholders its message uses besides `<name>`: `<player>`, `<type>`, `<types>` or `<choices>`.
+- **`PartyFlags` is renamed `PartyArguments`.** It keeps `nameFlag`, `resolveOrDefault`,
+  `resolveThen` and `refusal`. It loses `addTo`, `read` and `Read`. `resolveOrDefault` and
+  `resolveThen` lose their `PartyFlag` parameter. `resolveOrDefault` loses the
+  type-flag-without-name branch.
+- **Suggestions** move to a new class, `PartySuggestions`, with `parties()`, `accounts()` and
+  `groups()`. They offer players by name, and the sender's accounts and mapped groups both by their
   bare name and prefixed: `Interior` and `gov:Interior`, `"Acme Inc."` and `bus:"Acme Inc."`,
   `mayors` and `grp:mayors`. The bare name is the one to use unless another party has it; the
   prefixed form settles that case. A text already offered (a player and an account of the same
   name) is offered once. An account with a blank display name is offered as `gov:#id` and so on.
-  `accountSuggestions` offers only the account forms.
+  `accounts()` offers only the account forms. A client asks for suggestions at every key typed, so
+  each sender's accounts and the group mappings are kept for 5 seconds (`ExpiringCache`, in
+  `util`, which `PartyNames` now uses too), and the two are read at the same time. A read that
+  fails offers nothing and leaves the other suggestions.
 - **`DefaultParties`** (`realty-paper/.../settings/DefaultParties.java`) builds a `PartyName` from
-  `name`, `uuid` and `type` and calls the new `resolve`. The rule that a business or system default
-  must be `#<id>` is dropped for business, because `bus:` names a firm globally now. It stays for
-  system, because the console has no accounts of its own to search. A `name: "#12"` with no `type`
+  `name`, `uuid` and `type` and calls the new `resolve`, as the console. Its own checks of the type
+  are gone: a non-player type for a player-only setting is refused by the resolver with
+  `party.not-accepted`, and a system account by name with `party.console-needs-id`. `bus:` names a
+  firm globally when Business is present. The error line logged for a setting names the message
+  key and the refusal's placeholders, such as the choices of an ambiguous name. A `name: "#12"` with no `type`
   is now valid and resolves to account 12 of any type, as on the command line. A `name` with no
   `type` is a bare name, looked up as every type, with no sender (so no system account, and no
   business account unless the Business plugin is present). `type: player` limits it to players.
   A YAML value is already one whole string, so `name: Acme Inc.` needs no quotes in the file.
-  `PartyName.parse` is given the value as a quoted name in that case.
-- **`PartyNameParser`** reads a quoted name. Today it reads one word. It now reads one argument:
-  if the argument starts with `"`, or with a prefix and `:` followed by `"`, it reads up to the
-  closing quote, which must be followed by a space or the end of the input. Otherwise it reads one
-  word, as today. It returns the argument as typed, quotes included, and leaves the rest of the
-  input for the next argument (`"Acme Inc." plot1` leaves `plot1`). An unclosed quote fails the
-  parse with `party.unclosed-quote`. `PartyName.parse` strips the quotes and does the rest, so the
-  quoting rules stay unit-testable without Cloud. The Brigadier mapping is unchanged: a party name
+  `PartyName.fromSetting` reads the whole value as the name when `type` is set, and reads it as
+  typed when it is not, so that `name: gov:Interior` keeps its prefix.
+- **`PartyNameParser`** reads a quoted name. Today it reads one word. It now reads one argument,
+  as long as `PartyName.argumentLength` says: if the argument starts with `"`, or with a prefix and
+  `:` followed by `"`, up to the closing quote and on to the next space or the end of the input.
+  Otherwise it reads one word, as today. It returns the argument as typed, quotes included, and
+  leaves the rest of the input for the next argument (`"Acme Inc." plot1` leaves `plot1`). An
+  unclosed quote reads the rest of the input, and text after a closing quote is read with it
+  (`"Acme"x`); `PartyName.parse` then refuses either with `party.unclosed-quote`, a message from
+  `messages.yml`, rather than Cloud failing the parse with its own. `PartyName.parse` strips the
+  quotes and does the rest, so the quoting rules stay unit-testable without Cloud. The Brigadier mapping is unchanged: a party name
   is already registered as `greedyString()`, which passes `#`, `:`, `"` and spaces through to Cloud.
 
 ### Messages
@@ -230,16 +257,23 @@ All in `realty-paper`, package `io.github.md5sha256.realty.command.util` unless 
 | --- | --- |
 | `party.multiple-type-flags` | removed |
 | `party.type-flag-without-name` | removed |
-| `group.account-flag-required` | removed, replaced by `group.account-required` |
-| `group.account-required` | new: "A group's account must be an account: write `#<id>`, `gov:<name>`, `bus:<name>` or `sys:<name>`. A player or another group cannot be a group's account." |
-| `party.unknown-prefix` | new: "`<prefix>:` is not a type. Use `plr:`, `gov:`, `bus:`, `sys:` or `grp:`, or `#<id>` for any account." |
-| `party.group-id` | new: "A group is named by its name, not an id: write `grp:<name>`." |
+| `group.account-flag-required` | removed, replaced by `party.not-accepted` |
+| `party.not-accepted` | new: "`<name>` cannot be used here. Name a party with `<types>`." `<types>` lists the prefixes the argument takes, such as `gov:, bus:, sys:`. |
+| `party.unknown-prefix` | new: "`<name>:` is not a type. Use `plr:`, `gov:`, `bus:`, `sys:` or `grp:`, or `#<id>` for any account." `<name>` is the unknown prefix. |
+| `party.name-not-id` | new: "`<name>` is an account id, but a player or a group is named by its name: write `plr:<name>` or `grp:<name>`." |
+| `party.invalid-id` | new: "`<name>` is not an account id: write `#` and then digits only." |
+| `party.unknown-id` | new: "No account has the id `<name>`." An id is unique across types, so this message has no `<type>`. |
+| `party.console-needs-id` | new: "A `<type>` account is found by its name among your own accounts, and the console has none: write `#<id>` instead of `<name>`." |
 | `party.unclosed-quote` | new: "A quoted name needs a closing quote: write `"<name>"`." |
 | `party.personal-account-id` | new: "Account `<name>` is a player's personal account. Name the player instead." |
 | `party.ambiguous-name` | new: "`<name>` could mean more than one party: `<choices>`. Write one of them." `<choices>` lists the prefixed form of each match, such as `plr:Acme`, `bus:Acme`. |
 | `party.not-found` | new: "No player, account or group named `<name>` was found." |
 | `party.unknown-account` | reworded: "For a business or system account that is not yours, write `#<id>`" becomes "For a system account that is not yours, write `sys:#<id>`". `bus:` names any live firm, so the business case goes. |
 | `party.type-mismatch` | unchanged text. `<type>` is filled from `PartyType` instead of the flag. |
+| `party.unknown-account`, `party.account-ambiguous` | a literal `#<id>` in the text is escaped as `#\<id>`, as in the new keys, so MiniMessage never reads it as a tag. |
+
+Each refusal fills only the placeholders its message uses, so no message shows an unfilled tag; a
+test renders every party message with the placeholders the resolver gives it.
 
 Existing `messages.yml` files on servers keep the removed keys harmlessly. The new keys fall back to
 the defaults, as the localisation convention already handles.
@@ -247,12 +281,19 @@ the defaults, as the localisation convention already handles.
 ### Startup order
 
 Business soft-depends on Realty, so it enables after Realty and registers `BusinessAccountLookup`
-only then. The default parties and the levies, which Realty resolves while it enables, are resolved
-again on `ServerLoadEvent`, once every plugin has enabled, so that a firm named by its name in
-`settings.yml` or `fees.yml` is found, and a bare name there is checked against firms too. No player
-can join before that event. `PartyResolver` takes the lookup as a loosely typed `Supplier<?>`,
-because a lambda typed with `BusinessAccountLookup` loads that Treasury class when it is created,
-which would stop Realty from enabling on a server without Treasury.
+only then. A firm named by its name in `settings.yml` or `fees.yml` can only be found once it has.
+
+- **Default parties** are resolved on the first server tick, by a task Realty schedules while it
+  enables (`BukkitScheduler.runTask`, as Realty already does for `Occlusion::learnEveryMaterial`).
+  Every plugin has enabled by then. Until they resolve, the commands that need a default refuse,
+  as they already do while the background resolution runs. Each resolution carries a generation, as
+  the levy compile does, so that an older one that finishes after a newer one (a reload during
+  startup) is dropped.
+- **Levies** keep compiling at once while Realty enables, so that no sale can lock its fees before
+  the levies are known. When the Business plugin is installed but not yet enabled, that compile
+  logs nothing, and the first-tick task compiles again, at once on the main thread, and reports.
+  A firm recipient is then in the catalog before any player can run a command.
+
 
 ### Treasury dependency
 
@@ -270,7 +311,10 @@ government names itself, so neither is needed.
   is added to `MessageKeys` and `messages.yml`, and is checked by the existing message-key test.
 - **Threading** (`paper-plugin-playbook:threading`): resolution already runs on the database
   executor through `resolveThen`. The new `ServicesManager` and Treasury calls stay there,
-  including the up to five lookups for a bare name.
+  including the up to five lookups for a bare name. They run one after another: running them at
+  once would take up to five of the database executor's threads for one command, for little gain.
+  The one exception is the levy compile on the first tick when Business is installed, which blocks
+  the main thread as the compile at enable already does, for the reason given in *Startup order*.
 - **Configuration** (`paper-plugin-playbook:configuration`): `settings.yml` keeps its keys and
   `type:` values, so no server needs to edit it. `player` and an untyped `#<id>` are new accepted
   values.
@@ -282,9 +326,9 @@ government names itself, so neither is needed.
 
 ## Error handling
 
-- Parse errors (unknown prefix, `grp:#id`, an empty name after a prefix, `#` without digits, an
-  unclosed quote, empty quotes, text after a closing quote) are refused before any I/O, with the
-  messages above.
+- Parse errors (unknown prefix, `plr:#id` and `grp:#id`, an empty name after a prefix, `#` without
+  digits only, an unclosed quote, empty quotes, text after a closing quote) are refused before any
+  I/O, with the messages above.
 - Lookup failures keep today's messages for prefixed names and ids: unknown account, ambiguous own
   account, archived, requires authorization, type mismatch, group not mapped, player not found. A
   bare name that matches nothing gets `party.not-found`, and one that matches more than one type
@@ -299,12 +343,14 @@ government names itself, so neither is needed.
 Unit tests in `realty-paper/src/test/java/io/github/md5sha256/realty/command/util/`:
 
 - **`PartyNameTest`** (new): every row of the syntax table, case-insensitive prefixes, an unknown
-  prefix, `grp:#1`, `bus:`, `#`, `#abc`, `bus:#` and a name containing a second `:`. Quoted:
+  prefix, `grp:#1`, `plr:#12`, `bus:`, `#`, `#abc`, `#+5`, `#-5`, an id too large, `bus:#` and a
+  name containing a second `:`; the record's invariants; `fromSetting` with and without a type;
+  `argumentLength` for each kind of argument. Quoted:
   `"Acme Inc."`, `bus:"Acme Inc."`, `"Acme"` (same as `Acme`), `"#12"` and `"gov:x"` read as
   names, `grp:"a:b"`, `""`, `bus:""`, `"Acme`, `"Acme"x` and `GOV:"Interior"`.
 - **`PartyNameParserTest`** (new): the argument boundary. `"Acme Inc." plot1` and
   `bus:"Acme Inc." plot1` each read the quoted argument and leave `plot1`; `Acme plot1` reads one
-  word; `"Acme Inc.` with no closing quote fails the parse.
+  word; `"Acme Inc.` with no closing quote reads the rest, for `PartyName` to refuse.
 - **`PartyResolverTest`** (updated): an untyped `#id` of each account type; a personal `#id`
   refused; a bare name that matches only a player, only a government, only a firm, only an own
   system account and only a group, each resolved; a bare name that matches a player and a
@@ -312,16 +358,21 @@ Unit tests in `realty-paper/src/test/java/io/github/md5sha256/realty/command/uti
   and each prefixed form then resolved; a bare name that matches nothing refused with
   `party.not-found`; an archived government account with the name not counted as a match; a bare
   name under `group map` not matching a player of the same name; `bus:Name` through a
-  `BusinessAccountLookup` that finds a firm, finds none, and is absent; the existing government,
-  system, group and archived cases ported to `PartyName`.
-- **`PartyFlagsTest`** and **`PartyFlagsWithoutTreasuryTest`** become `PartyArgumentsTest` and
-  `PartyArgumentsWithoutTreasuryTest`, asserting the prefixed suggestions.
+  `FirmLookup` that finds a firm, finds none, and is absent; `sys:Name`, and `bus:Name` without
+  Business, from the console; the sender's accounts read once for a bare name; `party.not-accepted`
+  for each restricted argument; the existing government, system, group and archived cases ported
+  to `PartyName`.
+- **`PartyFlagsTest`** becomes `PartyArgumentsTest`. **`PartyFlagsWithoutTreasuryTest`** becomes
+  `PartyWithoutTreasuryTest`, which builds `PartySuggestions` and `PartyResolver`, and resolves a
+  name, through a class loader that cannot see Treasury.
+- **`PartySuggestionsTest`** (new): the prefixed and bare suggestions, their order, one failed read
+  leaving the rest, and each sender's accounts and the groups read once while fresh.
+- **`ExpiringCacheTest`**, **`BusinessFirmLookupTest`** and **`TreasuryAccountKindsTest`** (new),
+  for the classes of the same names.
 - **`PartyFlagPositionTest`** becomes `PartyNamePositionTest`: the same positions with prefixed and
-  quoted names, and an old type flag refused.
-- **`PartyNameCloudTest`** (new) runs real Cloud commands: a quoted name before a region, and a
-  prefixed quoted name as a `--landlord` value.
-- **`ServerLoadedListenerTest`** (new): the defaults and levies are resolved again once the server
-  has loaded.
+  quoted names through real Cloud commands, a prefixed quoted name as a `--landlord` value, and an
+  old type flag refused.
+- The startup order is checked live (step 7 below): the plugin lifecycle does not run under JUnit.
 - **`PartyNameBrigadierTest`** gains `bus:Acme`, `gov:#12`, `grp:mayors` and `bus:"Acme Inc."`
   cases for each command that takes a party name, beside its existing `#` cases, including a
   quoted name followed by a region and a quoted name as a `--landlord` or `--authority` value.
@@ -342,6 +393,8 @@ Live checks, because Brigadier parsing and suggestions only show on a real clien
 6. `/realty set landlord "<firm with a space>" <region>` and
    `/realty create leasehold … --landlord bus:"<firm with a space>"` each work, and tab completion
    offers the quoted form.
+7. With Business installed, a `settings.yml` default and a `fees.yml` levy recipient given as
+   `bus:<firm>` resolve at startup, and the log shows no error for them.
 
 ## Known limitations
 
@@ -358,6 +411,10 @@ Live checks, because Brigadier parsing and suggestions only show on a real clien
 - **Prefixes are command syntax only.** Realty's displays (`/realty info`, listings, signs) keep
   showing account display names with their type, as `Acme (business)`, not the prefixed form.
 - **`--titleholder` stays a player.** A non-player titleholder is stage 2 of treasury parties.
+- **Suggestions can be up to 5 seconds old.** An account or group mapping made in that time is
+  offered once the cache expires; resolving a name always reads afresh.
+- **The first levy compile is quiet when Business is installed.** Its errors are reported by the
+  first-tick compile instead, which reads the same `fees.yml`.
 - **Existing parties are not re-checked.** A landlord set before this change to a colliding
   player's personal wallet stays as it is. The `DCGovernmentOR` and `DCGovernmentAV` plots need the
   one-time government UUID fix from the 2.0.0 release notes. That is an operator task outside this

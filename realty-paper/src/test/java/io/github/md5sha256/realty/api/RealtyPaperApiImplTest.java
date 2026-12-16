@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.api;
 
+import com.google.common.util.concurrent.MoreExecutors;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.command.util.SafeLocationFinder;
@@ -89,10 +90,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
@@ -253,7 +251,7 @@ class RealtyPaperApiImplTest {
         regionRedefine = new WorldGuardRegionRedefine(regionContainer, LOG);
         captureRegistry = new CaptureRegistry();
         captureCooldown = new CaptureCooldown(Instant::now);
-        ExecutorState executorState = new ExecutorState(Runnable::run, sameThreadExecutorService(), sameThreadExecutorService());
+        ExecutorState executorState = new ExecutorState(Runnable::run, MoreExecutors.newDirectExecutorService(), MoreExecutors.newDirectExecutorService());
         lenient().when(treasury.getMembers(org.mockito.ArgumentMatchers.anyInt())).thenReturn(List.of());
         lenient().when(treasury.getAuthorizers(org.mockito.ArgumentMatchers.anyInt())).thenReturn(List.of());
         ActorContexts actorContexts = new ActorContexts(treasury, null,
@@ -306,43 +304,6 @@ class RealtyPaperApiImplTest {
             @Override
             public CompletableFuture<Optional<UUID>> uuidOf(String name) {
                 return CompletableFuture.completedFuture(Optional.empty());
-            }
-        };
-    }
-
-    private static ExecutorService sameThreadExecutorService() {
-        return new AbstractExecutorService() {
-            private volatile boolean shutdown;
-
-            @Override
-            public void execute(Runnable command) {
-                command.run();
-            }
-
-            @Override
-            public void shutdown() {
-                shutdown = true;
-            }
-
-            @Override
-            public List<Runnable> shutdownNow() {
-                shutdown = true;
-                return List.of();
-            }
-
-            @Override
-            public boolean isShutdown() {
-                return shutdown;
-            }
-
-            @Override
-            public boolean isTerminated() {
-                return shutdown;
-            }
-
-            @Override
-            public boolean awaitTermination(long timeout, TimeUnit unit) {
-                return true;
             }
         };
     }
@@ -615,7 +576,7 @@ class RealtyPaperApiImplTest {
             // The test thread is the main thread the API is called on; only later steps wait for it.
             lenient().when(server.isPrimaryThread()).thenReturn(true);
             ExecutorState controlled = new ExecutorState(mainThread::add,
-                    sameThreadExecutorService(), sameThreadExecutorService());
+                    MoreExecutors.newDirectExecutorService(), MoreExecutors.newDirectExecutorService());
             held = new RealtyPaperApiImpl(server, realtyApi, economyProvider,
                     controlled, database, regionProfileService, signTextApplicator, signCache,
                     () -> 604800, () -> MIN_VOLUME, new SafeLocationFinder(), stubPlayerNameService(),
@@ -1606,7 +1567,7 @@ class RealtyPaperApiImplTest {
         void completesOnTheMainThread() {
             java.util.ArrayDeque<Runnable> mainThread = new java.util.ArrayDeque<>();
             ExecutorState controlled = new ExecutorState(mainThread::add,
-                    sameThreadExecutorService(), sameThreadExecutorService());
+                    MoreExecutors.newDirectExecutorService(), MoreExecutors.newDirectExecutorService());
             RealtyPaperApiImpl onControlled = new RealtyPaperApiImpl(server, realtyApi, economyProvider,
                     controlled, database, regionProfileService, signTextApplicator, signCache,
                     () -> 604800, () -> MIN_VOLUME, new SafeLocationFinder(), stubPlayerNameService(),
@@ -2323,7 +2284,7 @@ class RealtyPaperApiImplTest {
 
         private RealtyPaperApiImpl withHolding(HoldingAccount none) {
             return new RealtyPaperApiImpl(server, realtyApi, economyProvider,
-                    new ExecutorState(Runnable::run, sameThreadExecutorService(), sameThreadExecutorService()),
+                    new ExecutorState(Runnable::run, MoreExecutors.newDirectExecutorService(), MoreExecutors.newDirectExecutorService()),
                     database, regionProfileService, signTextApplicator, signCache, () -> 604800, () -> MIN_VOLUME,
                     new SafeLocationFinder(), stubPlayerNameService(),
                     accountId -> CompletableFuture.completedFuture(Optional.empty()),

@@ -81,9 +81,9 @@ import io.github.md5sha256.realty.command.UnsetCommandGroup;
 import io.github.md5sha256.realty.command.VersionCommand;
 import io.github.md5sha256.realty.command.util.Deadlines;
 import io.github.md5sha256.realty.command.util.FirmLookup;
-import io.github.md5sha256.realty.command.util.PartyArguments;
 import io.github.md5sha256.realty.command.util.PartyNameParser;
 import io.github.md5sha256.realty.command.util.PartyResolver;
+import io.github.md5sha256.realty.command.util.PartySuggestions;
 import io.github.md5sha256.realty.command.util.SafeLocationFinder;
 import io.github.md5sha256.realty.database.Database;
 import io.github.md5sha256.realty.database.RealtyBackendImpl;
@@ -94,7 +94,6 @@ import io.github.md5sha256.realty.command.util.WorldGuardRegionResolver;
 import io.github.md5sha256.realty.event.RealtyEventDispatch;
 import io.github.md5sha256.realty.listener.PropertyTaxListener;
 import io.github.md5sha256.realty.listener.RegionNotificationListener;
-import io.github.md5sha256.realty.listener.ServerLoadedListener;
 import io.github.md5sha256.realty.listener.SignInteractionListener;
 import io.github.md5sha256.realty.listener.SubregionWandListener;
 import io.github.md5sha256.realty.command.SubregionDialog;
@@ -135,6 +134,7 @@ import io.github.md5sha256.realty.economy.VaultEconomyProvider;
 import net.milkbowl.vault.economy.Economy;
 import org.bukkit.permissions.Permission;
 import org.bukkit.permissions.PermissionDefault;
+import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -176,8 +176,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
+import java.util.logging.Logger;
 
 public final class Realty extends JavaPlugin {
 
@@ -194,7 +196,8 @@ public final class Realty extends JavaPlugin {
     private final AtomicReference<TaxSettings> taxSettings = new AtomicReference<>();
     private final AtomicReference<FeeSettings> feeSettings = new AtomicReference<>();
     private final AtomicReference<LevyCatalog> levyCatalog = new AtomicReference<>(LevyCatalog.EMPTY);
-    private final java.util.concurrent.atomic.AtomicLong levyCatalogGeneration = new java.util.concurrent.atomic.AtomicLong();
+    private final AtomicLong levyCatalogGeneration = new AtomicLong();
+    private final AtomicLong defaultPartiesGeneration = new AtomicLong();
     private final RegionProfileService regionProfileService = new RegionProfileService(getLogger());
     private final SignCache signCache = new SignCache();
     private EconomyProvider economyProvider;
@@ -381,14 +384,20 @@ public final class Realty extends JavaPlugin {
         this.partyResolver = new PartyResolver(getServer(), this.treasury, this.logic,
                 this.treasury != null ? new BusinessFirmLookup(getServer()) : FirmLookup.NONE);
         this.partyNames = new PartyNames(getServer(), this.treasury, Clock.systemUTC());
-        resolveDefaultParties();
-        compileLevyCatalog(true);
-        // Again once every plugin is enabled, so that a firm named by its name is found: Business
-        // registers its firm lookup after Realty enables.
-        getServer().getPluginManager().registerEvents(new ServerLoadedListener(() -> {
+        // Business soft-depends on Realty, so it enables after it, and only then registers the
+        // lookup that a firm named by its name is found through.
+        boolean businessPending = isPending("Business");
+        // Quietly while Business is pending: a firm recipient would be reported missing, and the
+        // compile on the first tick reports everything.
+        compileLevyCatalog(true, !businessPending);
+        // On the first tick, every plugin has enabled.
+        getServer().getScheduler().runTask(this, () -> {
             resolveDefaultParties();
-            compileLevyCatalog(false);
-        }), this);
+            if (businessPending) {
+                // At once, as at startup, so that no sale locks its fees without a firm's levy.
+                compileLevyCatalog(true, true);
+            }
+        });
         SafeLocationFinder safeLocationFinder = new SafeLocationFinder();
         this.signTextApplicator = new SignTextApplicator(
                 this.regionProfileService, this.logic, this.database, this.signCache, getLogger());
@@ -696,6 +705,7 @@ public final class Realty extends JavaPlugin {
     private void resolveDefaultParties() {
         Settings current = this.settings.get();
         PartyResolver resolver = this.partyResolver;
+        long generation = this.defaultPartiesGeneration.incrementAndGet();
         this.executorState.dbExec().execute(() -> {
             DefaultParties resolved;
             try {
@@ -704,8 +714,15 @@ public final class Realty extends JavaPlugin {
                 getLogger().log(Level.SEVERE, "Failed to resolve the default parties", ex);
                 resolved = DefaultParties.unresolved();
             }
-            DefaultParties previous = this.defaultParties.getAndSet(resolved);
-            this.defaultPartiesResolved = true;
+            DefaultParties previous;
+            // dbExec has several threads, so an older resolution can finish after a newer one.
+            synchronized (this.defaultPartiesGeneration) {
+                if (this.defaultPartiesGeneration.get() != generation) {
+                    return;
+                }
+                previous = this.defaultParties.getAndSet(resolved);
+                this.defaultPartiesResolved = true;
+            }
             resolved.errors().forEach(error -> getLogger().severe(error));
             warnIfEscrowChanged(previous, resolved);
             warnIfNoHoldingAccount();
@@ -804,18 +821,21 @@ public final class Realty extends JavaPlugin {
      * the background, because a recipient is looked up in Treasury and the database. A compile that
      * fails keeps the catalog in use: none at startup, the previous one on a reload.
      *
-     * @param now whether to compile on this thread, as at startup
+     * @param now    whether to compile on this thread, as at startup
+     * @param report whether to log what is wrong with fees.yml; {@code false} for a compile that
+     *               another, which does report, follows
      */
-    private void compileLevyCatalog(boolean now) {
+    private void compileLevyCatalog(boolean now, boolean report) {
         FeeSettings current = this.feeSettings.get();
         PartyResolver resolver = this.partyResolver;
+        Logger logger = report ? getLogger() : mutedLogger();
         long generation = this.levyCatalogGeneration.incrementAndGet();
         Runnable compile = () -> {
             LevyCatalog compiled;
             try {
-                compiled = ConfiguredLevyCatalog.compile(current, resolver, getLogger());
+                compiled = ConfiguredLevyCatalog.compile(current, resolver, logger);
             } catch (RuntimeException ex) {
-                getLogger().log(Level.SEVERE, "Failed to compile the levies of fees.yml; the levies in use"
+                logger.log(Level.SEVERE, "Failed to compile the levies of fees.yml; the levies in use"
                         + " are kept", ex);
                 return;
             }
@@ -826,13 +846,28 @@ public final class Realty extends JavaPlugin {
                 }
                 this.levyCatalog.set(compiled);
             }
-            warnMissingLevyChoices(compiled);
+            if (report) {
+                warnMissingLevyChoices(compiled);
+            }
         };
         if (now) {
             compile.run();
         } else {
             this.executorState.dbExec().execute(compile);
         }
+    }
+
+    private static @NotNull Logger mutedLogger() {
+        Logger logger = Logger.getAnonymousLogger();
+        logger.setUseParentHandlers(false);
+        logger.setLevel(Level.OFF);
+        return logger;
+    }
+
+    /** Whether a plugin is installed but not yet enabled. */
+    private boolean isPending(@NotNull String pluginName) {
+        Plugin plugin = getServer().getPluginManager().getPlugin(pluginName);
+        return plugin != null && !plugin.isEnabled();
     }
 
     /** Logs a warning for each levy a plot or an authority has chosen that the catalog no longer has. */
@@ -970,7 +1005,7 @@ public final class Realty extends JavaPlugin {
         this.taxSettings.set(loadTaxSettings());
         this.feeSettings.set(loadFeeSettings());
         resolveDefaultParties();
-        compileLevyCatalog(false);
+        compileLevyCatalog(false, true);
         reloadMessages();
         warnOrphanedTags();
         reloadModules();
@@ -1081,8 +1116,9 @@ public final class Realty extends JavaPlugin {
                 new RegionNotificationListener(this.eventDispatch, messageContainer, this.partyNames,
                         partyRecipients, executorState, this.settings, getLogger()), this);
 
-        SuggestionProvider<Source> partySuggestions =
-                PartyArguments.suggestions(this.treasury, this.logic, executorState.dbExec());
+        PartySuggestions partyNameSuggestions = new PartySuggestions(getServer(), this.treasury, this.logic,
+                executorState.dbExec(), Clock.systemUTC());
+        SuggestionProvider<Source> partySuggestions = partyNameSuggestions.parties();
         SetRouter setRouter = new SetRouter(paperApi, this.actorContexts, messageContainer, executorState,
                 getLogger());
         List<CustomCommandBean> commands = List.of(
@@ -1113,8 +1149,8 @@ public final class Realty extends JavaPlugin {
                 new RedefineCommand(paperApi, this.actorContexts, executorState, messageContainer,
                         redefineReplies),
                 new GroupCommandGroup(paperApi, this.partyResolver,
-                        PartyArguments.groupSuggestions(this.logic, executorState.dbExec()),
-                        PartyArguments.accountSuggestions(this.treasury, executorState.dbExec()),
+                        partyNameSuggestions.groups(),
+                        partyNameSuggestions.accounts(),
                         executorState, messageContainer, this.partyNames),
                 new HistoryCommand(getServer(), paperApi, this.settings, messageContainer, this.partyNames),
                 new InfoCommand(paperApi,

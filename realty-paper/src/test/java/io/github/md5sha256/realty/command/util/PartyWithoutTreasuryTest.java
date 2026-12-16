@@ -11,20 +11,21 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.util.ArrayList;
 import java.util.List;
+import java.time.Clock;
 import java.util.concurrent.Executor;
 
 /**
- * Building {@link PartyArguments}' suggestion providers on a server without Treasury. A lambda that
+ * Building {@link PartySuggestions}' providers and {@link PartyResolver} on a server without Treasury. A lambda that
  * captures a {@code TreasuryApi} loads that class when it is created, null or not, so a provider
  * built that way fails Realty's enable with {@code NoClassDefFoundError} whenever Treasury is not
- * installed. The test classpath always has Treasury, so these load {@code PartyArguments} through a
+ * installed. The test classpath always has Treasury, so these load the classes under test through a
  * class loader that cannot see it.
  *
- * <p>The calls go through {@link Caller} rather than reflection on {@code PartyArguments}: reflecting
- * over its methods loads every parameter type, Treasury's included, whereas an ordinary call, as
+ * <p>The calls go through {@link Caller} rather than reflection on the classes under test: reflecting
+ * over their methods loads every parameter type, Treasury's included, whereas an ordinary call, as
  * Realty makes, does not.
  */
-class PartyArgumentsWithoutTreasuryTest {
+class PartyWithoutTreasuryTest {
 
     private static final String TREASURY_PACKAGE = "io.paradaux.treasury.";
 
@@ -66,17 +67,17 @@ class PartyArgumentsWithoutTreasuryTest {
         }
     }
 
-    /** Calls into {@code PartyArguments} as Realty does, with no Treasury type in its own signatures. */
+    /** Calls in as Realty does, with no Treasury type in its own signatures. */
     public static final class Caller {
 
         private static final Executor DIRECT = Runnable::run;
 
         public static Object suggestions() {
-            return PartyArguments.suggestions(null, null, DIRECT);
+            return new PartySuggestions(null, null, null, DIRECT, Clock.systemUTC()).parties();
         }
 
         public static Object accountSuggestions() {
-            return PartyArguments.accountSuggestions(null, DIRECT);
+            return new PartySuggestions(null, null, null, DIRECT, Clock.systemUTC()).accounts();
         }
 
         /** As Realty builds the resolver without Treasury, then a lookup that stops at Treasury's absence. */
@@ -87,7 +88,7 @@ class PartyArgumentsWithoutTreasuryTest {
     }
 
     /**
-     * Every entry of the test classpath except Treasury, loaded child-first so {@code PartyArguments}
+     * Every entry of the test classpath except Treasury, loaded child-first so the classes under test
      * and everything it links against come from here rather than the application class loader.
      */
     private static URLClassLoader withoutTreasury() throws MalformedURLException {

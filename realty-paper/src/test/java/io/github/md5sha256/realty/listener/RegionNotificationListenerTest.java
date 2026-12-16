@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.listener;
 
+import com.google.common.util.concurrent.MoreExecutors;
 import com.sk89q.worldguard.protection.regions.ProtectedRegion;
 import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.ExecutorState;
@@ -53,9 +54,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Logger;
 
@@ -96,14 +95,7 @@ class RegionNotificationListenerTest {
         vaultPermission = mock(Permission.class);
         logger = Logger.getAnonymousLogger();
         logger.setUseParentHandlers(false);
-        ExecutorService sameThread = new AbstractExecutorService() {
-            @Override public void shutdown() { }
-            @Override public List<Runnable> shutdownNow() { return List.of(); }
-            @Override public boolean isShutdown() { return false; }
-            @Override public boolean isTerminated() { return false; }
-            @Override public boolean awaitTermination(long timeout, TimeUnit unit) { return true; }
-            @Override public void execute(Runnable command) { command.run(); }
-        };
+        ExecutorService sameThread = MoreExecutors.newDirectExecutorService();
         Settings settings = new Settings(null, null, null, null, new SimpleDateFormat("yyyy"),
                 0, 0, 0, 0, List.of(), null, 0, 0, 0, 0, AccountManagers.MEMBERS);
         listener = new RegionNotificationListener(events, shippedMessages(),
