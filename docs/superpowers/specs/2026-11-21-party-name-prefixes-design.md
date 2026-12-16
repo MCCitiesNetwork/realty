@@ -157,9 +157,10 @@ matches more than one type.
 
 **Why a confirmation names the type:** a player who has never joined the server is no match,
 because Realty's player lookup uses the server's player cache. If an admin types such a player's
-name and a firm has the same name, the firm is the only match and is used. So that the admin sees
-this, the success message of each command in *Commands affected* shows a party that is not a player
-as `<name> (<type>)`, for example `Acme (business)`.
+name and a firm has the same name, the firm is the only match and is used. The admin sees this,
+because `PartyNames.display`, which fills every party placeholder, already shows a party that is
+not a player as `<name> (<type>)`, for example `Acme (business)` or `mayors (group)`. No change is
+needed for it.
 
 ### Code structure
 
@@ -237,7 +238,6 @@ All in `realty-paper`, package `io.github.md5sha256.realty.command.util` unless 
 | `party.not-found` | new: "No player, account or group named `<name>` was found." |
 | `party.unknown-account` | reworded: "For a business or system account that is not yours, write `#<id>`" becomes "For a system account that is not yours, write `sys:#<id>`". `bus:` names any live firm, so the business case goes. |
 | `party.type-mismatch` | unchanged text. `<type>` is filled from `PartyType` instead of the flag. |
-| Success messages of the commands in *Commands affected* | unchanged text. The party placeholder (`<landlord>`, `<authority>`, `<account>` and so on) is filled as `<name> (<type>)` for a party that is not a player. |
 
 Existing `messages.yml` files on servers keep the removed keys harmlessly. The new keys fall back to
 the defaults, as the localisation convention already handles.
@@ -311,8 +311,6 @@ Unit tests in `realty-paper/src/test/java/io/github/md5sha256/realty/command/uti
 - Command tests that pass a type flag today are rewritten to the prefixed form.
 - **`DefaultParties`** tests: an untyped `#id`, `type: player`, a business default given by name,
   and an untyped name that matches a government account.
-- Success-message tests for `set landlord` and `group map`: a business party shown as
-  `<name> (business)`, a player shown by name only.
 
 Live checks, because Brigadier parsing and suggestions only show on a real client:
 
@@ -341,8 +339,7 @@ Live checks, because Brigadier parsing and suggestions only show on a real clien
 - **A bare name can resolve differently for two senders**, because system accounts, and business
   accounts without the Business plugin, are found among the sender's own.
 - **Prefixes are command syntax only.** Realty's displays (`/realty info`, listings, signs) keep
-  showing account display names, not the prefixed form. Only the commands' success messages add
-  the type.
+  showing account display names with their type, as `Acme (business)`, not the prefixed form.
 - **`--titleholder` stays a player.** A non-player titleholder is stage 2 of treasury parties.
 - **Existing parties are not re-checked.** A landlord set before this change to a colliding
   player's personal wallet stays as it is. The `DCGovernmentOR` and `DCGovernmentAV` plots need the
