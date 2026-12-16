@@ -27,6 +27,10 @@ public final class MessageKeys {
     public static final String PARTY_TYPE_FLAG_WITHOUT_NAME = "party.type-flag-without-name";
     public static final String PARTY_NOT_ALLOWED_TO_REASSIGN = "party.not-allowed-to-reassign";
     public static final String PARTY_NOT_ALLOWED_TO_ASSIGN = "party.not-allowed-to-assign";
+    public static final String PARTY_UNKNOWN_PREFIX = "party.unknown-prefix";
+    public static final String PARTY_GROUP_ID = "party.group-id";
+    public static final String PARTY_UNCLOSED_QUOTE = "party.unclosed-quote";
+    public static final String PARTY_EMPTY_NAME = "party.empty-name";
 
     // group
     public static final String GROUP_MAPPED = "group.mapped";

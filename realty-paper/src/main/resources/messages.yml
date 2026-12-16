@@ -27,6 +27,12 @@ party:
         can give this role to someone else.
     not-allowed-to-assign: <prefix> <red>You cannot give this role to <yellow><name></yellow>,
         because you do not act for it.
+    unknown-prefix: '<prefix> <red><yellow><type-prefix>:</yellow> is not a type. Use <yellow>plr:</yellow>,
+        <yellow>gov:</yellow>, <yellow>bus:</yellow>, <yellow>sys:</yellow> or <yellow>grp:</yellow>,
+        or <yellow>#\<id></yellow> for any account.'
+    group-id: '<prefix> <red>A group is named by its name, not an id: write <yellow>grp:\<name></yellow>.'
+    unclosed-quote: '<prefix> <red>A quoted name must end with its closing quote: write <yellow>"\<name>"</yellow>.'
+    empty-name: '<prefix> <red>Write a name after <yellow><name></yellow>.'
 group:
     mapped: <prefix> Group <yellow><group></yellow> now uses the account <green><account></green>.
     unmapped: <prefix> Group <yellow><group></yellow> no longer has an account.
