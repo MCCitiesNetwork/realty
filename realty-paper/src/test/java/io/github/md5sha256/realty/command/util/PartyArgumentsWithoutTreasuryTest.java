@@ -81,7 +81,7 @@ class PartyArgumentsWithoutTreasuryTest {
 
         /** As Realty builds the resolver without Treasury, then a lookup that stops at Treasury's absence. */
         public static Object resolver() {
-            PartyResolver resolver = new PartyResolver(null, null, null, () -> null);
+            PartyResolver resolver = new PartyResolver(null, null, null, FirmLookup.NONE);
             return resolver.resolve(new PartyName(PartyType.GOVERNMENT, "Interior", null), PartyType.ALL, null);
         }
     }

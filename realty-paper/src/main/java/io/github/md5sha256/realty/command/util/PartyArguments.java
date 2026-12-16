@@ -4,14 +4,15 @@ import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.ExecutorState;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.RealtyBackend;
+import io.github.md5sha256.realty.economy.TreasuryAccountKinds;
 import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.settings.DefaultParties;
 import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.model.economy.Account;
-import io.paradaux.treasury.model.economy.AccountType;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
+import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
@@ -132,16 +133,18 @@ public final class PartyArguments {
         }
         List<Suggestion> accounts = new ArrayList<>();
         for (Account account : treasury.getAccountsByMember(senderId)) {
-            if (account.getAccountType() == AccountType.PERSONAL || account.isArchived()) {
+            AccountKind kind = TreasuryAccountKinds.of(account.getAccountType());
+            if (kind == null || account.isArchived()) {
                 continue;
             }
-            PartyType type = PartyType.of(AccountKind.valueOf(account.getAccountType().name()));
+            String prefix = PartyType.of(kind).prefix() + ":";
             String name = account.getDisplayName();
             if (name == null || name.isBlank()) {
-                accounts.add(Suggestion.suggestion(type.prefix() + ":#" + account.getAccountId()));
+                accounts.add(Suggestion.suggestion(prefix + "#" + account.getAccountId()));
             } else {
-                accounts.add(Suggestion.suggestion(PartyName.quoteIfNeeded(name)));
-                accounts.add(Suggestion.suggestion(type.typed(name)));
+                String quoted = PartyName.quoteIfNeeded(name);
+                accounts.add(Suggestion.suggestion(quoted));
+                accounts.add(Suggestion.suggestion(prefix + quoted));
             }
         }
         return accounts;
@@ -245,22 +248,18 @@ public final class PartyArguments {
                 });
     }
 
-    /** The message for a refused name, with its type and, for an ambiguous name, the forms to choose from. */
+    /** The message for a refused name, filled with the placeholders the refusal carries. */
     public static @NotNull Component refusal(@NotNull MessageContainer messages,
                                              @NotNull PartyResolver.Resolution.Refused refused) {
-        return messages.messageFor(refused.messageKey(),
-                Placeholder.unparsed("name", refused.name()),
-                // The player-not-found message names the player as <player>.
-                Placeholder.unparsed("player", refused.name()),
-                Placeholder.unparsed("type", refused.type() != null ? refused.type().typeName() : ""),
-                Placeholder.unparsed("choices", String.join(", ", refused.choices())));
+        List<TagResolver> placeholders = new ArrayList<>();
+        placeholders.add(Placeholder.unparsed("name", refused.name()));
+        refused.placeholders().forEach((key, value) -> placeholders.add(Placeholder.unparsed(key, value)));
+        return messages.messageFor(refused.messageKey(), placeholders.toArray(TagResolver[]::new));
     }
 
     /** The message for a name that could not be parsed. */
     public static @NotNull Component invalid(@NotNull MessageContainer messages,
                                              @NotNull PartyName.Parsed.Invalid invalid) {
-        return messages.messageFor(invalid.messageKey(),
-                Placeholder.unparsed("name", invalid.text()),
-                Placeholder.unparsed("type-prefix", invalid.text()));
+        return messages.messageFor(invalid.messageKey(), Placeholder.unparsed("name", invalid.text()));
     }
 }

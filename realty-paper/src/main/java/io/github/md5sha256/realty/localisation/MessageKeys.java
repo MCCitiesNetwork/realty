@@ -26,12 +26,16 @@ public final class MessageKeys {
     public static final String PARTY_NOT_ALLOWED_TO_REASSIGN = "party.not-allowed-to-reassign";
     public static final String PARTY_NOT_ALLOWED_TO_ASSIGN = "party.not-allowed-to-assign";
     public static final String PARTY_UNKNOWN_PREFIX = "party.unknown-prefix";
-    public static final String PARTY_GROUP_ID = "party.group-id";
+    public static final String PARTY_NAME_NOT_ID = "party.name-not-id";
     public static final String PARTY_UNCLOSED_QUOTE = "party.unclosed-quote";
     public static final String PARTY_EMPTY_NAME = "party.empty-name";
     public static final String PARTY_PERSONAL_ACCOUNT_ID = "party.personal-account-id";
     public static final String PARTY_AMBIGUOUS_NAME = "party.ambiguous-name";
     public static final String PARTY_NOT_FOUND = "party.not-found";
+    public static final String PARTY_INVALID_ID = "party.invalid-id";
+    public static final String PARTY_UNKNOWN_ID = "party.unknown-id";
+    public static final String PARTY_NOT_ACCEPTED = "party.not-accepted";
+    public static final String PARTY_CONSOLE_NEEDS_ID = "party.console-needs-id";
 
     // group
     public static final String GROUP_MAPPED = "group.mapped";
@@ -40,7 +44,6 @@ public final class MessageKeys {
     public static final String GROUP_STILL_IN_USE = "group.still-in-use";
     public static final String GROUP_LIST_ENTRY = "group.list-entry";
     public static final String GROUP_LIST_EMPTY = "group.list-empty";
-    public static final String GROUP_ACCOUNT_REQUIRED = "group.account-required";
 
     // accept-offer
     public static final String ACCEPT_OFFER_SUCCESS = "accept-offer.success";

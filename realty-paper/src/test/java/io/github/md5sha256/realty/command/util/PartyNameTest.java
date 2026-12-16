@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class PartyNameTest {
 
@@ -36,7 +37,6 @@ class PartyNameTest {
             '"gov:x"'          | -          | gov:x     | -
             'grp:"a:b"'        | GROUP      | a:b       | -
             'GOV:"Interior"'   | GOVERNMENT | Interior  | -
-            plr:#12            | PLAYER     | #12       | -
             gov:a:b            | GOVERNMENT | a:b       | -
             """)
     void parsesAValidName(String typed, String type, String name, String accountId) {
@@ -48,13 +48,18 @@ class PartyNameTest {
     @CsvSource(delimiter = '|', textBlock = """
             x:foo          | party.unknown-prefix  | x
             g:mayors       | party.unknown-prefix  | g
-            grp:#1         | party.group-id        | #1
+            grp:#1         | party.name-not-id     | #1
+            plr:#12        | party.name-not-id     | #12
+            '#+5'          | party.invalid-id      | #+5
+            '#-5'          | party.invalid-id      | #-5
+            '#99999999999' | party.invalid-id      | #99999999999
+            'x"y:"a b"'    | party.unknown-prefix  | 'x"y'
             bus:           | party.empty-name      | bus:
             '""'           | party.empty-name      | '""'
             'bus:""'       | party.empty-name      | 'bus:""'
-            '#'            | party.unknown-account | #
-            '#abc'         | party.unknown-account | #abc
-            bus:#          | party.unknown-account | #
+            '#'            | party.invalid-id      | #
+            '#abc'         | party.invalid-id      | #abc
+            bus:#          | party.invalid-id      | #
             '"Acme'        | party.unclosed-quote  | '"Acme'
             '"Acme"x'      | party.unclosed-quote  | '"Acme"x'
             'Ac"me'        | party.unclosed-quote  | 'Ac"me'
@@ -66,7 +71,7 @@ class PartyNameTest {
     @Test
     void theMessageKeysAreTheShippedOnes() {
         assertEquals("party.unknown-prefix", MessageKeys.PARTY_UNKNOWN_PREFIX);
-        assertEquals("party.group-id", MessageKeys.PARTY_GROUP_ID);
+        assertEquals("party.name-not-id", MessageKeys.PARTY_NAME_NOT_ID);
         assertEquals("party.empty-name", MessageKeys.PARTY_EMPTY_NAME);
         assertEquals("party.unclosed-quote", MessageKeys.PARTY_UNCLOSED_QUOTE);
     }
@@ -81,6 +86,48 @@ class PartyNameTest {
     void anUntypedSettingCanBeAnId() {
         assertEquals(new PartyName.Parsed.Valid(new PartyName(null, null, 12)),
                 PartyName.fromSetting(null, "#12"));
+    }
+
+    @Test
+    void anUntypedSettingKeepsItsPrefixWithOrWithoutASpace() {
+        assertEquals(new PartyName.Parsed.Valid(new PartyName(PartyType.GOVERNMENT, "Interior", null)),
+                PartyName.fromSetting(null, "gov:Interior"));
+        assertEquals(new PartyName.Parsed.Valid(new PartyName(PartyType.GOVERNMENT, "Interior Dept", null)),
+                PartyName.fromSetting(null, "gov:Interior Dept"));
+        assertEquals(new PartyName.Parsed.Valid(new PartyName(null, "Acme Inc.", null)),
+                PartyName.fromSetting(null, "Acme Inc."));
+    }
+
+    @Test
+    void aTypedSettingIsTheWholeName() {
+        assertEquals(new PartyName.Parsed.Valid(new PartyName(PartyType.GOVERNMENT, "a:b", null)),
+                PartyName.fromSetting(PartyType.GOVERNMENT, "a:b"));
+    }
+
+    @Test
+    void exactlyOneOfNameAndIdIsSet() {
+        assertThrows(IllegalArgumentException.class, () -> new PartyName(null, null, null));
+        assertThrows(IllegalArgumentException.class, () -> new PartyName(null, "Acme", 1));
+    }
+
+    @Test
+    void onlyAnAccountTypeTakesAnId() {
+        assertThrows(IllegalArgumentException.class, () -> new PartyName(PartyType.GROUP, null, 1));
+        assertThrows(IllegalArgumentException.class, () -> new PartyName(PartyType.PLAYER, null, 1));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '`', textBlock = """
+            `"Acme Inc." plot1`       | 11
+            `bus:"Acme Inc." plot1`   | 15
+            `Acme plot1`              | 4
+            `"Acme Inc.`              | 10
+            `"Acme"x plot1`           | 7
+            `x"y:"a b" plot1`         | 9
+            `Acme`                    | 4
+            """)
+    void argumentLength(String remaining, int length) {
+        assertEquals(length, PartyName.argumentLength(remaining));
     }
 
     @Test

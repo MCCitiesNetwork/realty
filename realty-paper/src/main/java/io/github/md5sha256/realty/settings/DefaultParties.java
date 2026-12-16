@@ -64,7 +64,7 @@ public record DefaultParties(@Nullable Party freeholdAuthority,
             errors.add(key + " is not set");
             return null;
         }
-        return resolveSetting(key, setting, resolver, errors).orElse(null);
+        return resolveSetting(key, setting, PartyType.ALL, resolver, errors).orElse(null);
     }
 
     /** A setting that names a player only, or nobody. */
@@ -73,23 +73,16 @@ public record DefaultParties(@Nullable Party freeholdAuthority,
         if (setting == null) {
             return null;
         }
-        if (setting.type() != null && setting.type() != PartyType.PLAYER) {
-            errors.add(key + " must be a player, so its type can only be player");
-            return null;
-        }
         return resolveSetting(key, setting, PartyType.PLAYERS, resolver, errors)
                 .flatMap(Party::playerUuidOf)
                 .orElse(null);
     }
 
-    /** Resolves one named party of any type; a failure is added to {@code errors} and gives an empty result. */
+    /**
+     * Resolves one named party of an accepted type, as the console; a failure is added to
+     * {@code errors} and gives an empty result.
+     */
     public static @NotNull Optional<Party> resolveSetting(@NotNull String key, @NotNull PartySetting setting,
-                                                          @NotNull PartyResolver resolver,
-                                                          @NotNull List<String> errors) {
-        return resolveSetting(key, setting, PartyType.ALL, resolver, errors);
-    }
-
-    private static @NotNull Optional<Party> resolveSetting(@NotNull String key, @NotNull PartySetting setting,
                                                            @NotNull Set<PartyType> accepted,
                                                            @NotNull PartyResolver resolver,
                                                            @NotNull List<String> errors) {
@@ -100,11 +93,6 @@ public record DefaultParties(@Nullable Party freeholdAuthority,
         String name = setting.name();
         if (name == null || name.isBlank()) {
             errors.add(key + " needs a name" + (type == null || type == PartyType.PLAYER ? " or a uuid" : ""));
-            return Optional.empty();
-        }
-        // The console has no accounts of its own to search, so a system account needs its id.
-        if (type == PartyType.SYSTEM && !name.startsWith("#")) {
-            errors.add(key + " names a system account, which must be given as #<id>, not '" + name + "'");
             return Optional.empty();
         }
         PartyName partyName;
@@ -118,9 +106,15 @@ public record DefaultParties(@Nullable Party freeholdAuthority,
         return switch (resolver.resolve(partyName, accepted, null)) {
             case PartyResolver.Resolution.Resolved resolved -> Optional.of(resolved.party());
             case PartyResolver.Resolution.Refused refused -> {
-                String choices = refused.choices().isEmpty() ? "" : "; write one of " + String.join(", ", refused.choices());
-                errors.add(key + " could not be resolved: '" + refused.name() + "' (" + refused.messageKey() + ")"
-                        + choices);
+                StringBuilder error = new StringBuilder(key).append(" could not be resolved: '")
+                        .append(refused.name()).append("' (").append(refused.messageKey()).append(')');
+                // <player> repeats the name.
+                refused.placeholders().forEach((placeholder, value) -> {
+                    if (!placeholder.equals(PartyResolver.PLAYER)) {
+                        error.append("; ").append(placeholder).append(": ").append(value);
+                    }
+                });
+                errors.add(error.toString());
                 yield Optional.empty();
             }
         };

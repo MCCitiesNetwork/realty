@@ -9,7 +9,6 @@ import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.settings.DefaultParties;
 import io.paradaux.treasury.api.TreasuryApi;
-import io.paradaux.treasury.model.economy.Account;
 import io.paradaux.treasury.model.economy.AccountType;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
@@ -18,11 +17,13 @@ import org.incendo.cloud.suggestion.Suggestion;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import static io.github.md5sha256.realty.economy.TestAccounts.account;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -73,9 +74,6 @@ class PartyArgumentsTest {
                 resolved::set);
     }
 
-    private static Account account(int id, AccountType type, String displayName) {
-        return Account.builder().accountId(id).accountType(type).displayName(displayName).build();
-    }
 
     // --- resolveOrDefault and resolveThen ---
 
@@ -158,27 +156,19 @@ class PartyArgumentsTest {
     // --- Messages ---
 
     @Test
-    void refusal_suppliesNameAndLowerCaseType() {
-        messages.setMessage(MessageKeys.PARTY_TYPE_MISMATCH, "The account <name> is not a <type> account.");
-        String text = plain(PartyArguments.refusal(messages, new PartyResolver.Resolution.Refused(
-                MessageKeys.PARTY_TYPE_MISMATCH, "Acme", PartyType.BUSINESS, List.of())));
-        assertEquals("The account Acme is not a business account.", text);
-    }
-
-    @Test
-    void refusal_fillsTheChoices() {
+    void refusal_fillsTheNameAndTheRefusalsPlaceholders() {
         messages.setMessage(MessageKeys.PARTY_AMBIGUOUS_NAME, "<name>: <choices>");
         String text = plain(PartyArguments.refusal(messages, new PartyResolver.Resolution.Refused(
-                MessageKeys.PARTY_AMBIGUOUS_NAME, "Acme", null, List.of("plr:Acme", "bus:Acme"))));
+                MessageKeys.PARTY_AMBIGUOUS_NAME, "Acme", Map.of(PartyResolver.CHOICES, "plr:Acme, bus:Acme"))));
         assertEquals("Acme: plr:Acme, bus:Acme", text);
     }
 
     @Test
-    void invalid_fillsTheTextAsNameAndPrefix() {
-        messages.setMessage(MessageKeys.PARTY_UNKNOWN_PREFIX, "<type-prefix>: is not a type (<name>)");
+    void invalid_fillsTheTextAsName() {
+        messages.setMessage(MessageKeys.PARTY_UNKNOWN_PREFIX, "<name>: is not a type");
         String text = plain(PartyArguments.invalid(messages,
                 new PartyName.Parsed.Invalid(MessageKeys.PARTY_UNKNOWN_PREFIX, "x")));
-        assertEquals("x: is not a type (x)", text);
+        assertEquals("x: is not a type", text);
     }
 
     // --- Suggestions ---

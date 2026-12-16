@@ -21,8 +21,8 @@ import org.jetbrains.annotations.NotNull;
  * whatever follows, and Cloud still reads one argument and parses the rest itself.</p>
  *
  * <p>An argument is one word, or a quoted name with spaces such as {@code "Acme Inc."} or
- * {@code bus:"Acme Inc."}. It is returned as typed, quotes included; {@link PartyName#parse} reads
- * it.</p>
+ * {@code bus:"Acme Inc."}, as {@link PartyName#argumentLength} decides. It is returned as typed,
+ * quotes included; {@link PartyName#parse} reads it.</p>
  */
 public final class PartyNameParser<C> implements ArgumentParser<C, String> {
 
@@ -34,47 +34,7 @@ public final class PartyNameParser<C> implements ArgumentParser<C, String> {
 
     @Override
     public @NotNull ArgumentParseResult<String> parse(@NotNull CommandContext<C> ctx, @NotNull CommandInput input) {
-        String remaining = input.remainingInput();
-        int quote = quoteStart(remaining);
-        if (quote < 0) {
-            return ArgumentParseResult.success(input.readString());
-        }
-        int close = remaining.indexOf('"', quote + 1);
-        int end;
-        if (close >= 0 && (close + 1 == remaining.length() || Character.isWhitespace(remaining.charAt(close + 1)))) {
-            end = close + 1;
-        } else {
-            // An unclosed quote, or text straight after the closing quote: read to the next space
-            // after the quote and let PartyName refuse it, with a message from messages.yml.
-            int from = close >= 0 ? close + 1 : quote + 1;
-            end = close >= 0 ? nextWhitespace(remaining, from) : remaining.length();
-        }
-        return ArgumentParseResult.success(input.read(end));
-    }
-
-    /**
-     * Where a quoted name starts: 0 for {@code "Acme Inc."}, after the colon for
-     * {@code bus:"Acme Inc."}, or -1 when the argument is not quoted.
-     */
-    private static int quoteStart(@NotNull String remaining) {
-        if (remaining.startsWith("\"")) {
-            return 0;
-        }
-        int wordEnd = nextWhitespace(remaining, 0);
-        int colon = remaining.indexOf(':');
-        if (colon >= 0 && colon + 1 < wordEnd && remaining.charAt(colon + 1) == '"') {
-            return colon + 1;
-        }
-        return -1;
-    }
-
-    private static int nextWhitespace(@NotNull String text, int from) {
-        for (int i = from; i < text.length(); i++) {
-            if (Character.isWhitespace(text.charAt(i))) {
-                return i;
-            }
-        }
-        return text.length();
+        return ArgumentParseResult.success(input.read(PartyName.argumentLength(input.remainingInput())));
     }
 
     /**

@@ -13,6 +13,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.text.SimpleDateFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -92,9 +93,16 @@ class DefaultPartiesTest {
         verifyNoInteractions(resolver);
     }
 
+    private void govIsNotAPlayer() {
+        when(resolver.resolve(new PartyName(PartyType.GOVERNMENT, "GovSecurity", null), PartyType.PLAYERS, null))
+                .thenReturn(new PartyResolver.Resolution.Refused(MessageKeys.PARTY_NOT_ACCEPTED, "GovSecurity",
+                        Map.of(PartyResolver.TYPES, "plr:")));
+    }
+
     @Test
     void titleholderWithAType_isAnError() {
         govResolves();
+        govIsNotAPlayer();
 
         DefaultParties parties = DefaultParties.resolve(settings(GOV_SETTING, GOV_SETTING, GOV_SETTING), resolver);
 
@@ -102,6 +110,7 @@ class DefaultPartiesTest {
         assertTrue(parties.freeholdTitleholderUnresolved());
         assertEquals(1, parties.errors().size());
         assertTrue(parties.errors().getFirst().contains("default-freehold-titleholder"));
+        assertTrue(parties.errors().getFirst().contains("(party.not-accepted); types: plr:"), parties.errors().getFirst());
     }
 
     @Test
@@ -160,15 +169,18 @@ class DefaultPartiesTest {
     }
 
     @Test
-    void systemAccountWithoutAnId_isReportedWithoutALookup() {
+    void systemAccountByName_isResolvedAsTheConsole() {
         PartySetting system = new PartySetting("Mint", null, PartyType.SYSTEM);
+        when(resolver.resolve(new PartyName(PartyType.SYSTEM, "Mint", null), PartyType.ALL, null))
+                .thenReturn(new PartyResolver.Resolution.Refused(MessageKeys.PARTY_CONSOLE_NEEDS_ID, "Mint",
+                        Map.of(PartyResolver.TYPE, "system")));
 
         DefaultParties parties = DefaultParties.resolve(settings(system, system, null), resolver);
 
         assertNull(parties.freeholdAuthority());
         assertNull(parties.leaseholdLandlord());
         assertEquals(2, parties.errors().size());
-        verifyNoInteractions(resolver);
+        assertTrue(parties.errors().getFirst().contains("party.console-needs-id"), parties.errors().getFirst());
     }
 
     @Test
@@ -254,6 +266,7 @@ class DefaultPartiesTest {
     @Test
     void escrowWithAType_isAnError() {
         govResolves();
+        govIsNotAPlayer();
 
         DefaultParties parties = DefaultParties.resolve(settings(GOV_SETTING, GOV_SETTING, null, GOV_SETTING), resolver);
 

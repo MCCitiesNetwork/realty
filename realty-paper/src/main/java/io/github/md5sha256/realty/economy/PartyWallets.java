@@ -63,7 +63,7 @@ public final class PartyWallets {
         if (account.isArchived()) {
             throw new WalletUnavailable("Account #" + accountId + " is archived");
         }
-        if (account.getAccountType() != AccountType.valueOf(storedKind.name())) {
+        if (TreasuryAccountKinds.of(account.getAccountType()) != storedKind) {
             throw new WalletUnavailable("Account #" + accountId + " is no longer a "
                     + storedKind.name().toLowerCase(Locale.ROOT) + " account");
         }

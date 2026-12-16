@@ -80,6 +80,7 @@ import io.github.md5sha256.realty.command.UnrentCommand;
 import io.github.md5sha256.realty.command.UnsetCommandGroup;
 import io.github.md5sha256.realty.command.VersionCommand;
 import io.github.md5sha256.realty.command.util.Deadlines;
+import io.github.md5sha256.realty.command.util.FirmLookup;
 import io.github.md5sha256.realty.command.util.PartyArguments;
 import io.github.md5sha256.realty.command.util.PartyNameParser;
 import io.github.md5sha256.realty.command.util.PartyResolver;
@@ -122,6 +123,7 @@ import io.github.md5sha256.realty.util.SquirrelIdUsernameResolver;
 import io.papermc.paper.util.Tick;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
+import io.github.md5sha256.realty.economy.BusinessFirmLookup;
 import io.github.md5sha256.realty.economy.EconomyProvider;
 import io.github.md5sha256.realty.economy.HoldingAccount;
 import io.github.md5sha256.realty.economy.HoldingWatch;
@@ -175,7 +177,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Supplier;
 import java.util.logging.Level;
 
 public final class Realty extends JavaPlugin {
@@ -378,7 +379,7 @@ public final class Realty extends JavaPlugin {
         this.holdingAccount = createHoldingAccount();
         this.actorContexts = new ActorContexts(this.treasury, resolveVaultPermission(), this.settings, this.logic);
         this.partyResolver = new PartyResolver(getServer(), this.treasury, this.logic,
-                this.treasury != null ? businessLookup(getServer()) : () -> null);
+                this.treasury != null ? new BusinessFirmLookup(getServer()) : FirmLookup.NONE);
         this.partyNames = new PartyNames(getServer(), this.treasury, Clock.systemUTC());
         resolveDefaultParties();
         compileLevyCatalog(true);
@@ -495,15 +496,6 @@ public final class Realty extends JavaPlugin {
             }
         }
         getLogger().info("Plugin disabled successfully");
-    }
-
-    /**
-     * The Business plugin's firm lookup, read from the services manager at each call, because
-     * Business enables after Realty. Only called when Treasury is present: this lambda names
-     * {@code BusinessAccountLookup}, which loads that Treasury class when it runs.
-     */
-    private static @NotNull Supplier<?> businessLookup(@NotNull org.bukkit.Server server) {
-        return () -> server.getServicesManager().load(io.paradaux.treasury.api.BusinessAccountLookup.class);
     }
 
     private void registerTreasuryTaxProvider() {

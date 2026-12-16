@@ -21,13 +21,16 @@ class PartyNameMessagesTest {
     @ParameterizedTest
     @ValueSource(strings = {
             MessageKeys.PARTY_UNKNOWN_PREFIX,
-            MessageKeys.PARTY_GROUP_ID,
+            MessageKeys.PARTY_NAME_NOT_ID,
             MessageKeys.PARTY_UNCLOSED_QUOTE,
             MessageKeys.PARTY_EMPTY_NAME,
             MessageKeys.PARTY_PERSONAL_ACCOUNT_ID,
             MessageKeys.PARTY_AMBIGUOUS_NAME,
             MessageKeys.PARTY_NOT_FOUND,
-            MessageKeys.GROUP_ACCOUNT_REQUIRED
+            MessageKeys.PARTY_INVALID_ID,
+            MessageKeys.PARTY_UNKNOWN_ID,
+            MessageKeys.PARTY_NOT_ACCEPTED,
+            MessageKeys.PARTY_CONSOLE_NEEDS_ID
     })
     void keyIsShipped(String key) {
         ShippedMessages.assertShipped(MESSAGES, key);
@@ -36,7 +39,7 @@ class PartyNameMessagesTest {
     @Test
     void unknownPrefixListsTheValidOnes() {
         String text = plain(MESSAGES.messageFor(MessageKeys.PARTY_UNKNOWN_PREFIX,
-                Placeholder.unparsed("type-prefix", "g")));
+                Placeholder.unparsed("name", "g")));
         Assertions.assertTrue(text.contains("g:"), text);
         Assertions.assertTrue(text.contains("grp:"), text);
         Assertions.assertTrue(text.contains("gov:"), text);
@@ -44,7 +47,9 @@ class PartyNameMessagesTest {
 
     @Test
     void literalPlaceholdersShowAsText() {
-        String text = plain(MESSAGES.messageFor(MessageKeys.PARTY_GROUP_ID));
+        String text = plain(MESSAGES.messageFor(MessageKeys.PARTY_NAME_NOT_ID,
+                Placeholder.unparsed("name", "#1")));
+        Assertions.assertTrue(text.contains("#1"), text);
         Assertions.assertTrue(text.contains("grp:<name>"), text);
     }
 
@@ -57,9 +62,50 @@ class PartyNameMessagesTest {
     }
 
     @Test
-    void groupAccountRequiredShowsTheForms() {
-        String text = plain(MESSAGES.messageFor(MessageKeys.GROUP_ACCOUNT_REQUIRED));
-        Assertions.assertTrue(text.contains("gov:<name>"), text);
+    void notAcceptedListsTheTypes() {
+        String text = plain(MESSAGES.messageFor(MessageKeys.PARTY_NOT_ACCEPTED,
+                Placeholder.unparsed("name", "Steve"),
+                Placeholder.unparsed("types", "gov:, bus:, sys:")));
+        Assertions.assertTrue(text.contains("Steve"), text);
+        Assertions.assertTrue(text.contains("gov:, bus:, sys:"), text);
+    }
+
+    @Test
+    void consoleNeedsIdShowsTheType() {
+        String text = plain(MESSAGES.messageFor(MessageKeys.PARTY_CONSOLE_NEEDS_ID,
+                Placeholder.unparsed("name", "Mint"),
+                Placeholder.unparsed("type", "system")));
+        Assertions.assertTrue(text.contains("system"), text);
         Assertions.assertTrue(text.contains("#<id>"), text);
+    }
+
+    /** Every refusal's message, filled as the resolver fills it, leaves no tag unfilled. */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            MessageKeys.PARTY_UNKNOWN_ACCOUNT,
+            MessageKeys.PARTY_ACCOUNT_AMBIGUOUS,
+            MessageKeys.PARTY_TYPE_MISMATCH,
+            MessageKeys.PARTY_CONSOLE_NEEDS_ID
+    })
+    void typedRefusalsHaveNoUnfilledTag(String key) {
+        String text = plain(MESSAGES.messageFor(key,
+                Placeholder.unparsed("name", "Acme"),
+                Placeholder.unparsed("type", "business")));
+        Assertions.assertFalse(text.contains("<type>") || text.contains("<name>"), text);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            MessageKeys.PARTY_UNKNOWN_ID,
+            MessageKeys.PARTY_INVALID_ID,
+            MessageKeys.PARTY_PERSONAL_ACCOUNT_ID,
+            MessageKeys.PARTY_NAME_NOT_ID,
+            MessageKeys.PARTY_UNKNOWN_PREFIX,
+            MessageKeys.PARTY_NOT_FOUND
+    })
+    void nameOnlyRefusalsHaveNoUnfilledTag(String key) {
+        String text = plain(MESSAGES.messageFor(key, Placeholder.unparsed("name", "#5")));
+        // Some show <name> as text, to say what to write; none needs another placeholder.
+        Assertions.assertFalse(text.contains("<type>") || text.contains("<choices>"), text);
     }
 }

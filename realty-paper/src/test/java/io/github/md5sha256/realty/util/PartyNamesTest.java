@@ -3,7 +3,6 @@ package io.github.md5sha256.realty.util;
 import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.Party;
 import io.paradaux.treasury.api.TreasuryApi;
-import io.paradaux.treasury.model.economy.Account;
 import io.paradaux.treasury.model.economy.AccountType;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.Server;
@@ -20,6 +19,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
 
+import static io.github.md5sha256.realty.economy.TestAccounts.account;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -74,13 +74,6 @@ class PartyNamesTest {
         names = new PartyNames(server, treasury, clock);
     }
 
-    private static Account account(int id, AccountType type, String displayName) {
-        return Account.builder()
-                .accountId(id)
-                .accountType(type)
-                .displayName(displayName)
-                .build();
-    }
 
     @Test
     void player_isTheName() {

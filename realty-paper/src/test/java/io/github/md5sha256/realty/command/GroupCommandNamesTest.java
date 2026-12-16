@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
 
+import static io.github.md5sha256.realty.economy.TestAccounts.account;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -23,13 +24,6 @@ class GroupCommandNamesTest {
         return new PartyNames(mock(Server.class), treasury, Clock.systemUTC());
     }
 
-    private static Account account(int id, AccountType type, String displayName) {
-        return Account.builder()
-                .accountId(id)
-                .accountType(type)
-                .displayName(displayName)
-                .build();
-    }
 
     @Test
     void groupAccount_isShownAsEverywhereElse() {
