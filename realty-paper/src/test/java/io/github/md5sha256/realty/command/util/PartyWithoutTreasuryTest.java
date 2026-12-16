@@ -98,7 +98,7 @@ class PartyWithoutTreasuryTest {
         }
 
         public static Object suggestions() {
-            PartySuggestions suggestions = new PartySuggestions(empty(Server.class), null,
+            PartySuggestions suggestions = new PartySuggestions(empty(Server.class), null, FirmLookup.NONE,
                     empty(RealtyBackend.class), DIRECT, Clock.systemUTC());
             List<Object> results = new ArrayList<>();
             for (SuggestionProvider<Source> provider : List.of(suggestions.parties(), suggestions.accounts(), suggestions.groups())) {

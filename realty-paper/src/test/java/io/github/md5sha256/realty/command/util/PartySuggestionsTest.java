@@ -5,11 +5,13 @@ import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.database.entity.GroupMapping;
 import io.github.md5sha256.realty.economy.TestAccounts;
+import io.github.md5sha256.realty.party.FirmLookup;
 import io.github.md5sha256.realty.util.MutableClock;
 import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.model.economy.AccountType;
 import org.bukkit.Server;
 import org.bukkit.entity.Player;
+import org.incendo.cloud.brigadier.suggestion.TooltipSuggestion;
 import org.incendo.cloud.context.CommandContext;
 import org.incendo.cloud.context.CommandInput;
 import org.incendo.cloud.paper.util.sender.Source;
@@ -25,6 +27,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -64,7 +68,7 @@ class PartySuggestionsTest {
 
     @BeforeEach
     void setUp() {
-        suggestions = new PartySuggestions(server, treasury, backend, counting, clock);
+        suggestions = new PartySuggestions(server, treasury, FirmLookup.NONE, backend, counting, clock);
     }
 
     private static List<String> texts(Iterable<? extends Suggestion> suggestions) {
@@ -92,6 +96,23 @@ class PartySuggestionsTest {
 
         Assertions.assertEquals(List.of("Interior", "gov:Interior", "\"Acme Inc.\"", "bus:\"Acme Inc.\"", "sys:#3"),
                 texts(suggestions.accountsOf(senderId).join()));
+    }
+
+    @Test
+    void withBusiness_aBusinessAccount_isOfferedByItsId_withItsNameAsTheTooltip() {
+        // Business finds a firm by the firm's name, which is not its account's: Business names the
+        // account "<firm> Corporate Account". Only the id names the account.
+        FirmLookup business = () -> Optional.of(firmName -> OptionalInt.empty());
+        PartySuggestions withBusiness = new PartySuggestions(server, treasury, business, backend, counting, clock);
+        Mockito.when(treasury.getAccountsByMember(senderId)).thenReturn(List.of(
+                TestAccounts.account(1, AccountType.GOVERNMENT, "Interior"),
+                TestAccounts.account(2, AccountType.BUSINESS, "Acme Corporate Account")));
+
+        List<Suggestion> offered = withBusiness.accountsOf(senderId).join();
+
+        Assertions.assertEquals(List.of("Interior", "gov:Interior", "bus:#2"), texts(offered));
+        TooltipSuggestion business2 = Assertions.assertInstanceOf(TooltipSuggestion.class, offered.get(2));
+        Assertions.assertEquals("Acme Corporate Account", business2.tooltip().getString());
     }
 
     @Test
@@ -179,7 +200,7 @@ class PartySuggestionsTest {
     @Test
     void requestsWhileAReadIsInProgress_shareIt() {
         List<Runnable> queued = new ArrayList<>();
-        PartySuggestions queuing = new PartySuggestions(server, treasury, backend, queued::add, clock);
+        PartySuggestions queuing = new PartySuggestions(server, treasury, FirmLookup.NONE, backend, queued::add, clock);
         sentBySteve();
         Mockito.when(treasury.getAccountsByMember(senderId)).thenReturn(List.of(TestAccounts.account(1, AccountType.GOVERNMENT, "Interior")));
 
@@ -209,7 +230,7 @@ class PartySuggestionsTest {
     void withoutTreasury_onlyPlayers() {
         Mockito.when(steve.getName()).thenReturn("Steve");
         Mockito.doReturn(List.of(steve)).when(server).getOnlinePlayers();
-        PartySuggestions noTreasury = new PartySuggestions(server, null, backend, counting, clock);
+        PartySuggestions noTreasury = new PartySuggestions(server, null, FirmLookup.NONE, backend, counting, clock);
 
         Assertions.assertEquals(List.of("Steve"), texts(noTreasury.parties().suggestionsFuture(ctx, CommandInput.empty()).join()));
         Assertions.assertEquals(List.of(), texts(noTreasury.accounts().suggestionsFuture(ctx, CommandInput.empty()).join()));

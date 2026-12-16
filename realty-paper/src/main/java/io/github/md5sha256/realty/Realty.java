@@ -112,6 +112,7 @@ import io.github.md5sha256.realty.schematic.CaptureCooldown;
 import io.github.md5sha256.realty.schematic.CaptureRegistry;
 import io.github.md5sha256.realty.schematic.Occlusion;
 import io.github.md5sha256.realty.schematic.TickScheduler;
+import io.github.md5sha256.realty.settings.ConfigDefaults;
 import io.github.md5sha256.realty.settings.ConfigRegionTag;
 import io.github.md5sha256.realty.settings.DefaultParties;
 import io.github.md5sha256.realty.settings.FeeSettings;
@@ -179,6 +180,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
 import java.util.logging.Level;
 
 public final class Realty extends JavaPlugin {
@@ -211,6 +213,8 @@ public final class Realty extends JavaPlugin {
     /** Treasury's API when Treasury provides the economy, else {@code null}. */
     private @Nullable io.paradaux.treasury.api.TreasuryApi treasury;
     private ActorContexts actorContexts;
+    /** Business's firms, through which a party and a suggestion find a firm; {@link FirmLookup#NONE} without them. */
+    private FirmLookup firmLookup;
     private PartyResolver partyResolver;
     private PartyNames partyNames;
     private SquirrelIdUsernameResolver nameResolver;
@@ -384,8 +388,8 @@ public final class Realty extends JavaPlugin {
         this.holdingAccount = createHoldingAccount();
         this.actorContexts = new ActorContexts(this.treasury, resolveVaultPermission(), this.settings, this.logic);
         boolean firmsSupported = this.treasury != null && BusinessFirmLookup.isSupported(getLogger());
-        this.partyResolver = new PartyResolver(getServer(), this.treasury, this.logic,
-                firmsSupported ? new BusinessFirmLookup(getServer()) : FirmLookup.NONE);
+        this.firmLookup = firmsSupported ? new BusinessFirmLookup(getServer()) : FirmLookup.NONE;
+        this.partyResolver = new PartyResolver(getServer(), this.treasury, this.logic, this.firmLookup);
         this.partyNames = new PartyNames(getServer(), this.treasury, Clock.systemUTC());
         compileLevyCatalog(true);
         if (firmsSupported) {
@@ -676,7 +680,8 @@ public final class Realty extends JavaPlugin {
     }
 
     private Settings loadSettings() throws IOException {
-        ConfigurationNode settingsRoot = copyDefaultsYaml("settings");
+        // Each key of settings.yml is one setting, which the defaults must not add keys inside.
+        ConfigurationNode settingsRoot = copyDefaultsYaml("settings", ConfigDefaults::mergeTopLevelKeys);
         warnRemovedUuidKeys(settingsRoot);
         return settingsRoot.get(Settings.class);
     }
@@ -1136,7 +1141,7 @@ public final class Realty extends JavaPlugin {
                 new RegionNotificationListener(this.eventDispatch, messageContainer, this.partyNames,
                         partyRecipients, executorState, this.settings, getLogger()), this);
 
-        PartySuggestions partyNameSuggestions = new PartySuggestions(getServer(), this.treasury, this.logic,
+        PartySuggestions partyNameSuggestions = new PartySuggestions(getServer(), this.treasury, this.firmLookup, this.logic,
                 executorState.dbExec(), Clock.systemUTC());
         SuggestionProvider<Source> partySuggestions = partyNameSuggestions.parties();
         SetRouter setRouter = new SetRouter(paperApi, this.actorContexts, messageContainer, executorState,
@@ -1274,6 +1279,13 @@ public final class Realty extends JavaPlugin {
     }
 
     private ConfigurationNode copyDefaultsYaml(@NotNull String resourceName) throws IOException {
+        return copyDefaultsYaml(resourceName, ConfigDefaults::mergeEveryKey);
+    }
+
+    /** @param merge adds what the shipped defaults have and the file lacks, as {@link ConfigDefaults} does */
+    private ConfigurationNode copyDefaultsYaml(@NotNull String resourceName,
+                                               @NotNull BiConsumer<ConfigurationNode, ConfigurationNode> merge)
+            throws IOException {
         String fileName = resourceName + ".yml";
         File file = new File(getDataFolder(), fileName);
         if (!file.exists()) {
@@ -1297,7 +1309,7 @@ public final class Realty extends JavaPlugin {
                                 new InputStreamReader(defaultStream, StandardCharsets.UTF_8)))
                         .build();
                 ConfigurationNode defaultsRoot = defaultsLoader.load();
-                existingRoot.mergeFrom(defaultsRoot);
+                merge.accept(existingRoot, defaultsRoot);
                 existingLoader.save(existingRoot);
             }
         }

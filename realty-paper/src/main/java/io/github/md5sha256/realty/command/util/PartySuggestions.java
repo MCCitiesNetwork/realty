@@ -1,9 +1,11 @@
 package io.github.md5sha256.realty.command.util;
 
+import com.mojang.brigadier.LiteralMessage;
 import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.database.entity.GroupMapping;
 import io.github.md5sha256.realty.party.AccountProblem;
+import io.github.md5sha256.realty.party.FirmLookup;
 import io.github.md5sha256.realty.party.PartyName;
 import io.github.md5sha256.realty.party.PartyType;
 import io.github.md5sha256.realty.party.TreasuryAccountKinds;
@@ -12,6 +14,7 @@ import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.model.economy.Account;
 import org.bukkit.Server;
 import org.bukkit.entity.Player;
+import org.incendo.cloud.brigadier.suggestion.TooltipSuggestion;
 import org.incendo.cloud.context.CommandContext;
 import org.incendo.cloud.paper.util.sender.Source;
 import org.incendo.cloud.suggestion.Suggestion;
@@ -38,6 +41,11 @@ import java.util.function.Supplier;
  * {@code bus:"Acme Inc."}, {@code mayors}, {@code grp:mayors}. A bare name resolves when nothing
  * else has it, and the prefixed form when something does.
  *
+ * <p>With the Business plugin, a business account is offered by its id only, as {@code bus:#12},
+ * with its name as the tooltip. A business name then names a firm, and Business names a firm's
+ * account after the firm ({@code "Acme Corporate Account"}) rather than as it, so the account's name
+ * would resolve to nothing, or to another firm's account.</p>
+ *
  * <p>Accounts and groups are kept for {@link #TTL}, because a client asks again at every key
  * typed. A fresh answer is given at once. Otherwise each is read on {@code lookupExecutor},
  * because the reads do blocking I/O, and a request made while a read is in progress waits for that
@@ -57,16 +65,18 @@ public final class PartySuggestions {
 
     private final Server server;
     private final TreasuryApi treasury;
+    private final FirmLookup firms;
     private final RealtyBackend backend;
     private final Executor lookupExecutor;
     private final ExpiringReads<UUID, List<Suggestion>> accounts;
     private final ExpiringReads<String, List<Suggestion>> groups;
 
     /** @param treasury {@code null} without Treasury, when only players can be parties */
-    public PartySuggestions(@NotNull Server server, @Nullable TreasuryApi treasury, @NotNull RealtyBackend backend,
-                            @NotNull Executor lookupExecutor, @NotNull Clock clock) {
+    public PartySuggestions(@NotNull Server server, @Nullable TreasuryApi treasury, @NotNull FirmLookup firms,
+                            @NotNull RealtyBackend backend, @NotNull Executor lookupExecutor, @NotNull Clock clock) {
         this.server = server;
         this.treasury = treasury;
+        this.firms = firms;
         this.backend = backend;
         this.lookupExecutor = lookupExecutor;
         this.accounts = new ExpiringReads<>(clock, TTL);
@@ -114,7 +124,8 @@ public final class PartySuggestions {
 
     /**
      * The sender's accounts that can be named as a party, which are not personal and have no
-     * {@link AccountProblem}. An account with no display name is offered by its id, as {@code gov:#12}.
+     * {@link AccountProblem}. An account with no display name is offered by its id, as {@code gov:#12},
+     * and so is a business account while Business finds firms by name.
      */
     @NotNull CompletableFuture<List<Suggestion>> accountsOf(@Nullable UUID sender) {
         return sender == null
@@ -124,6 +135,7 @@ public final class PartySuggestions {
 
     private @NotNull List<Suggestion> readAccounts(@NotNull UUID sender) {
         List<Suggestion> suggestions = new ArrayList<>();
+        boolean firmsByName = firms.current().isPresent();
         for (Account account : treasury.getAccountsByMember(sender)) {
             Optional<AccountKind> kind = TreasuryAccountKinds.of(account.getAccountType());
             if (kind.isEmpty() || AccountProblem.of(account, kind.get()).isPresent()) {
@@ -133,6 +145,8 @@ public final class PartySuggestions {
             String name = account.getDisplayName();
             if (name == null || name.isBlank()) {
                 suggestions.add(Suggestion.suggestion(type.typedId(account.getAccountId())));
+            } else if (type == PartyType.BUSINESS && firmsByName) {
+                suggestions.add(TooltipSuggestion.suggestion(type.typedId(account.getAccountId()), new LiteralMessage(name)));
             } else {
                 addBareAndTyped(suggestions, type, name);
             }

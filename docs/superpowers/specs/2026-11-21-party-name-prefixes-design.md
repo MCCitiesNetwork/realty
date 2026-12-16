@@ -277,6 +277,11 @@ commands use (`PartyArguments`, `PartyNameParser`, `PartySuggestions`) is in
   `mayors` and `grp:mayors`. The bare name is the one to use unless another party has it; the
   prefixed form settles that case. A text already offered (a player and an account of the same
   name) is offered once. An account with a blank display name is offered as `gov:#id` and so on.
+  With Business, a business account is offered as `bus:#id` only, with its display name as the
+  tooltip: `bus:` then names a firm by the firm's name, and Business names the firm's account after
+  the firm (`Acme Corporate Account`), so the account's display name would find no firm, or
+  another firm whose name it is. Without Business, a business account is offered by name, as `bus:`
+  then searches the sender's business accounts by display name.
   `accounts()` offers only the account forms. Each typed form comes from `PartyType.typed` and
   `typedId`, so suggestions and refusals write a name as `PartyName` reads it. A client asks for
   suggestions at every key typed, so each sender's accounts and the group mappings are kept for 5
@@ -396,7 +401,10 @@ government names itself, so neither is needed.
   reload of `fees.yml` does.
 - **Configuration** (`paper-plugin-playbook:configuration`): `settings.yml` keeps its keys and
   `type:` values, so no server needs to edit it. `player` and an untyped `#<id>` are new accepted
-  values.
+  values. The shipped defaults are added to `settings.yml` by top-level key only
+  (`ConfigDefaults.mergeTopLevelKeys`): a default the operator wrote is kept whole. Merging at every
+  depth, as before and as `messages.yml` still is, added the shipped default's `type: government`
+  to an untyped `{ name: "bus:Acme" }`, or to a player's `{ name: Steve }`, and wrote it back.
 - **Release** (`paper-plugin-playbook:release`): removing command flags breaks admins' habits,
   scripts and command blocks. The public API (`realty-paper-api`, `realty-backend-api`) is
   unchanged. Whether that makes the next release 3.0.0 or 2.5.0 is decided at release time. The
@@ -445,8 +453,11 @@ Unit tests in `realty-paper/src/test/java/io/github/md5sha256/realty/party/` and
 - **`PartyFlagsTest`** becomes `PartyArgumentsTest`. **`PartyFlagsWithoutTreasuryTest`** becomes
   `PartyWithoutTreasuryTest`, which builds `PartySuggestions` and `PartyResolver`, and resolves a
   name, through a class loader that cannot see Treasury.
-- **`PartySuggestionsTest`** (new): the prefixed and bare suggestions, their order, one failed read
-  leaving the rest, and each sender's accounts and the groups read once while fresh.
+- **`PartySuggestionsTest`** (new): the prefixed and bare suggestions, their order, a business
+  account offered by id with its name as the tooltip under Business, one failed read leaving the
+  rest, and each sender's accounts and the groups read once while fresh.
+- **`ConfigDefaultsTest`** (new): a setting the operator wrote gains no key from its default, a
+  missing setting is added, and `messages.yml`'s merge still adds a key inside a section.
 - **`ExpiringCacheTest`**, **`ExpiringReadsTest`**, **`NewestWinsTest`**, **`BusinessFirmLookupTest`**,
   **`FirmLookupRegisteredListenerTest`**, **`TreasuryAccountKindsTest`**, **`AccountProblemTest`**
   and **`PartyTypeTest`** (new), for the classes of the same names. `PartyTypeTest` also checks that `PartyType.of` maps
@@ -477,9 +488,13 @@ Live checks, because Brigadier parsing and suggestions only show on a real clien
 5. `/realty group map <group> bus:<firm>` maps the group.
 6. `/realty set landlord "<firm with a space>" <region>` and
    `/realty create leasehold … --landlord bus:"<firm with a space>"` each work, and tab completion
-   offers the quoted form.
+   offers the firm's account as `bus:#<id>` with its name as the tooltip.
 7. With Business installed, a `settings.yml` default and a `fees.yml` levy recipient given as
-   `bus:<firm>` resolve at startup, and the log shows no error for them.
+   `bus:<firm>`, and as `{ name: <firm>, type: business }`, resolve, and the log shows no error for
+   them.
+
+These are `realty-paper-e2e/src/test/e2e/tests/party-names.spec.ts`, run with `-PeconomyDir` naming
+a hibernia-economy release folder.
 
 ## Known limitations
 
@@ -494,7 +509,9 @@ Live checks, because Brigadier parsing and suggestions only show on a real clien
 - **A bare name can resolve differently for two senders**, because system accounts, and business
   accounts without the Business plugin, are found among the sender's own.
 - **Prefixes are command syntax only.** Realty's displays (`/realty info`, listings, signs) keep
-  showing account display names with their type, as `Acme (business)`, not the prefixed form.
+  showing account display names with their type, as `Acme (business)`, not the prefixed form. With
+  Business, a firm's account is shown by the name Business gave it, as
+  `Acme Corporate Account (business)`.
 - **`--titleholder` stays a player.** A non-player titleholder is stage 2 of treasury parties.
 - **Suggestions can be up to 5 seconds old.** An account or group mapping made in that time is
   offered once the cache expires; resolving a name always reads afresh.
