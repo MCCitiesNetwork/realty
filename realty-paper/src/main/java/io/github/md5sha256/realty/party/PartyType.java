@@ -2,7 +2,6 @@ package io.github.md5sha256.realty.party;
 
 import io.github.md5sha256.realty.api.AccountKind;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
@@ -15,35 +14,28 @@ import java.util.stream.Collectors;
  * without a prefix is looked up as every type a command accepts.
  */
 public enum PartyType {
-    PLAYER("plr", "player", null),
-    GOVERNMENT("gov", "government", AccountKind.GOVERNMENT),
-    BUSINESS("bus", "business", AccountKind.BUSINESS),
-    SYSTEM("sys", "system", AccountKind.SYSTEM),
-    GROUP("grp", "group", null);
+    PLAYER("plr", "player"),
+    GOVERNMENT("gov", "government"),
+    BUSINESS("bus", "business"),
+    SYSTEM("sys", "system"),
+    GROUP("grp", "group");
 
     public static final Set<PartyType> ALL = Collections.unmodifiableSet(EnumSet.allOf(PartyType.class));
+    /** The types named by an account id; {@link #of} maps each account kind to one of them. */
     public static final Set<PartyType> ACCOUNTS =
             Collections.unmodifiableSet(EnumSet.of(GOVERNMENT, BUSINESS, SYSTEM));
     public static final Set<PartyType> PLAYERS = Collections.unmodifiableSet(EnumSet.of(PLAYER));
 
     private final String prefix;
     private final String typeName;
-    private final @Nullable AccountKind accountKind;
-
-    PartyType(@NotNull String prefix, @NotNull String typeName, @Nullable AccountKind accountKind) {
+    PartyType(@NotNull String prefix, @NotNull String typeName) {
         this.prefix = prefix;
         this.typeName = typeName;
-        this.accountKind = accountKind;
     }
 
     /** As messages and settings.yml name the type: {@code government}. */
     public @NotNull String typeName() {
         return typeName;
-    }
-
-    /** The account kind; empty for a player or a group, which is not named by an account id. */
-    public @NotNull Optional<AccountKind> accountKind() {
-        return Optional.ofNullable(accountKind);
     }
 
     /** Matched without regard to case; empty if no type has this prefix. */

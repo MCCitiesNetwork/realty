@@ -114,8 +114,20 @@ class PartyResolverTest {
                 Map.of(PartyPlaceholders.TYPES, types));
     }
 
+    /** An account or a group, which its type and id or its name names again. */
     private static PartyResolver.Resolution.Resolved resolved(Party party) {
-        return new PartyResolver.Resolution.Resolved(party);
+        PartyName name = switch (party) {
+            case Party.Account account -> new PartyName.TypedId(PartyType.of(account.kind()), account.accountId());
+            case Party.Group group -> new PartyName.Typed(PartyType.GROUP, group.groupName());
+            case Party.Personal _ -> throw new IllegalArgumentException("a player is found by a name: use player()");
+        };
+        return new PartyResolver.Resolution.Resolved(party, name);
+    }
+
+    /** A player, which the name it was found by names again. */
+    private static PartyResolver.Resolution.Resolved player(UUID id, String foundBy) {
+        return new PartyResolver.Resolution.Resolved(Party.personal(id),
+                new PartyName.Typed(PartyType.PLAYER, foundBy));
     }
 
     private void stubOnlinePlayer(String name, UUID uuid) {
@@ -130,7 +142,7 @@ class PartyResolverTest {
         UUID uuid = UUID.randomUUID();
         stubOnlinePlayer("Steve", uuid);
 
-        assertEquals(resolved(Party.personal(uuid)), resolve("plr:Steve"));
+        assertEquals(player(uuid, "Steve"), resolve("plr:Steve"));
         verifyNoInteractions(treasury, backend);
     }
 
@@ -141,7 +153,7 @@ class PartyResolverTest {
         when(offlinePlayer.hasPlayedBefore()).thenReturn(true);
         when(offlinePlayer.getUniqueId()).thenReturn(uuid);
 
-        assertEquals(resolved(Party.personal(uuid)), resolve("plr:Steve"));
+        assertEquals(player(uuid, "Steve"), resolve("plr:Steve"));
     }
 
     @Test
@@ -157,7 +169,7 @@ class PartyResolverTest {
         UUID uuid = UUID.randomUUID();
         stubOnlinePlayer("Steve", uuid);
 
-        assertEquals(resolved(Party.personal(uuid)), resolve(noTreasury, "Steve", null));
+        assertEquals(player(uuid, "Steve"), resolve(noTreasury, "Steve", null));
         verifyNoInteractions(backend);
     }
 
@@ -467,7 +479,7 @@ class PartyResolverTest {
         UUID uuid = UUID.randomUUID();
         stubOnlinePlayer("Steve", uuid);
 
-        assertEquals(resolved(Party.personal(uuid)), resolve("Steve"));
+        assertEquals(player(uuid, "Steve"), resolve("Steve"));
     }
 
     @Test
@@ -547,7 +559,7 @@ class PartyResolverTest {
         when(treasury.getGovernmentAccountByName("Steve"))
                 .thenReturn(TestAccounts.account(42, AccountType.GOVERNMENT, "Steve").withArchived(true));
 
-        assertEquals(resolved(Party.personal(uuid)), resolve("Steve"));
+        assertEquals(player(uuid, "Steve"), resolve("Steve"));
     }
 
     @Test
@@ -557,7 +569,7 @@ class PartyResolverTest {
         firms.put("Acme", 7);
         when(treasury.getAccountById(7)).thenReturn(TestAccounts.account(7, AccountType.BUSINESS, "Acme").withArchived(true));
 
-        assertEquals(resolved(Party.personal(uuid)), resolve(withBusiness, "Acme", null));
+        assertEquals(player(uuid, "Acme"), resolve(withBusiness, "Acme", null));
     }
 
     @Test
@@ -655,8 +667,28 @@ class PartyResolverTest {
         UUID uuid = UUID.randomUUID();
         stubOnlinePlayer("Interior", uuid);
 
-        assertEquals(resolved(Party.personal(uuid)),
+        assertEquals(player(uuid, "Interior"),
                 resolver.resolve(name("Interior"), Set.of(PartyType.PLAYER), null));
         verifyNoInteractions(treasury, backend);
+    }
+
+    /** The name a resolution carries is what a page link repeats, so one lookup must find the party by it. */
+    @Test
+    void resolvedName_findsThePartyAgainByPrefix() {
+        UUID uuid = UUID.randomUUID();
+        stubOnlinePlayer("Steve", uuid);
+        when(treasury.getGovernmentAccountByName("Interior"))
+                .thenReturn(TestAccounts.account(42, AccountType.GOVERNMENT, "Interior"));
+        Party.Group group = Party.group("city hall", 3, AccountKind.GOVERNMENT);
+        when(backend.findGroupParty("city hall")).thenReturn(group);
+        when(treasury.getAccountById(3)).thenReturn(TestAccounts.account(3, AccountType.GOVERNMENT, "City Hall"));
+
+        assertEquals("plr:Steve", typedName(resolve("plr:Steve")));
+        assertEquals("gov:#42", typedName(resolve("gov:Interior")));
+        assertEquals("grp:\"city hall\"", typedName(resolve("grp:\"city hall\"")));
+    }
+
+    private static String typedName(PartyResolver.Resolution resolution) {
+        return ((PartyResolver.Resolution.Resolved) resolution).name().typed();
     }
 }

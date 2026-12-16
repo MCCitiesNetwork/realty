@@ -68,7 +68,7 @@ public sealed interface PartyName extends ParsedPartyName
     record TypedId(@NotNull PartyType type, int accountId) implements PartyName {
 
         public TypedId {
-            if (type.accountKind().isEmpty()) {
+            if (!PartyType.ACCOUNTS.contains(type)) {
                 throw new IllegalArgumentException(type + " is named by its name, not by an account id");
             }
         }
@@ -182,7 +182,7 @@ public sealed interface PartyName extends ParsedPartyName
             return named(type, body);
         }
         // No player, group, firm or account name can contain #, so # always means an id.
-        if (type != null && type.accountKind().isEmpty()) {
+        if (type != null && !PartyType.ACCOUNTS.contains(type)) {
             return new PartyRefusal(MessageKeys.PARTY_NAME_NOT_ID, body);
         }
         OptionalInt id = Digits.parse(body.substring(1));

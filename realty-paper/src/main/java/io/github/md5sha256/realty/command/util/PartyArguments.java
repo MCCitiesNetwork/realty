@@ -30,8 +30,8 @@ import java.util.function.Consumer;
 /**
  * The party name a command takes for a landlord, an authority, a fee recipient, a listing or a
  * group's account: its flag, and its resolution to a {@link Party}. Its suggestions are
- * {@link PartySuggestions}. A name says its own type
- * with a prefix, such as {@code gov:Interior}; see {@link PartyName}.
+ * {@link PartySuggestions}. A name says its own type with a prefix, such as {@code gov:Interior};
+ * see {@link PartyName}.
  */
 public final class PartyArguments {
 
@@ -95,6 +95,18 @@ public final class PartyArguments {
                                    @NotNull MessageContainer messages, @NotNull CommandSender sender,
                                    @NotNull String typed, @NotNull Set<PartyType> accepted,
                                    @NotNull Consumer<Party> onResolved) {
+        resolveNamedThen(resolver, executorState, messages, sender, typed, accepted,
+                resolved -> onResolved.accept(resolved.party()));
+    }
+
+    /**
+     * As {@link #resolveThen}, but passes on the {@link PartyResolver.Resolution.Resolved resolution},
+     * whose name finds the party again with one lookup.
+     */
+    public static void resolveNamedThen(@NotNull PartyResolver resolver, @NotNull ExecutorState executorState,
+                                        @NotNull MessageContainer messages, @NotNull CommandSender sender,
+                                        @NotNull String typed, @NotNull Set<PartyType> accepted,
+                                        @NotNull Consumer<PartyResolver.Resolution.Resolved> onResolved) {
         PartyName name;
         switch (PartyName.parse(typed)) {
             case PartyName parsed -> name = parsed;
@@ -107,7 +119,7 @@ public final class PartyArguments {
         CompletableFuture.supplyAsync(() -> resolver.resolve(name, accepted, senderId), executorState.dbExec())
                 .thenAcceptAsync(resolution -> {
                     switch (resolution) {
-                        case PartyResolver.Resolution.Resolved resolved -> onResolved.accept(resolved.party());
+                        case PartyResolver.Resolution.Resolved resolved -> onResolved.accept(resolved);
                         case PartyRefusal refusal -> sender.sendMessage(message(messages, refusal));
                     }
                 }, executorState.mainThreadExec())

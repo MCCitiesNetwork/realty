@@ -45,8 +45,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * and {@code /realty register freehold [--price <price>] [--titleholder <name>] [--authority <name>] <region>}.
  *
  * <p>The {@code --landlord} of a leasehold or the {@code --authority} of a freehold may be a player, an
- * account or a group, named as {@link PartyName} reads it, such
- * as {@code gov:Interior}. Without the flag, the default from settings.yml is used.</p>
+ * account or a group, named as {@link PartyName} reads it, such as {@code gov:Interior}. Without the
+ * flag, the default from settings.yml is used.</p>
  *
  * <p>Permissions: {@code realty.command.register.leasehold} / {@code realty.command.register.freehold}.</p>
  */

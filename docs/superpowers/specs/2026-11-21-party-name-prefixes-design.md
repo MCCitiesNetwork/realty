@@ -110,8 +110,11 @@ Each of these loses `--government`, `--business`, `--system` and `--group`. The 
 
 The page links of `/realty list` name the party already found in a form one lookup finds again
 (`gov:#12`, `grp:mayors`, `plr:Steve`), not the name as typed, which may be a bare name that every
-type is searched for on each click. The form comes from `PartyName.of(Party, playerName)`, the
-inverse of resolving, and `PartyName.typed()`, the inverse of parsing.
+type is searched for on each click. The resolver builds that name with the party: a
+`Resolution.Resolved` carries `party` and `name`, made by `PartyName.of(Party, foundBy)`, the
+inverse of resolving, as only the resolver knows the name a player was found by. `ListCommand`
+takes it through `PartyArguments.resolveNamedThen` and shows it with `PartyName.typed()`, the
+inverse of parsing.
 
 `--titleholder` on `create freehold` and `register freehold` stays a player argument. A non-player
 titleholder is stage 2 of treasury parties. Because each name now carries its own type, the
@@ -190,8 +193,10 @@ commands use (`PartyArguments`, `PartyNameParser`, `PartySuggestions`) is in
   `GROUP`, each with its prefix (`plr`, `gov`, `bus`, `sys`, `grp`). `settings.yml` keeps reading
   `type: government` and the other lower-case names into it. `player` becomes a valid `type` too.
   Each type states its prefix and its name (`typeName`) itself rather than deriving them from the
-  constant's name. `byPrefix` and `accountKind` return `Optional`: no public method of this change
-  returns `null`, as the project asks of public API.
+  constant's name. `ACCOUNTS` holds the types named by an account id, onto which `of(AccountKind)`
+  maps each kind; there is no separate per-type account kind to keep in step with it. `byPrefix`
+  returns `Optional`: no public method of this change returns `null`, as the project asks of public
+  API.
 - **`PartyName`**, a new sealed interface for what the sender typed, with one record per form, so
   that no component is ever `null`: `Bare(name)`, `Typed(type, name)`, `Id(accountId)` and
   `TypedId(type, accountId)`, whose constructor refuses a type that is not an account type.
@@ -248,7 +253,8 @@ commands use (`PartyArguments`, `PartyNameParser`, `PartySuggestions`) is in
     hide Treasury behind a Realty-owned copy of its account model, `PartyWithoutTreasuryTest` runs
     every such path through a class loader that cannot see Treasury.
 - **`PartyFlags` is renamed `PartyArguments`.** It keeps `nameFlag`, `resolveOrDefault`,
-  `resolveThen`, and `message`, which shows any `PartyRefusal`. It loses `addTo`, `read` and `Read`. `resolveOrDefault` and
+  `resolveThen`, and `message`, which shows any `PartyRefusal`, and gains `resolveNamedThen`, which
+  passes on the whole `Resolved` for a caller that needs its name. It loses `addTo`, `read` and `Read`. `resolveOrDefault` and
   `resolveThen` lose their `PartyFlag` parameter. `resolveOrDefault` loses the
   type-flag-without-name branch.
 - **Suggestions** move to a new class, `PartySuggestions`, with `parties()`, `accounts()` and
@@ -422,8 +428,9 @@ Unit tests in `realty-paper/src/test/java/io/github/md5sha256/realty/party/` and
   leaving the rest, and each sender's accounts and the groups read once while fresh.
 - **`ExpiringCacheTest`**, **`NewestWinsTest`**, **`BusinessFirmLookupTest`**,
   **`FirmLookupRegisteredListenerTest`**, **`TreasuryAccountKindsTest`** and **`PartyTypeTest`**
-  (new), for the classes of the same names. `PartyTypeTest` also checks that `PartyType.of` and
-  each type's account kind agree.
+  (new), for the classes of the same names. `PartyTypeTest` also checks that `PartyType.of` maps
+  the account kinds one to one onto `PartyType.ACCOUNTS`. `PartyResolverTest` checks that the name
+  a resolution carries is the prefixed form one lookup finds again.
 - **`FeesConfigTest`** checks the errors `ConfiguredLevyCatalog.compile` returns.
 - **`PartyFlagPositionTest`** becomes `PartyNamePositionTest`: the same positions with prefixed and
   quoted names through real Cloud commands, a prefixed quoted name as a `--landlord` value, and an

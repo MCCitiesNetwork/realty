@@ -19,9 +19,9 @@ import java.util.function.Function;
  * <p>{@link #get} loads a value outside any lock, because loading does I/O: two threads that miss
  * the same key at once both load it, and the later value is kept. {@link #getOrStart} makes a
  * value under the key's lock instead, for a value that is cheap to make, such as a future for a
- * read it starts: two threads that miss at once then share one. {@link ExpiringReads} uses it. Expired entries are dropped when a
- * value is loaded, at most once per lifetime of a value, so that keys nobody asks for again do not
- * accumulate and a miss does not scan the whole cache.</p>
+ * read it starts: two threads that miss at once then share one; {@link ExpiringReads} uses it.
+ * Expired entries are dropped when a value is loaded, at most once per lifetime of a value, so that
+ * keys nobody asks for again do not accumulate and a miss does not scan the whole cache.</p>
  *
  * @param <V> the value, which may be {@code null}: a {@code null} is kept like any other value
  */

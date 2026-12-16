@@ -3,19 +3,22 @@ package io.github.md5sha256.realty.party;
 import io.github.md5sha256.realty.api.AccountKind;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
 
+import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 class PartyTypeTest {
 
-    /** {@link PartyType#of} and each type's account kind state the same pairs, and must agree. */
-    @ParameterizedTest
-    @EnumSource(AccountKind.class)
-    void eachAccountKindMapsToTheTypeThatHasIt(AccountKind kind) {
-        Assertions.assertEquals(Optional.of(kind), PartyType.of(kind).accountKind());
+    /** Every account kind maps to a type named by an account id, and no two kinds to the same one. */
+    @Test
+    void of_mapsTheAccountKindsOntoTheAccountTypes() {
+        Set<PartyType> mapped = Arrays.stream(AccountKind.values())
+                .map(PartyType::of)
+                .collect(Collectors.toCollection(() -> EnumSet.noneOf(PartyType.class)));
+        Assertions.assertEquals(PartyType.ACCOUNTS, mapped);
     }
 
     @Test
@@ -34,12 +37,6 @@ class PartyTypeTest {
         Assertions.assertEquals("gov:, bus:, sys:", PartyType.prefixes(PartyType.ACCOUNTS));
         Assertions.assertEquals("plr:", PartyType.prefixes(Set.of(PartyType.PLAYER)));
         Assertions.assertEquals("plr:, gov:, bus:, sys:, grp:", PartyType.prefixes(PartyType.ALL));
-    }
-
-    @Test
-    void onlyAnAccountTypeHasAnAccountKind() {
-        Assertions.assertEquals(Optional.empty(), PartyType.PLAYER.accountKind());
-        Assertions.assertEquals(Optional.empty(), PartyType.GROUP.accountKind());
     }
 
     @Test

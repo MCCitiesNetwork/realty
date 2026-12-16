@@ -54,8 +54,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * and {@code /realty create freehold <name> [--price <price>] [--titleholder <name>] [--authority <name>]}.
  *
  * <p>The {@code --landlord} of a leasehold or the {@code --authority} of a freehold may be a player, an
- * account or a group, named as {@link PartyName} reads it, such
- * as {@code gov:Interior}. Without the flag, the default from settings.yml is used.</p>
+ * account or a group, named as {@link PartyName} reads it, such as {@code gov:Interior}. Without the
+ * flag, the default from settings.yml is used.</p>
  *
  * <p>Creates a new WorldGuard region from the player's WorldEdit selection, then registers it in Realty.</p>
  *

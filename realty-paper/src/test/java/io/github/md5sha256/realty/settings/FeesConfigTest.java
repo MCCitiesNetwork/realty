@@ -63,7 +63,7 @@ class FeesConfigTest {
     private static PartyResolver resolver() {
         PartyResolver resolver = Mockito.mock(PartyResolver.class);
         Mockito.when(resolver.resolve(new PartyName.Bare("Known"), PartyType.ALL, null))
-                .thenReturn(new PartyResolver.Resolution.Resolved(Party.personal(KNOWN)));
+                .thenReturn(new PartyResolver.Resolution.Resolved(Party.personal(KNOWN), "Known"));
         Mockito.when(resolver.resolve(new PartyName.Bare("Nobody"), PartyType.ALL, null))
                 .thenReturn(new PartyRefusal("unknown", "Nobody"));
         return resolver;

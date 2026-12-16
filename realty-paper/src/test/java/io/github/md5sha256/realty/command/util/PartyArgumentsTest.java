@@ -58,7 +58,7 @@ class PartyArgumentsTest {
     @Test
     void aName_resolvesTheNamedParty() {
         Mockito.when(resolver.resolve(new PartyName.Typed(PartyType.GOVERNMENT, "GovSecurity"), PartyType.ALL, null))
-                .thenReturn(new PartyResolver.Resolution.Resolved(GOV_SECURITY));
+                .thenReturn(new PartyResolver.Resolution.Resolved(GOV_SECURITY, "GovSecurity"));
         resolveOrDefault("gov:GovSecurity", DEFAULT_LANDLORD);
         Assertions.assertEquals(GOV_SECURITY, resolved.get());
         Mockito.verify(sender, Mockito.never()).sendMessage(ArgumentMatchers.any(Component.class));
@@ -67,7 +67,7 @@ class PartyArgumentsTest {
     @Test
     void aQuotedName_resolvesTheWholeName() {
         Mockito.when(resolver.resolve(new PartyName.Bare("Acme Inc."), PartyType.ALL, null))
-                .thenReturn(new PartyResolver.Resolution.Resolved(GOV_SECURITY));
+                .thenReturn(new PartyResolver.Resolution.Resolved(GOV_SECURITY, "Acme Inc."));
         resolveOrDefault("\"Acme Inc.\"", DEFAULT_LANDLORD);
         Assertions.assertEquals(GOV_SECURITY, resolved.get());
     }
@@ -83,7 +83,7 @@ class PartyArgumentsTest {
     @Test
     void resolveThen_passesTheAcceptedTypes() {
         Mockito.when(resolver.resolve(new PartyName.Bare("Interior"), PartyType.ACCOUNTS, null))
-                .thenReturn(new PartyResolver.Resolution.Resolved(GOV_SECURITY));
+                .thenReturn(new PartyResolver.Resolution.Resolved(GOV_SECURITY, "Interior"));
         PartyArguments.resolveThen(resolver, EXECUTORS, messages, sender, "Interior", PartyType.ACCOUNTS,
                 resolved::set);
         Assertions.assertEquals(GOV_SECURITY, resolved.get());

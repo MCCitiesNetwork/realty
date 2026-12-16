@@ -1,8 +1,6 @@
 package io.github.md5sha256.realty.command;
 
 import io.github.md5sha256.realty.localisation.ShippedMessages;
-import io.github.md5sha256.realty.api.AccountKind;
-import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.localisation.PlainText;
@@ -15,7 +13,6 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -101,14 +98,5 @@ class ListCommandNamesTest {
 
         assertEquals(List.of(ClickEvent.runCommand("/realty list landlord \"Acme Inc.\" --page 2")),
                 clickEvents(link));
-    }
-
-    @Test
-    void linkName_namesTheResolvedPartySoThatOneLookupFindsIt() {
-        assertEquals("gov:#12", ListCommand.linkName(Party.account(12, AccountKind.GOVERNMENT), "Interior"));
-        assertEquals("grp:\"city hall\"",
-                ListCommand.linkName(Party.group("city hall", 3, AccountKind.GOVERNMENT), "\"city hall\""));
-        assertEquals("plr:Steve", ListCommand.linkName(Party.personal(UUID.randomUUID()), "Steve"));
-        assertEquals("plr:Steve", ListCommand.linkName(Party.personal(UUID.randomUUID()), "plr:Steve"));
     }
 }

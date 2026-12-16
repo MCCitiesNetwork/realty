@@ -54,7 +54,17 @@ public final class PartyResolver {
 
     /** What {@link #resolve} gives: the party, or a {@link PartyRefusal} saying why there is none. */
     public sealed interface Resolution permits Resolution.Resolved, PartyRefusal {
-        record Resolved(@NotNull Party party) implements Resolution {}
+        /**
+         * @param name names {@code party} so that one lookup finds it again, such as {@code gov:#12};
+         *             a player by the name it was found by, as a {@link Party.Personal} holds only an id
+         */
+        record Resolved(@NotNull Party party, @NotNull PartyName name) implements Resolution {
+
+            /** {@code party}, found by the name {@code foundBy}, which names it only if it is a player. */
+            public Resolved(@NotNull Party party, @NotNull String foundBy) {
+                this(party, PartyName.of(party, foundBy));
+            }
+        }
     }
 
     /**
@@ -127,7 +137,7 @@ public final class PartyResolver {
         return switch (type) {
             case PLAYER -> {
                 UUID player = findPlayer(name);
-                yield player != null ? new Resolution.Resolved(Party.personal(player)) : null;
+                yield player != null ? new Resolution.Resolved(Party.personal(player), name) : null;
             }
             case GOVERNMENT -> found(treasury.getGovernmentAccountByName(name), AccountKind.GOVERNMENT, name,
                     includeArchived);
@@ -263,7 +273,7 @@ public final class PartyResolver {
         if (account.isRequiresAuthorization()) {
             return new PartyRefusal(MessageKeys.PARTY_REQUIRES_AUTHORIZATION, name);
         }
-        return new Resolution.Resolved(party);
+        return new Resolution.Resolved(party, name);
     }
 
     /** Lists the prefixes the argument takes, which name a party of each type. */

@@ -5,7 +5,6 @@ import io.github.md5sha256.realty.api.ExecutorState;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.RealtyPaperApi;
 import io.github.md5sha256.realty.command.util.PartyArguments;
-import io.github.md5sha256.realty.party.PartyName;
 import io.github.md5sha256.realty.command.util.PartyNameParser;
 import io.github.md5sha256.realty.party.PartyResolver;
 import io.github.md5sha256.realty.party.PartyType;
@@ -85,7 +84,8 @@ public record ListCommand(
                     .build();
 
     /**
-     * Who is listed, and the name the page links repeat, from {@link #linkName}.
+     * Who is listed, and the name the page links repeat: the party already found, in a form that one
+     * lookup finds again, rather than what was typed, which may be a bare name searched as every type.
      *
      * @param playerName how the sender is shown when listing their own regions; {@code null} when a
      *                   name was given, whose display form is looked up off the main thread
@@ -142,8 +142,9 @@ public record ListCommand(
                     null), category, page);
             return;
         }
-        PartyArguments.resolveThen(partyResolver, executorState, messages, sender, name, PartyType.ALL, party ->
-                listRegions(sender, new Target(party, null, linkName(party, name)), category, page));
+        PartyArguments.resolveNamedThen(partyResolver, executorState, messages, sender, name, PartyType.ALL,
+                resolved -> listRegions(sender, new Target(resolved.party(), null, resolved.name().typed()),
+                        category, page));
     }
 
     /**
@@ -313,18 +314,6 @@ public record ListCommand(
      */
     static @NotNull Component header(@NotNull MessageContainer messages, @NotNull String shownName) {
         return messages.messageFor(MessageKeys.LIST_HEADER, Placeholder.unparsed("player", shownName));
-    }
-
-    /**
-     * The name a page link repeats: the party already found, in a form that one lookup finds again,
-     * rather than what was typed, which may be a bare name that every type is searched for.
-     *
-     * @param typed what the sender typed, which named {@code party}
-     */
-    static @NotNull String linkName(@NotNull Party party, @NotNull String typed) {
-        // A player was found by the name typed, with or without plr:; a Party.Personal holds only its id.
-        String playerName = PartyName.parse(typed) instanceof PartyName name ? name.shown() : typed;
-        return PartyName.of(party, playerName).typed();
     }
 
     /** A page link repeats the name, prefix and quotes included; flags follow the name. */
