@@ -143,8 +143,10 @@ With Treasury present, a bare name is looked up as each type the argument accept
 | System | One of the sender's own system accounts has it as its display name. |
 | Group | A group mapped with `/realty group map` has the name. |
 
-- **Exactly one type matches:** the name resolves to that party. Today's checks for the type then
-  run: archived, requires authorization, group not mapped.
+- **Exactly one type matches:** the name resolves to that party, after the `AccountProblem` checks
+  of its account (see below): an account that requires authorization is refused with
+  `party.requires-authorization`, and a group whose account is archived or of another kind is
+  refused too.
 - **No type matches:** refused with `party.not-found`.
 - **More than one type matches:** refused with `party.ambiguous-name`, which lists the prefixed
   form for each match, such as `plr:Acme` or `bus:Acme`.

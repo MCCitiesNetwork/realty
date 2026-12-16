@@ -194,7 +194,7 @@ public final class PartyResolver {
         if (account == null || account.isArchived() && !includeArchived) {
             return null;
         }
-        return check(account, kind, name, Resolution.Resolved.account(account.getAccountId(), kind));
+        return checkAccount(account, kind, name);
     }
 
     private @Nullable Resolution findOwn(@NotNull String name, @NotNull AccountKind kind, @NotNull Lookups lookups,
@@ -211,7 +211,7 @@ public final class PartyResolver {
             return refused(MessageKeys.PARTY_ACCOUNT_AMBIGUOUS, name, PartyType.of(kind));
         }
         Account account = matches.getFirst();
-        return check(account, kind, name, Resolution.Resolved.account(account.getAccountId(), kind));
+        return checkAccount(account, kind, name);
     }
 
     private @NotNull Resolution notFound(@NotNull PartyType type, @NotNull String name, @NotNull Lookups lookups) {
@@ -252,7 +252,7 @@ public final class PartyResolver {
         if (!accepted.contains(actual)) {
             return notAccepted(accepted, shown);
         }
-        return check(account, kind, shown, Resolution.Resolved.account(accountId, kind));
+        return checkAccount(account, kind, shown);
     }
 
     // --- Checks common to every account found ---
@@ -264,6 +264,12 @@ public final class PartyResolver {
             return refused(MessageKeys.PARTY_UNKNOWN_ACCOUNT, name, PartyType.GROUP);
         }
         return check(account, group.accountKind(), name, Resolution.Resolved.group(group));
+    }
+
+    /** @return the account as a party of {@code kind}, unless it cannot be one: see {@link AccountProblem} */
+    private static @NotNull Resolution checkAccount(@NotNull Account account, @NotNull AccountKind kind,
+                                                    @NotNull String name) {
+        return check(account, kind, name, Resolution.Resolved.account(account.getAccountId(), kind));
     }
 
     /** @return {@code found}, unless the account cannot be named as {@code kind}: see {@link AccountProblem} */
