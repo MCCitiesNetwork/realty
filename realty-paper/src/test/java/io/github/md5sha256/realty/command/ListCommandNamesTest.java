@@ -1,6 +1,5 @@
 package io.github.md5sha256.realty.command;
 
-import io.github.md5sha256.realty.command.util.PartyFlag;
 import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
 import net.kyori.adventure.text.Component;
@@ -84,17 +83,16 @@ class ListCommandNamesTest {
 
     @Test
     void pageLink_runsTheListCommandForTheTypedName() {
-        Component link = ListCommand.pageLink(MESSAGES, MessageKeys.LIST_NEXT, null, "GovSecurity",
-                PartyFlag.GOVERNMENT, 2);
+        Component link = ListCommand.pageLink(MESSAGES, MessageKeys.LIST_NEXT, null, "gov:GovSecurity", 2);
 
-        assertEquals(List.of(ClickEvent.runCommand("/realty list GovSecurity --page 2 --government")),
+        assertEquals(List.of(ClickEvent.runCommand("/realty list gov:GovSecurity --page 2")),
                 clickEvents(link));
     }
 
     @Test
     void pageLink_withTagsInTheTypedName_hasOnlyTheOneClickEvent() {
         String name = "x'><click:run_command:'/op_me'>y</click><red>";
-        Component link = ListCommand.pageLink(MESSAGES, MessageKeys.LIST_NEXT, "owned", name, null, 3);
+        Component link = ListCommand.pageLink(MESSAGES, MessageKeys.LIST_NEXT, "owned", name, 3);
 
         assertEquals(List.of(ClickEvent.runCommand("/realty list owned " + name + " --page 3")),
                 clickEvents(link));
@@ -117,10 +115,9 @@ class ListCommandNamesTest {
 
     @Test
     void pageLink_repeatsTheLandlordCategory() {
-        Component link = ListCommand.pageLink(MESSAGES, MessageKeys.LIST_NEXT, "landlord", "GovSecurity",
-                PartyFlag.GOVERNMENT, 2);
+        Component link = ListCommand.pageLink(MESSAGES, MessageKeys.LIST_NEXT, "landlord", "\"Acme Inc.\"", 2);
 
-        assertEquals(List.of(ClickEvent.runCommand("/realty list landlord GovSecurity --page 2 --government")),
+        assertEquals(List.of(ClickEvent.runCommand("/realty list landlord \"Acme Inc.\" --page 2")),
                 clickEvents(link));
     }
 }

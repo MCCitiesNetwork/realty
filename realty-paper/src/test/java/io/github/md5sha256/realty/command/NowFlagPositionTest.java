@@ -1,6 +1,5 @@
 package io.github.md5sha256.realty.command;
 
-import io.github.md5sha256.realty.command.util.PartyFlags;
 import io.github.md5sha256.realty.command.util.PartyNameParser;
 import io.github.md5sha256.realty.command.util.RegionOrFlagParser;
 import org.incendo.cloud.CommandManager;
@@ -54,10 +53,10 @@ class NowFlagPositionTest {
                 .optional("region", RegionOrFlagParser.of(StringParser.<Object>stringParser()))
                 .flag(SetCommandGroup.NOW_FLAG)
                 .handler(last::set));
-        // The same shape as /realty set landlord: type flags and --now share the flag position.
-        manager.command(PartyFlags.addTo(manager.commandBuilder("set").literal("landlord")
+        // The same shape as /realty set landlord: a party name, an optional region, then --now.
+        manager.command(manager.commandBuilder("set").literal("landlord")
                 .required("landlord", PartyNameParser.<Object>partyName())
-                .optional("region", RegionOrFlagParser.of(StringParser.<Object>stringParser())))
+                .optional("region", RegionOrFlagParser.of(StringParser.<Object>stringParser()))
                 .flag(SetCommandGroup.NOW_FLAG)
                 .handler(last::set));
     }
@@ -96,29 +95,23 @@ class NowFlagPositionTest {
         assertEquals(new Parsed(-1, Optional.empty(), false), parse("set maxextensions -1", "maxextensions"));
     }
 
-    private void assertLandlordParses(String input, Optional<String> region) {
-        Parsed parsed = parse(input, "landlord");
-        assertEquals(new Parsed("Name", region, true), parsed);
-        assertTrue(last.get().flags().isPresent("government"));
+    private void assertLandlordParses(String input, String landlord, Optional<String> region) {
+        assertEquals(new Parsed(landlord, region, true), parse(input, "landlord"));
     }
 
     @Test
-    void landlordTypeFlagThenNow_parsesWithoutARegion() {
-        assertLandlordParses("set landlord Name --government --now", Optional.empty());
+    void landlordPrefixedNameThenNow_parsesWithoutARegion() {
+        assertLandlordParses("set landlord gov:Name --now", "gov:Name", Optional.empty());
     }
 
     @Test
-    void landlordNowThenTypeFlag_parsesWithoutARegion() {
-        assertLandlordParses("set landlord Name --now --government", Optional.empty());
+    void landlordPrefixedNameThenNow_parsesWithARegion() {
+        assertLandlordParses("set landlord gov:Name someregion --now", "gov:Name", Optional.of("someregion"));
     }
 
     @Test
-    void landlordTypeFlagThenNow_parsesWithARegion() {
-        assertLandlordParses("set landlord Name someregion --government --now", Optional.of("someregion"));
-    }
-
-    @Test
-    void landlordNowThenTypeFlag_parsesWithARegion() {
-        assertLandlordParses("set landlord Name someregion --now --government", Optional.of("someregion"));
+    void landlordQuotedNameThenNow_parsesWithARegion() {
+        assertLandlordParses("set landlord \"Acme Inc.\" someregion --now", "\"Acme Inc.\"",
+                Optional.of("someregion"));
     }
 }

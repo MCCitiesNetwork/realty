@@ -10,7 +10,7 @@ common:
     action-cancelled: That action was blocked.
 party:
     unknown-account: <prefix> <red>No <type> account named <yellow><name></yellow> was found.
-        For a business or system account that is not yours, write <yellow>#<id></yellow>.
+        For a system account that is not yours, write <yellow>sys:#<id></yellow>.
     account-ambiguous: <prefix> <red>You belong to more than one <type> account named
         <yellow><name></yellow>. Write <yellow>#<id></yellow> instead.
     archived-account: <prefix> <red>The account <yellow><name></yellow> is archived.
@@ -20,9 +20,6 @@ party:
     requires-treasury: <prefix> <red>Accounts and groups as parties require Treasury.
     group-not-mapped: <prefix> <red>The group <yellow><name></yellow> has no account. Run
         <yellow>/realty group map</yellow> first.
-    multiple-type-flags: <prefix> <red>Use only one of --government, --business, --system
-        and --group.
-    type-flag-without-name: '<prefix> <red>A type flag needs the name it describes: write <yellow><usage></yellow>.'
     not-allowed-to-reassign: <prefix> <red>Only an authorizer of <yellow><name></yellow>
         can give this role to someone else.
     not-allowed-to-assign: <prefix> <red>You cannot give this role to <yellow><name></yellow>,
@@ -43,7 +40,6 @@ group:
     still-in-use: <prefix> <red>The group <yellow><group></yellow> is still named by <contracts> contracts and <history> history entries. You can change its account with <yellow>/realty group map</yellow>.
     list-entry: <yellow><group></yellow> → <green><account></green> (<contracts> contracts)
     list-empty: <prefix> No group has an account yet.
-    account-flag-required: <prefix> <red>Give the account's type with <yellow>--government</yellow>, <yellow>--business</yellow> or <yellow>--system</yellow>. A player or another group cannot be a group's account.
     account-required: '<prefix> <red>A group''s account must be an account: write <yellow>#\<id></yellow>, <yellow>gov:\<name></yellow>, <yellow>bus:\<name></yellow> or <yellow>sys:\<name></yellow>. A player or another group cannot be a group''s account.'
 accept-offer:
     success: <prefix> You have <green>accepted <player>'s offer</green> for region
@@ -332,7 +328,7 @@ help:
     - <dark_grey>►</dark_grey> <green>/realty help</green> <grey>- Show help categories</grey>
     - <dark_grey>►</dark_grey> <green>/realty info <region></green> <grey>- Display
         region info</grey>
-    - <dark_grey>►</dark_grey> <green>/realty list [owned|authority|landlord|rented] [name] [--page <page>] [--government|--business|--system|--group]</green>
+    - <dark_grey>►</dark_grey> <green>/realty list [owned|authority|landlord|rented] [name] [--page <page>]</green>
         <grey>- List your regions, or those of a player, account or group</grey>
     - <dark_grey>►</dark_grey> <green>/realty buy <region></green> <grey>- Buy a region
         at the listed price</grey>
@@ -379,23 +375,24 @@ help:
     admin:
     - <prefix> Administrative Commands
     - <dark_grey>►</dark_grey> <red>/realty create freehold <name> [--price <price>]
-        [--titleholder <player>] [--authority <name> [type flag]]</red> <grey>- Create a freehold</grey>
+        [--titleholder <player>] [--authority <name>]</red> <grey>- Create a freehold</grey>
     - <dark_grey>►</dark_grey> <red>/realty create leasehold <region> <price> <period> <maxextensions>
-        [--landlord <name> [type flag]]</red> <grey>- Create a leasehold, with extensions
+        [--landlord <name>]</red> <grey>- Create a leasehold, with extensions
         up to your extension cap</grey>
     - <dark_grey>►</dark_grey> <red>/realty delete <region> [includeworldguard]</red>
         <grey>- Delete a region</grey>
     - <dark_grey>►</dark_grey> <red>/realty reload</red> <grey>- Reload configuration</grey>
-    - <dark_grey>►</dark_grey> <red>/realty set authority <name> [region] [type flag]</red>
+    - <dark_grey>►</dark_grey> <red>/realty set authority <name> [region]</red>
         <gray>- Set freehold authority</gray>
-    - <dark_grey>►</dark_grey> <red>/realty group map <group> <account> <type flag></red>
+    - <dark_grey>►</dark_grey> <red>/realty group map <group> <account></red>
         <grey>- Give a permission group an account, so it can be a landlord or authority</grey>
     - <dark_grey>►</dark_grey> <red>/realty group unmap <group></red> <grey>- Remove a group's
         account</grey>
     - <dark_grey>►</dark_grey> <red>/realty group list</red> <grey>- List groups and their
         accounts</grey>
-    - <dark_grey>►</dark_grey> <grey>A type flag, one of --government, --business, --system
-        or --group, makes the name an account or a group instead of a player. It goes last.</grey>
+    - '<dark_grey>►</dark_grey> <grey>A name can be a player, an account or a group. Add plr:, gov:,
+        bus:, sys: or grp: when a name could mean more than one, #<id> for any account, and quotes
+        for a name with a space.</grey>'
     management:
     - <prefix> Management Commands
     - <blue>/realty set price <price> <region> [--now]</blue> <gray>- Set freehold or lease
@@ -404,7 +401,7 @@ help:
     - <blue>/realty set duration <duration> <region> [--now]</blue> <gray>- Set lease duration</gray>
     - <blue>/realty set maxextensions <count> <region> [--now]</blue> <gray>- Set lease
         extension limit (-1 for unlimited), up to your extension cap</gray>
-    - <blue>/realty set landlord <name> [region] [--now] [type flag]</blue> <gray>- Set lease landlord</gray>
+    - <blue>/realty set landlord <name> [region] [--now]</blue> <gray>- Set lease landlord</gray>
     - <blue>/realty set titleholder <player> <region></blue> <gray>- Set freehold
         title holder</gray>
     - <blue>/realty unset titleholder <region></blue> <gray>- Clear freehold title
@@ -429,7 +426,7 @@ help:
         Set your fee on a sale of the region</gray>
     - <blue>/realty fee remove [region] [--authority]</blue> <gray>- Remove your fee</gray>
     - <blue>/realty fee list [region]</blue> <gray>- List the fees on a sale of the region</gray>
-    - <blue>/realty fee approve|reject <recipient> [region] [type flag]</blue> <gray>- As
+    - <blue>/realty fee approve|reject <recipient> [region]</blue> <gray>- As
         the seller, accept or refuse a fee paid out of your price</gray>
     - <blue>/realty levy set <levy> [region] --authority [--all]</blue> <gray>- Choose
         the levy for a plot, or for every plot of its authority</gray>

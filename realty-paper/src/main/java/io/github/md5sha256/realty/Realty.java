@@ -80,7 +80,7 @@ import io.github.md5sha256.realty.command.UnrentCommand;
 import io.github.md5sha256.realty.command.UnsetCommandGroup;
 import io.github.md5sha256.realty.command.VersionCommand;
 import io.github.md5sha256.realty.command.util.Deadlines;
-import io.github.md5sha256.realty.command.util.PartyFlags;
+import io.github.md5sha256.realty.command.util.PartyArguments;
 import io.github.md5sha256.realty.command.util.PartyNameParser;
 import io.github.md5sha256.realty.command.util.PartyResolver;
 import io.github.md5sha256.realty.command.util.SafeLocationFinder;
@@ -1084,7 +1084,7 @@ public final class Realty extends JavaPlugin {
                         partyRecipients, executorState, this.settings, getLogger()), this);
 
         SuggestionProvider<Source> partySuggestions =
-                PartyFlags.suggestions(this.treasury, this.logic, executorState.dbExec());
+                PartyArguments.suggestions(this.treasury, this.logic, executorState.dbExec());
         SetRouter setRouter = new SetRouter(paperApi, this.actorContexts, messageContainer, executorState,
                 getLogger());
         List<CustomCommandBean> commands = List.of(
@@ -1115,8 +1115,8 @@ public final class Realty extends JavaPlugin {
                 new RedefineCommand(paperApi, this.actorContexts, executorState, messageContainer,
                         redefineReplies),
                 new GroupCommandGroup(paperApi, this.partyResolver,
-                        PartyFlags.groupSuggestions(this.logic, executorState.dbExec()),
-                        PartyFlags.accountSuggestions(this.treasury, executorState.dbExec()),
+                        PartyArguments.groupSuggestions(this.logic, executorState.dbExec()),
+                        PartyArguments.accountSuggestions(this.treasury, executorState.dbExec()),
                         executorState, messageContainer, this.partyNames),
                 new HistoryCommand(getServer(), paperApi, this.settings, messageContainer, this.partyNames),
                 new InfoCommand(paperApi,

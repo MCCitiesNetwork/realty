@@ -4,10 +4,10 @@ import io.github.md5sha256.realty.api.ExecutorState;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.api.RealtyPaperApi;
-import io.github.md5sha256.realty.command.util.PartyFlag;
-import io.github.md5sha256.realty.command.util.PartyFlags;
+import io.github.md5sha256.realty.command.util.PartyArguments;
 import io.github.md5sha256.realty.command.util.PartyNameParser;
 import io.github.md5sha256.realty.command.util.PartyResolver;
+import io.github.md5sha256.realty.command.util.PartyType;
 import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.util.PartyNames;
@@ -30,7 +30,7 @@ import java.util.Locale;
  * or takes money.
  *
  * <ul>
- *   <li>{@code /realty group map <group> <account> --government|--business|--system} — give the
+ *   <li>{@code /realty group map <group> <account>} — give the
  *       group an account, or change the one it has. Contracts that name the group keep naming it
  *       and use the new account from then on.</li>
  *   <li>{@code /realty group unmap <group>} — remove the group's account; refused while any
@@ -56,10 +56,9 @@ public record GroupCommandGroup(
                 .literal("group")
                 .permission("realty.command.group");
         return List.of(
-                // The type flag goes last: flags are read only after the arguments.
-                PartyFlags.addTo(base.literal("map")
-                                .required("group", StringParser.stringParser(), groupSuggestions)
-                                .required("account", PartyNameParser.partyName(), accountSuggestions))
+                base.literal("map")
+                        .required("group", StringParser.stringParser(), groupSuggestions)
+                        .required("account", PartyNameParser.partyName(), accountSuggestions)
                         .handler(this::executeMap)
                         .build(),
                 base.literal("unmap")
@@ -74,18 +73,9 @@ public record GroupCommandGroup(
 
     private void executeMap(@NotNull CommandContext<Source> ctx) {
         CommandSender sender = ctx.sender().source();
-        if (!(PartyFlags.read(ctx) instanceof PartyFlags.Read.One(PartyFlag flag))) {
-            sender.sendMessage(messages.messageFor(MessageKeys.PARTY_MULTIPLE_TYPE_FLAGS));
-            return;
-        }
-        // A group's account must be an account: neither a player nor another group.
-        if (flag == null || flag == PartyFlag.GROUP) {
-            sender.sendMessage(messages.messageFor(MessageKeys.GROUP_ACCOUNT_FLAG_REQUIRED));
-            return;
-        }
         String groupName = ctx.get("group");
         String accountName = ctx.get("account");
-        PartyFlags.resolveThen(partyResolver, executorState, messages, sender, accountName, flag, party -> {
+        PartyArguments.resolveThen(partyResolver, executorState, messages, sender, accountName, PartyType.ACCOUNTS, party -> {
             if (!(party instanceof Party.Account account)) {
                 throw new IllegalStateException(accountName + " did not resolve to an account");
             }

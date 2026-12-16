@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * What Brigadier makes of a party name given as {@code #<id>}; see {@link PartyNameParser}. The
+ * What Brigadier makes of a party name: {@code #<id>}, a prefixed name or a quoted name; see {@link PartyNameParser}. The
  * commands are shaped like the ones {@code Realty} registers, and the mappings are the ones it
  * registers.
  */
@@ -38,17 +38,17 @@ class PartyNameBrigadierTest {
             }
         };
         var realty = manager.commandBuilder("realty");
-        manager.command(PartyFlags.addTo(realty.literal("set").literal("landlord")
+        manager.command(realty.literal("set").literal("landlord")
                         .required("landlord", PartyNameParser.partyName())
-                        .optional("region", RegionOrFlagParser.of(StringParser.<Object>stringParser())))
+                        .optional("region", RegionOrFlagParser.of(StringParser.<Object>stringParser()))
                 .handler(ctx -> {}));
-        manager.command(PartyFlags.addTo(realty.literal("group").literal("map")
+        manager.command(realty.literal("group").literal("map")
                         .required("group", StringParser.stringParser())
-                        .required("account", PartyNameParser.partyName()))
+                        .required("account", PartyNameParser.partyName())
                 .handler(ctx -> {}));
-        manager.command(PartyFlags.addTo(realty.literal("list")
+        manager.command(realty.literal("list")
                         .optional("name", RegionOrFlagParser.of(PartyNameParser.<Object>partyName()))
-                        .flag(CommandFlag.builder("page").withComponent(IntegerParser.integerParser(1))))
+                        .flag(CommandFlag.builder("page").withComponent(IntegerParser.integerParser(1)))
                 .handler(ctx -> {}));
         // Shaped like /realty set duration: a region that is not a party name.
         manager.command(realty.literal("set").literal("duration")
@@ -70,13 +70,13 @@ class PartyNameBrigadierTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "realty set landlord #105545 sia1_10b --business",
-            "realty set landlord #105545 --business",
+            "realty set landlord #105545 sia1_10b",
+            "realty set landlord bus:#105545",
             "realty set landlord #105545",
             "realty set landlord Steve sia1_10b",
-            "realty group map mayors #105545 --government",
-            "realty list #105545 --business",
-            "realty list #105545 --page 2 --business",
+            "realty group map mayors gov:#105545",
+            "realty list bus:#105545",
+            "realty list #105545 --page 2",
             "realty list --page 2",
             "realty set landlord \"Acme Inc.\" sia1_10b",
             "realty set landlord bus:\"Acme Inc.\"",

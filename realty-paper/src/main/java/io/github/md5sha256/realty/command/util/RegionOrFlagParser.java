@@ -17,8 +17,8 @@ import java.util.concurrent.CompletableFuture;
 
 /**
  * An optional region argument that steps aside for a flag. Cloud reads flags only after the last
- * argument, so without this a command such as {@code /realty set landlord GovSecurity --government}
- * would take {@code --government} for the region. When the next word starts with {@code --}, this
+ * argument, so without this a command such as {@code /realty set landlord GovSecurity --now}
+ * would take {@code --now} for the region. When the next word starts with {@code --}, this
  * parser consumes nothing and yields an empty {@link Optional}, which the handler treats as "no
  * region given"; every other word goes to the delegate parser.
  *

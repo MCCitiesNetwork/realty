@@ -4,10 +4,10 @@ import io.github.md5sha256.realty.api.DurationFormatter;
 import io.github.md5sha256.realty.api.ExecutorState;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.RealtyPaperApi;
-import io.github.md5sha256.realty.command.util.PartyFlag;
-import io.github.md5sha256.realty.command.util.PartyFlags;
+import io.github.md5sha256.realty.command.util.PartyArguments;
 import io.github.md5sha256.realty.command.util.PartyNameParser;
 import io.github.md5sha256.realty.command.util.PartyResolver;
+import io.github.md5sha256.realty.command.util.PartyType;
 import io.github.md5sha256.realty.command.util.RegionOrFlagParser;
 import io.github.md5sha256.realty.database.entity.LeaseholdContractEntity;
 import io.github.md5sha256.realty.database.entity.RealtyRegionEntity;
@@ -31,17 +31,16 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Function;
 
 /**
- * Handles {@code /realty list [owned|authority|landlord|rented] [name] [--page <n>] [type flag]} and
+ * Handles {@code /realty list [owned|authority|landlord|rented] [name] [--page <n>]} and
  * {@code /realty me}.
  *
- * <p>Without a name the sender's own regions are listed. A name is a player, or with
- * {@code --government}, {@code --business}, {@code --system} or {@code --group} an account or a
- * mapped group, resolved as every other command resolves a party. Flags come after the name.</p>
+ * <p>Without a name the sender's own regions are listed. A name is a player, an account or a mapped
+ * group, resolved as every other command resolves a party, so {@code gov:Interior} or
+ * {@code "Acme Inc."} work here too. Flags come after the name.</p>
  *
  * <p>Permission: {@code realty.command.list}.</p>
  */
@@ -85,13 +84,13 @@ public record ListCommand(
                     .build();
 
     /**
-     * Who is listed, and the name and type flag the page links repeat.
+     * Who is listed, and the name the page links repeat as it was typed.
      *
      * @param playerName how the sender is shown when listing their own regions; {@code null} when a
      *                   name was given, whose display form is looked up off the main thread
      */
     private record Target(@NotNull Party party, @Nullable String playerName,
-                          @Nullable String name, @Nullable PartyFlag flag) {}
+                          @Nullable String name) {}
 
     @Override
     public @NotNull List<Command<? extends Source>> commands(@NotNull Command.Builder<Source> builder) {
@@ -106,7 +105,7 @@ public record ListCommand(
                     Player player = ctx.sender().source();
                     int page = ctx.flags().getValue(PAGE_FLAG, 1);
                     listRegions(player, new Target(Party.personal(player.getUniqueId()), player.getName(),
-                            null, null), null, page);
+                            null), null, page);
                 })
                 .build();
         List<Command<? extends Source>> commands = new ArrayList<>();
@@ -124,36 +123,26 @@ public record ListCommand(
      * {@code --page}.
      */
     private @NotNull Command.Builder<Source> withName(@NotNull Command.Builder<Source> builder) {
-        return PartyFlags.addTo(builder
+        return builder
                 .optional("name", RegionOrFlagParser.of(PartyNameParser.<Source>partyName()), partySuggestions)
-                .flag(PAGE_FLAG));
+                .flag(PAGE_FLAG);
     }
 
     private void execute(@NotNull CommandContext<Source> ctx, @Nullable Category category) {
         CommandSender sender = ctx.sender().source();
         int page = ctx.flags().getValue(PAGE_FLAG, 1);
-        if (!(PartyFlags.read(ctx) instanceof PartyFlags.Read.One(PartyFlag flag))) {
-            sender.sendMessage(messages.messageFor(MessageKeys.PARTY_MULTIPLE_TYPE_FLAGS));
-            return;
-        }
         String name = ctx.<Optional<String>>optional("name").flatMap(Function.identity()).orElse(null);
         if (name == null) {
-            if (flag != null) {
-                sender.sendMessage(messages.messageFor(MessageKeys.PARTY_TYPE_FLAG_WITHOUT_NAME,
-                        Placeholder.unparsed("usage", "/realty list" + (category != null ? " " + category.literal : "")
-                                + " <name> --" + flag.name().toLowerCase(Locale.ROOT))));
-                return;
-            }
             if (!(sender instanceof Player player)) {
                 sender.sendMessage(messages.messageFor(MessageKeys.LIST_PLAYERS_ONLY));
                 return;
             }
             listRegions(sender, new Target(Party.personal(player.getUniqueId()), player.getName(),
-                    null, null), category, page);
+                    null), category, page);
             return;
         }
-        PartyFlags.resolveThen(partyResolver, executorState, messages, sender, name, flag, party ->
-                listRegions(sender, new Target(party, null, name, flag), category, page));
+        PartyArguments.resolveThen(partyResolver, executorState, messages, sender, name, PartyType.ALL, party ->
+                listRegions(sender, new Target(party, null, name), category, page));
     }
 
     /**
@@ -308,7 +297,7 @@ public record ListCommand(
 
     private @NotNull Component buildNavComponent(@NotNull String key, @NotNull Target target,
                                                  @Nullable String category, int targetPage) {
-        return pageLink(messages, key, category, target.name(), target.flag(), targetPage);
+        return pageLink(messages, key, category, target.name(), targetPage);
     }
 
     /** The line above the regions of one part, such as {@code Freehold authority:}. */
@@ -325,10 +314,10 @@ public record ListCommand(
         return messages.messageFor(MessageKeys.LIST_HEADER, Placeholder.unparsed("player", shownName));
     }
 
-    /** A page link repeats the name and the type flag it was given; flags follow the name. */
+    /** A page link repeats the name as it was typed, prefix and quotes included; flags follow the name. */
     static @NotNull Component pageLink(@NotNull MessageContainer messages, @NotNull String key,
                                        @Nullable String category, @Nullable String name,
-                                       @Nullable PartyFlag flag, int targetPage) {
+                                       int targetPage) {
         StringBuilder command = new StringBuilder("/realty list");
         if (category != null) {
             command.append(' ').append(category);
@@ -337,9 +326,6 @@ public record ListCommand(
             command.append(' ').append(name);
         }
         command.append(" --page ").append(targetPage);
-        if (flag != null) {
-            command.append(" --").append(flag.name().toLowerCase(Locale.ROOT));
-        }
         // The name is as the sender typed it, so it goes into the click event as plain text.
         return messages.commandLink(key, command.toString());
     }

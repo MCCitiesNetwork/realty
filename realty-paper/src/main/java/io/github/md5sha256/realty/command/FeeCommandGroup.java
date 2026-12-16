@@ -10,10 +10,10 @@ import io.github.md5sha256.realty.api.event.RealtyNotificationEvent;
 import io.github.md5sha256.realty.auth.ActorContexts;
 import io.github.md5sha256.realty.command.util.FeeQuoteFormatter;
 import io.github.md5sha256.realty.command.util.ParseBounds;
-import io.github.md5sha256.realty.command.util.PartyFlag;
-import io.github.md5sha256.realty.command.util.PartyFlags;
+import io.github.md5sha256.realty.command.util.PartyArguments;
 import io.github.md5sha256.realty.command.util.PartyNameParser;
 import io.github.md5sha256.realty.command.util.PartyResolver;
+import io.github.md5sha256.realty.command.util.PartyType;
 import io.github.md5sha256.realty.command.util.RegionOrFlagParser;
 import io.github.md5sha256.realty.command.util.WorldGuardRegionResolver;
 import io.github.md5sha256.realty.event.RealtyEventDispatch;
@@ -51,8 +51,8 @@ import java.util.logging.Logger;
  *   <li>{@code /realty fee set <percent> <buyer|seller> [region] [--authority]}</li>
  *   <li>{@code /realty fee remove [region] [--authority]}</li>
  *   <li>{@code /realty fee list [region]}</li>
- *   <li>{@code /realty fee approve <recipient> [region] [type flag]}</li>
- *   <li>{@code /realty fee reject <recipient> [region] [type flag]}</li>
+ *   <li>{@code /realty fee approve <recipient> [region]}</li>
+ *   <li>{@code /realty fee reject <recipient> [region]}</li>
  * </ul>
  *
  * <p>{@code --authority} pays the fee to the region's authority instead of the player.</p>
@@ -95,16 +95,16 @@ public record FeeCommandGroup(
                         .optional("region", RegionOrFlagParser.regionOrFlag())
                         .handler(this::executeList)
                         .build(),
-                PartyFlags.addTo(base.literal("approve")
+                base.literal("approve")
                                 .permission("realty.command.fee.approve")
                                 .required("recipient", PartyNameParser.partyName(), partySuggestions)
-                                .optional("region", RegionOrFlagParser.regionOrFlag()))
+                                .optional("region", RegionOrFlagParser.regionOrFlag())
                         .handler(ctx -> executeResolve(ctx, true))
                         .build(),
-                PartyFlags.addTo(base.literal("reject")
+                base.literal("reject")
                                 .permission("realty.command.fee.reject")
                                 .required("recipient", PartyNameParser.partyName(), partySuggestions)
-                                .optional("region", RegionOrFlagParser.regionOrFlag()))
+                                .optional("region", RegionOrFlagParser.regionOrFlag())
                         .handler(ctx -> executeResolve(ctx, false))
                         .build()
         );
@@ -250,10 +250,6 @@ public record FeeCommandGroup(
             ctx.sender().source().sendMessage(messages.messageFor(MessageKeys.COMMON_PLAYERS_ONLY));
             return;
         }
-        if (!(PartyFlags.read(ctx) instanceof PartyFlags.Read.One(PartyFlag flag))) {
-            sender.sendMessage(messages.messageFor(MessageKeys.PARTY_MULTIPLE_TYPE_FLAGS));
-            return;
-        }
         String recipientName = ctx.get("recipient");
         WorldGuardRegion region = regionOf(ctx, sender);
         if (region == null) {
@@ -261,7 +257,7 @@ public record FeeCommandGroup(
             return;
         }
         String regionId = region.region().getId();
-        PartyFlags.resolveThen(partyResolver, executorState, messages, sender, recipientName, flag, recipient ->
+        PartyArguments.resolveThen(partyResolver, executorState, messages, sender, recipientName, PartyType.ALL, recipient ->
                 CompletableFuture.supplyAsync(() -> actors.forRegion(sender, false, region), executorState.dbExec())
                         .thenComposeAsync(actor -> approve
                                 ? api.approveFee(region, actor, recipient)

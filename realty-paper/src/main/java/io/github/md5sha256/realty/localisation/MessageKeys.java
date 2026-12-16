@@ -23,8 +23,6 @@ public final class MessageKeys {
     public static final String PARTY_REQUIRES_AUTHORIZATION = "party.requires-authorization";
     public static final String PARTY_REQUIRES_TREASURY = "party.requires-treasury";
     public static final String PARTY_GROUP_NOT_MAPPED = "party.group-not-mapped";
-    public static final String PARTY_MULTIPLE_TYPE_FLAGS = "party.multiple-type-flags";
-    public static final String PARTY_TYPE_FLAG_WITHOUT_NAME = "party.type-flag-without-name";
     public static final String PARTY_NOT_ALLOWED_TO_REASSIGN = "party.not-allowed-to-reassign";
     public static final String PARTY_NOT_ALLOWED_TO_ASSIGN = "party.not-allowed-to-assign";
     public static final String PARTY_UNKNOWN_PREFIX = "party.unknown-prefix";
@@ -42,7 +40,6 @@ public final class MessageKeys {
     public static final String GROUP_STILL_IN_USE = "group.still-in-use";
     public static final String GROUP_LIST_ENTRY = "group.list-entry";
     public static final String GROUP_LIST_EMPTY = "group.list-empty";
-    public static final String GROUP_ACCOUNT_FLAG_REQUIRED = "group.account-flag-required";
     public static final String GROUP_ACCOUNT_REQUIRED = "group.account-required";
 
     // accept-offer

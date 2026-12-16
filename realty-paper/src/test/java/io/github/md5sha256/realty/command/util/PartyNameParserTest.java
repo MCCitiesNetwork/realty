@@ -21,7 +21,7 @@ class PartyNameParserTest {
             `"Acme Inc." plot1`       | `"Acme Inc."`       | ` plot1`
             `bus:"Acme Inc." plot1`   | `bus:"Acme Inc."`   | ` plot1`
             `Acme plot1`              | `Acme`              | ` plot1`
-            `#105545 --business`      | `#105545`           | ` --business`
+            `#105545 --now`           | `#105545`           | ` --now`
             `"Acme Inc.`              | `"Acme Inc.`        | ``
             `"Acme"x plot1`           | `"Acme"x`           | ` plot1`
             `"Acme Inc." --page 2`    | `"Acme Inc."`       | ` --page 2`
