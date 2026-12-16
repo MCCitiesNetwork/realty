@@ -198,9 +198,11 @@ All in `realty-paper`, package `io.github.md5sha256.realty.command.util` unless 
   `accountSuggestions`, `groupSuggestions`, `resolveOrDefault`, `resolveThen` and `refusal`. It
   loses `addTo`, `read` and `Read`. `resolveOrDefault` and `resolveThen` lose their `PartyFlag`
   parameter. `resolveOrDefault` loses the type-flag-without-name branch.
-- **Suggestions** offer the prefixed forms: players bare, the sender's accounts as `gov:Name`,
-  `bus:Name` or `sys:Name`, and groups as `grp:name`. A name with a space is offered quoted
-  (`bus:"Acme Inc."`). An account with a blank display name is offered as `gov:#id` and so on.
+- **Suggestions** offer players by name, and the sender's accounts and mapped groups both by their
+  bare name and prefixed: `Interior` and `gov:Interior`, `"Acme Inc."` and `bus:"Acme Inc."`,
+  `mayors` and `grp:mayors`. The bare name is the one to use unless another party has it; the
+  prefixed form settles that case. A text already offered (a player and an account of the same
+  name) is offered once. An account with a blank display name is offered as `gov:#id` and so on.
   `accountSuggestions` offers only the account forms.
 - **`DefaultParties`** (`realty-paper/.../settings/DefaultParties.java`) builds a `PartyName` from
   `name`, `uuid` and `type` and calls the new `resolve`. The rule that a business or system default

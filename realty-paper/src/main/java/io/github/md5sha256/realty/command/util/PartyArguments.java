@@ -23,6 +23,7 @@ import org.incendo.cloud.suggestion.SuggestionProvider;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -52,8 +53,10 @@ public final class PartyArguments {
     }
 
     /**
-     * Online players first, then the sender's accounts, then mapped groups, each in the form that
-     * names it: {@code Steve}, {@code gov:Interior}, {@code bus:"Acme Inc."}, {@code grp:mayors}.
+     * Online players first, then the sender's accounts, then mapped groups: each by its bare name
+     * and, for accounts and groups, also prefixed with its type, such as {@code Steve},
+     * {@code Interior}, {@code gov:Interior}, {@code "Acme Inc."}, {@code bus:"Acme Inc."},
+     * {@code mayors}, {@code grp:mayors}.
      * The accounts and groups are looked up on {@code lookupExecutor}, because both lookups do
      * blocking I/O.
      */
@@ -76,12 +79,9 @@ public final class PartyArguments {
         return (ctx, input) -> {
             List<Suggestion> players = onlinePlayers();
             UUID senderId = ctx.sender().source() instanceof Player player ? player.getUniqueId() : null;
-            return CompletableFuture.supplyAsync(() -> {
-                List<Suggestion> all = new ArrayList<>(players);
-                all.addAll(accountsOf(treasury, senderId));
-                all.addAll(mappedGroups(backend));
-                return all;
-            }, lookupExecutor).exceptionally(_ -> players);
+            return CompletableFuture.supplyAsync(
+                    () -> combined(players, accountsOf(treasury, senderId), mappedGroups(backend)),
+                    lookupExecutor).exceptionally(_ -> players);
         };
     }
 
@@ -121,8 +121,10 @@ public final class PartyArguments {
     }
 
     /**
-     * The sender's non-personal, non-archived accounts, prefixed with their type. An account with no
-     * display name is offered by its id, as {@code gov:#12}.
+     * The sender's non-personal, non-archived accounts, each by its bare name and prefixed with its
+     * type: {@code Interior}, {@code gov:Interior}. A bare name resolves when nothing else has it, and
+     * the prefixed form when something does. An account with no display name is offered by its id,
+     * as {@code gov:#12}.
      */
     static @NotNull List<Suggestion> accountsOf(@NotNull TreasuryApi treasury, @Nullable UUID senderId) {
         if (senderId == null) {
@@ -135,17 +137,40 @@ public final class PartyArguments {
             }
             PartyType type = PartyType.of(AccountKind.valueOf(account.getAccountType().name()));
             String name = account.getDisplayName();
-            accounts.add(Suggestion.suggestion(name == null || name.isBlank()
-                    ? type.prefix() + ":#" + account.getAccountId()
-                    : type.typed(name)));
+            if (name == null || name.isBlank()) {
+                accounts.add(Suggestion.suggestion(type.prefix() + ":#" + account.getAccountId()));
+            } else {
+                accounts.add(Suggestion.suggestion(PartyName.quoteIfNeeded(name)));
+                accounts.add(Suggestion.suggestion(type.typed(name)));
+            }
         }
         return accounts;
     }
 
+    /** Mapped groups, each by its bare name and as {@code grp:<name>}. */
     static @NotNull List<Suggestion> mappedGroups(@NotNull RealtyBackend backend) {
-        return backend.listGroupMappings().stream()
-                .map(mapping -> Suggestion.suggestion(PartyType.GROUP.typed(mapping.group().groupName())))
-                .toList();
+        List<Suggestion> groups = new ArrayList<>();
+        for (var mapping : backend.listGroupMappings()) {
+            String name = mapping.group().groupName();
+            groups.add(Suggestion.suggestion(PartyName.quoteIfNeeded(name)));
+            groups.add(Suggestion.suggestion(PartyType.GROUP.typed(name)));
+        }
+        return groups;
+    }
+
+    /** The lists in order, each text once: a player and an account of the same name share one bare entry. */
+    @SafeVarargs
+    static @NotNull List<Suggestion> combined(@NotNull List<Suggestion>... lists) {
+        Set<String> seen = new HashSet<>();
+        List<Suggestion> all = new ArrayList<>();
+        for (List<Suggestion> list : lists) {
+            for (Suggestion suggestion : list) {
+                if (seen.add(suggestion.suggestion())) {
+                    all.add(suggestion);
+                }
+            }
+        }
+        return all;
     }
 
     /**

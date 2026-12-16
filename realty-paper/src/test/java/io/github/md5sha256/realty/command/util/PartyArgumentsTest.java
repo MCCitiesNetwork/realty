@@ -184,7 +184,7 @@ class PartyArgumentsTest {
     // --- Suggestions ---
 
     @Test
-    void accountSuggestions_arePrefixed() {
+    void accountSuggestions_areBareAndPrefixed() {
         UUID senderId = UUID.randomUUID();
         TreasuryApi treasury = mock(TreasuryApi.class);
         when(treasury.getAccountsByMember(senderId)).thenReturn(List.of(
@@ -194,17 +194,26 @@ class PartyArgumentsTest {
                 account(4, AccountType.PERSONAL, "Steve"),
                 account(5, AccountType.GOVERNMENT, "Old").withArchived(true)));
 
-        assertEquals(List.of("gov:Interior", "bus:\"Acme Inc.\"", "sys:#3"),
+        assertEquals(List.of("Interior", "gov:Interior", "\"Acme Inc.\"", "bus:\"Acme Inc.\"", "sys:#3"),
                 PartyArguments.accountsOf(treasury, senderId).stream().map(Suggestion::suggestion).toList());
     }
 
     @Test
-    void groupSuggestions_arePrefixed() {
+    void groupSuggestions_areBareAndPrefixed() {
         RealtyBackend backend = mock(RealtyBackend.class);
         when(backend.listGroupMappings()).thenReturn(List.of(
                 new GroupMapping(Party.group("mayors", 1, AccountKind.GOVERNMENT), 0)));
 
-        assertEquals(List.of("grp:mayors"),
+        assertEquals(List.of("mayors", "grp:mayors"),
                 PartyArguments.mappedGroups(backend).stream().map(Suggestion::suggestion).toList());
+    }
+
+    @Test
+    void combined_dropsADuplicateName() {
+        List<Suggestion> players = List.of(Suggestion.suggestion("Steve"));
+        List<Suggestion> accounts = List.of(Suggestion.suggestion("Steve"), Suggestion.suggestion("gov:Steve"));
+
+        assertEquals(List.of("Steve", "gov:Steve"),
+                PartyArguments.combined(players, accounts).stream().map(Suggestion::suggestion).toList());
     }
 }
