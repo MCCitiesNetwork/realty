@@ -17,6 +17,7 @@ import io.github.md5sha256.realty.command.util.DurationParser;
 import io.github.md5sha256.realty.command.util.ExtensionCap;
 import io.github.md5sha256.realty.command.util.ParseBounds;
 import io.github.md5sha256.realty.command.util.PartyArguments;
+import io.github.md5sha256.realty.command.util.PartyName;
 import io.github.md5sha256.realty.command.util.PartyResolver;
 import io.github.md5sha256.realty.command.util.SubregionSelectionValidator;
 import io.github.md5sha256.realty.command.util.WorldEditSelections;
@@ -53,7 +54,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * and {@code /realty create freehold <name> [--price <price>] [--titleholder <name>] [--authority <name>]}.
  *
  * <p>The {@code --landlord} of a leasehold or the {@code --authority} of a freehold may be a player, an
- * account or a group, named as {@link io.github.md5sha256.realty.command.util.PartyName} reads it, such
+ * account or a group, named as {@link PartyName} reads it, such
  * as {@code gov:Interior}. Without the flag, the default from settings.yml is used.</p>
  *
  * <p>Creates a new WorldGuard region from the player's WorldEdit selection, then registers it in Realty.</p>

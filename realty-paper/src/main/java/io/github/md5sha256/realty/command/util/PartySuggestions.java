@@ -4,7 +4,7 @@ import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.database.entity.GroupMapping;
 import io.github.md5sha256.realty.economy.TreasuryAccountKinds;
-import io.github.md5sha256.realty.util.ExpiringCache;
+import io.github.md5sha256.realty.util.ExpiringReads;
 import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.model.economy.Account;
 import org.bukkit.Server;
@@ -26,7 +26,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 /**
@@ -57,8 +56,8 @@ public final class PartySuggestions {
     private final TreasuryApi treasury;
     private final RealtyBackend backend;
     private final Executor lookupExecutor;
-    private final ExpiringCache<UUID, CompletableFuture<List<Suggestion>>> accounts;
-    private final ExpiringCache<String, CompletableFuture<List<Suggestion>>> groups;
+    private final ExpiringReads<UUID, List<Suggestion>> accounts;
+    private final ExpiringReads<String, List<Suggestion>> groups;
 
     /** @param treasury {@code null} without Treasury, when only players can be parties */
     public PartySuggestions(@NotNull Server server, @Nullable TreasuryApi treasury, @NotNull RealtyBackend backend,
@@ -67,8 +66,8 @@ public final class PartySuggestions {
         this.treasury = treasury;
         this.backend = backend;
         this.lookupExecutor = lookupExecutor;
-        this.accounts = new ExpiringCache<>(clock, TTL);
-        this.groups = new ExpiringCache<>(clock, TTL);
+        this.accounts = new ExpiringReads<>(clock, TTL);
+        this.groups = new ExpiringReads<>(clock, TTL);
     }
 
     /** Players first, then the sender's accounts, then mapped groups, for an argument of any type. */
@@ -95,30 +94,8 @@ public final class PartySuggestions {
         return (ctx, input) -> mappedGroups();
     }
 
-    /**
-     * The value kept for {@code key}, or a read started on the lookup executor and kept while it is
-     * in progress and after. A read that fails is dropped, and gives no suggestions.
-     */
-    private <K> @NotNull CompletableFuture<List<Suggestion>> cached(
-            @NotNull ExpiringCache<K, CompletableFuture<List<Suggestion>>> cache, @NotNull K key,
-            @NotNull Supplier<List<Suggestion>> read) {
-        AtomicReference<CompletableFuture<List<Suggestion>>> started = new AtomicReference<>();
-        CompletableFuture<List<Suggestion>> kept = cache.getOrStart(key, _ -> {
-            CompletableFuture<List<Suggestion>> reading = CompletableFuture.supplyAsync(read, lookupExecutor);
-            started.set(reading);
-            return reading.exceptionally(_ -> List.of());
-        });
-        // Only the request that started the read drops it if it fails. This runs after getOrStart
-        // returns, as a read that has already failed would otherwise be dropped before it is kept.
-        CompletableFuture<List<Suggestion>> reading = started.get();
-        if (reading != null) {
-            reading.whenComplete((_, failure) -> {
-                if (failure != null) {
-                    cache.remove(key, kept);
-                }
-            });
-        }
-        return kept;
+    private @NotNull CompletableFuture<List<Suggestion>> read(@NotNull Supplier<List<Suggestion>> read) {
+        return CompletableFuture.supplyAsync(read, lookupExecutor);
     }
 
     private static @Nullable UUID senderId(@NotNull CommandContext<Source> ctx) {
@@ -139,7 +116,7 @@ public final class PartySuggestions {
     @NotNull CompletableFuture<List<Suggestion>> accountsOf(@Nullable UUID sender) {
         return sender == null
                 ? CompletableFuture.completedFuture(List.of())
-                : cached(accounts, sender, () -> readAccounts(sender));
+                : accounts.get(sender, _ -> read(() -> readAccounts(sender)), List.of());
     }
 
     private @NotNull List<Suggestion> readAccounts(@NotNull UUID sender) {
@@ -161,7 +138,7 @@ public final class PartySuggestions {
     }
 
     @NotNull CompletableFuture<List<Suggestion>> mappedGroups() {
-        return cached(groups, ALL_GROUPS, this::readGroups);
+        return groups.get(ALL_GROUPS, _ -> read(this::readGroups), List.of());
     }
 
     private @NotNull List<Suggestion> readGroups() {

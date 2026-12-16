@@ -696,10 +696,6 @@ public final class Realty extends JavaPlugin {
         }
     }
 
-    /**
-     * Resolves the default parties in the background, because a name or an account is looked up
-     * in Treasury and the database. Until it finishes, the commands that need a default refuse.
-     */
     /** The default parties, or none when resolving them fails, which is logged. */
     private @NotNull DefaultParties resolveOrUnresolved(@NotNull Settings current, @NotNull PartyResolver resolver) {
         try {
@@ -710,6 +706,10 @@ public final class Realty extends JavaPlugin {
         }
     }
 
+    /**
+     * Resolves the default parties in the background, because a name or an account is looked up
+     * in Treasury and the database. Until it finishes, the commands that need a default refuse.
+     */
     private void resolveDefaultParties() {
         Settings current = this.settings.get();
         PartyResolver resolver = this.partyResolver;
@@ -842,10 +842,8 @@ public final class Realty extends JavaPlugin {
                         + " are kept", ex);
                 return;
             }
-            boolean newest = this.levyCompiles.applyIfNewest(ticket, () -> {
-                this.levyCatalog.set(compiled.catalog());
-                return true;
-            }).orElse(false);
+            boolean newest = this.levyCompiles.applyIfNewest(ticket,
+                    () -> this.levyCatalog.getAndSet(compiled.catalog())).isPresent();
             if (!newest || !report) {
                 return;
             }

@@ -19,7 +19,7 @@ import java.util.function.Function;
  * <p>{@link #get} loads a value outside any lock, because loading does I/O: two threads that miss
  * the same key at once both load it, and the later value is kept. {@link #getOrStart} makes a
  * value under the key's lock instead, for a value that is cheap to make, such as a future for a
- * read it starts: two threads that miss at once then share one. Expired entries are dropped when a
+ * read it starts: two threads that miss at once then share one. {@link ExpiringReads} uses it. Expired entries are dropped when a
  * value is loaded, at most once per lifetime of a value, so that keys nobody asks for again do not
  * accumulate and a miss does not scan the whole cache.</p>
  *
@@ -58,7 +58,7 @@ public final class ExpiringCache<K, V> {
      *
      * @return the value kept for {@code key}, or the one {@code start} gives, which is then kept
      */
-    public V getOrStart(@NotNull K key, @NotNull Function<? super K, ? extends V> start) {
+    V getOrStart(@NotNull K key, @NotNull Function<? super K, ? extends V> start) {
         Instant now = clock.instant();
         Entry<V> entry = entries.get(key);
         if (isFresh(entry, now)) {
@@ -70,7 +70,7 @@ public final class ExpiringCache<K, V> {
     }
 
     /** Drops the value kept for {@code key} if it is {@code value}, such as a read that failed. */
-    public void remove(@NotNull K key, V value) {
+    void remove(@NotNull K key, V value) {
         entries.computeIfPresent(key, (k, entry) -> Objects.equals(entry.value(), value) ? null : entry);
     }
 

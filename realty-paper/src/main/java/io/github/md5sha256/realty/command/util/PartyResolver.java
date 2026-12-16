@@ -15,6 +15,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
@@ -84,10 +85,7 @@ public final class PartyResolver {
         if (treasury == null && type != PartyType.PLAYER) {
             return new PartyRefusal(MessageKeys.PARTY_REQUIRES_TREASURY, name);
         }
-        return resolveOne(type, name, new Lookups(sender));
-    }
-
-    private @NotNull Resolution resolveOne(@NotNull PartyType type, @NotNull String name, @NotNull Lookups lookups) {
+        Lookups lookups = new Lookups(sender);
         Resolution found = find(type, name, lookups, true);
         return found != null ? found : notFound(type, name, lookups);
     }
@@ -134,9 +132,10 @@ public final class PartyResolver {
             }
             case GOVERNMENT -> found(treasury.getGovernmentAccountByName(name), AccountKind.GOVERNMENT, name,
                     includeArchived);
-            case BUSINESS -> lookups.firms == null
+            case BUSINESS -> searchesOwnAccounts(type, lookups)
                     ? findOwn(name, AccountKind.BUSINESS, lookups, includeArchived)
-                    : found(firmAccount(lookups.firms, name), AccountKind.BUSINESS, name, includeArchived);
+                    : found(firmAccount(Objects.requireNonNull(lookups.firms), name), AccountKind.BUSINESS, name,
+                            includeArchived);
             case SYSTEM -> findOwn(name, AccountKind.SYSTEM, lookups, includeArchived);
             case GROUP -> {
                 Party.Group group = backend.findGroupParty(name);
@@ -174,13 +173,13 @@ public final class PartyResolver {
         if (account == null || account.isArchived() && !includeArchived) {
             return null;
         }
-        return checkAccount(account, kind, name);
+        return checkKind(account, kind, name, Party.account(account.getAccountId(), kind));
     }
 
     private @Nullable Resolution findOwn(@NotNull String name, @NotNull AccountKind kind, @NotNull Lookups lookups,
                                          boolean includeArchived) {
         List<Account> matches = lookups.ownAccounts().stream()
-                .filter(account -> TreasuryAccountKinds.of(account.getAccountType()).equals(Optional.of(kind)))
+                .filter(account -> TreasuryAccountKinds.is(account.getAccountType(), kind))
                 .filter(account -> name.equalsIgnoreCase(account.getDisplayName()))
                 .filter(account -> includeArchived || !account.isArchived())
                 .toList();
@@ -190,7 +189,9 @@ public final class PartyResolver {
         if (matches.size() > 1) {
             return refused(MessageKeys.PARTY_ACCOUNT_AMBIGUOUS, name, PartyType.of(kind));
         }
-        return checkAccount(matches.getFirst(), kind, name);
+        // Only accounts of the kind were kept, so only whether it can hold a role is left to check.
+        Account account = matches.getFirst();
+        return checkAvailable(account, name, Party.account(account.getAccountId(), kind));
     }
 
     private @NotNull Resolution notFound(@NotNull PartyType type, @NotNull String name, @NotNull Lookups lookups) {
@@ -245,15 +246,10 @@ public final class PartyResolver {
         return checkKind(account, group.accountKind(), name, group);
     }
 
-    private @NotNull Resolution checkAccount(@NotNull Account account, @NotNull AccountKind wanted,
-                                             @NotNull String name) {
-        return checkKind(account, wanted, name, Party.account(account.getAccountId(), wanted));
-    }
-
     /** @return {@code party}, unless the account is not of {@code wanted} or cannot hold a role */
     private static @NotNull Resolution checkKind(@NotNull Account account, @NotNull AccountKind wanted,
                                                  @NotNull String name, @NotNull Party party) {
-        if (!TreasuryAccountKinds.of(account.getAccountType()).equals(Optional.of(wanted))) {
+        if (!TreasuryAccountKinds.is(account.getAccountType(), wanted)) {
             return refused(MessageKeys.PARTY_TYPE_MISMATCH, name, PartyType.of(wanted));
         }
         return checkAvailable(account, name, party);

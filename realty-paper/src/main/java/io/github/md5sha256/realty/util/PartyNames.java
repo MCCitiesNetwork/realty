@@ -54,7 +54,7 @@ public final class PartyNames {
     }
 
     public static @NotNull String group(@NotNull String groupName) {
-        return groupName + " (group)";
+        return groupName + " (" + PartyType.GROUP.typeName() + ")";
     }
 
     private @NotNull String accountName(int accountId) {

@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.command.util;
 
+import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.localisation.MessageKeys;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -31,6 +32,11 @@ public sealed interface PartyName extends ParsedPartyName
         public @NotNull String shown() {
             return name;
         }
+
+        @Override
+        public @NotNull String typed() {
+            return quoteIfNeeded(name);
+        }
     }
 
     record Typed(@NotNull PartyType type, @NotNull String name) implements PartyName {
@@ -38,12 +44,22 @@ public sealed interface PartyName extends ParsedPartyName
         public @NotNull String shown() {
             return name;
         }
+
+        @Override
+        public @NotNull String typed() {
+            return type.typed(name);
+        }
     }
 
     record Id(int accountId) implements PartyName {
         @Override
         public @NotNull String shown() {
             return "#" + accountId;
+        }
+
+        @Override
+        public @NotNull String typed() {
+            return shown();
         }
     }
 
@@ -60,10 +76,31 @@ public sealed interface PartyName extends ParsedPartyName
         public @NotNull String shown() {
             return "#" + accountId;
         }
+
+        @Override
+        public @NotNull String typed() {
+            return type.typedId(accountId);
+        }
     }
 
     /** How the name shows in a refusal: the name, or {@code #<id>}. */
     @NotNull String shown();
+
+    /** What a sender types for this name, which {@link #parse} reads back as it: {@code bus:"Acme Inc."}. */
+    @NotNull String typed();
+
+    /**
+     * The name that one lookup finds {@code party} by: the inverse of resolving it. An account is
+     * named by its type and id, a group by its name, and a player by {@code playerName}, as a
+     * {@link Party.Personal} holds only the player's id.
+     */
+    static @NotNull PartyName of(@NotNull Party party, @NotNull String playerName) {
+        return switch (party) {
+            case Party.Account account -> new TypedId(PartyType.of(account.kind()), account.accountId());
+            case Party.Group group -> new Typed(PartyType.GROUP, group.groupName());
+            case Party.Personal _ -> new Typed(PartyType.PLAYER, playerName);
+        };
+    }
 
     /** Parses what a sender typed. Does no I/O. */
     static @NotNull ParsedPartyName parse(@NotNull String typed) {
@@ -104,9 +141,14 @@ public sealed interface PartyName extends ParsedPartyName
         return close < 0 ? remaining.length() : nextWhitespace(remaining, close + 1);
     }
 
-    /** Wraps {@code name} in quotes when it has a space, so that it can be typed as one argument. */
+    /**
+     * Wraps {@code name} in quotes when it would not read back as that name unquoted: when it has a
+     * space, which ends an argument; a {@code :}, which would make what is before it a prefix; or a
+     * leading {@code #}, which would make it an id.
+     */
     static @NotNull String quoteIfNeeded(@NotNull String name) {
-        return name.contains(" ") ? "\"" + name + "\"" : name;
+        boolean plain = name.chars().noneMatch(c -> Character.isWhitespace(c) || c == ':') && !name.startsWith("#");
+        return plain ? name : "\"" + name + "\"";
     }
 
     /** Where the colon that ends a prefix is, or -1 when there is no prefix. */

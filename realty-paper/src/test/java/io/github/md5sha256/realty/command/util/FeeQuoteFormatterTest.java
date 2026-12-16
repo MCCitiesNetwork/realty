@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.command.util;
 
+import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.localisation.ShippedMessages;
 import io.github.md5sha256.realty.api.FeeLine;
 import io.github.md5sha256.realty.api.FeeQuote;
@@ -97,7 +98,7 @@ class FeeQuoteFormatterTest {
 
         assertEquals(1, agentFees.size(), agentFees.toString());
         assertEquals(agent, agentFees.getFirst().recipient());
-        String line = PlainText.plain(MESSAGES.messageFor(io.github.md5sha256.realty.localisation.MessageKeys.FEES_BREAKDOWN_AGENT_IF_ACCEPTS,
+        String line = PlainText.plain(MESSAGES.messageFor(MessageKeys.FEES_BREAKDOWN_AGENT_IF_ACCEPTS,
                 net.kyori.adventure.text.minimessage.tag.resolver.Placeholder.unparsed("agent", "Servalot"),
                 net.kyori.adventure.text.minimessage.tag.resolver.Placeholder.unparsed("side", "seller"),
                 net.kyori.adventure.text.minimessage.tag.resolver.Placeholder.unparsed("percent", "3%")));

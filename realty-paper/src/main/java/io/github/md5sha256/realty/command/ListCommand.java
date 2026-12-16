@@ -322,14 +322,9 @@ public record ListCommand(
      * @param typed what the sender typed, which named {@code party}
      */
     static @NotNull String linkName(@NotNull Party party, @NotNull String typed) {
-        return switch (party) {
-            case Party.Account account -> PartyType.of(account.kind()).typedId(account.accountId());
-            case Party.Group group -> PartyType.GROUP.typed(group.groupName());
-            // A player is named by name, which is the name the sender typed, with or without plr:.
-            case Party.Personal _ -> PartyName.parse(typed) instanceof PartyName name
-                    ? PartyType.PLAYER.typed(name.shown())
-                    : typed;
-        };
+        // A player was found by the name typed, with or without plr:; a Party.Personal holds only its id.
+        String playerName = PartyName.parse(typed) instanceof PartyName name ? name.shown() : typed;
+        return PartyName.of(party, playerName).typed();
     }
 
     /** A page link repeats the name, prefix and quotes included; flags follow the name. */
