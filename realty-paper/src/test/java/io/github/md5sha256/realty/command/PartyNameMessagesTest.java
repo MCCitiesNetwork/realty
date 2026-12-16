@@ -23,7 +23,11 @@ class PartyNameMessagesTest {
             MessageKeys.PARTY_UNKNOWN_PREFIX,
             MessageKeys.PARTY_GROUP_ID,
             MessageKeys.PARTY_UNCLOSED_QUOTE,
-            MessageKeys.PARTY_EMPTY_NAME
+            MessageKeys.PARTY_EMPTY_NAME,
+            MessageKeys.PARTY_PERSONAL_ACCOUNT_ID,
+            MessageKeys.PARTY_AMBIGUOUS_NAME,
+            MessageKeys.PARTY_NOT_FOUND,
+            MessageKeys.GROUP_ACCOUNT_REQUIRED
     })
     void keyIsShipped(String key) {
         ShippedMessages.assertShipped(MESSAGES, key);
@@ -42,5 +46,20 @@ class PartyNameMessagesTest {
     void literalPlaceholdersShowAsText() {
         String text = plain(MESSAGES.messageFor(MessageKeys.PARTY_GROUP_ID));
         Assertions.assertTrue(text.contains("grp:<name>"), text);
+    }
+
+    @Test
+    void ambiguousNameListsTheChoices() {
+        String text = plain(MESSAGES.messageFor(MessageKeys.PARTY_AMBIGUOUS_NAME,
+                Placeholder.unparsed("name", "Acme"),
+                Placeholder.unparsed("choices", "plr:Acme, bus:Acme")));
+        Assertions.assertTrue(text.contains("plr:Acme, bus:Acme"), text);
+    }
+
+    @Test
+    void groupAccountRequiredShowsTheForms() {
+        String text = plain(MESSAGES.messageFor(MessageKeys.GROUP_ACCOUNT_REQUIRED));
+        Assertions.assertTrue(text.contains("gov:<name>"), text);
+        Assertions.assertTrue(text.contains("#<id>"), text);
     }
 }

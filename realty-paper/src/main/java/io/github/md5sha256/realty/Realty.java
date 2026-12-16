@@ -174,6 +174,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 
 public final class Realty extends JavaPlugin {
@@ -375,7 +376,8 @@ public final class Realty extends JavaPlugin {
         }
         this.holdingAccount = createHoldingAccount();
         this.actorContexts = new ActorContexts(this.treasury, resolveVaultPermission(), this.settings, this.logic);
-        this.partyResolver = new PartyResolver(getServer(), this.treasury, this.logic);
+        this.partyResolver = new PartyResolver(getServer(), this.treasury, this.logic,
+                this.treasury != null ? businessLookup(getServer()) : () -> null);
         this.partyNames = new PartyNames(getServer(), this.treasury, Clock.systemUTC());
         resolveDefaultParties();
         compileLevyCatalog(true);
@@ -486,6 +488,16 @@ public final class Realty extends JavaPlugin {
             }
         }
         getLogger().info("Plugin disabled successfully");
+    }
+
+    /**
+     * The Business plugin's firm lookup, read from the services manager at each call, because
+     * Business may load after Realty. Only called when Treasury is present: a lambda that names
+     * {@code BusinessAccountLookup} loads that Treasury class when it runs.
+     */
+    private static @NotNull Supplier<io.paradaux.treasury.api.@Nullable BusinessAccountLookup> businessLookup(
+            @NotNull org.bukkit.Server server) {
+        return () -> server.getServicesManager().load(io.paradaux.treasury.api.BusinessAccountLookup.class);
     }
 
     private void registerTreasuryTaxProvider() {

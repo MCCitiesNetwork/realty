@@ -33,6 +33,9 @@ party:
     group-id: '<prefix> <red>A group is named by its name, not an id: write <yellow>grp:\<name></yellow>.'
     unclosed-quote: '<prefix> <red>A quoted name must end with its closing quote: write <yellow>"\<name>"</yellow>.'
     empty-name: '<prefix> <red>Write a name after <yellow><name></yellow>.'
+    personal-account-id: '<prefix> <red>Account <yellow><name></yellow> is a player''s personal account. Name the player instead.'
+    ambiguous-name: '<prefix> <red><yellow><name></yellow> could mean more than one party: <yellow><choices></yellow>. Write one of them.'
+    not-found: '<prefix> <red>No player, account or group named <yellow><name></yellow> was found.'
 group:
     mapped: <prefix> Group <yellow><group></yellow> now uses the account <green><account></green>.
     unmapped: <prefix> Group <yellow><group></yellow> no longer has an account.
@@ -41,6 +44,7 @@ group:
     list-entry: <yellow><group></yellow> → <green><account></green> (<contracts> contracts)
     list-empty: <prefix> No group has an account yet.
     account-flag-required: <prefix> <red>Give the account's type with <yellow>--government</yellow>, <yellow>--business</yellow> or <yellow>--system</yellow>. A player or another group cannot be a group's account.
+    account-required: '<prefix> <red>A group''s account must be an account: write <yellow>#\<id></yellow>, <yellow>gov:\<name></yellow>, <yellow>bus:\<name></yellow> or <yellow>sys:\<name></yellow>. A player or another group cannot be a group''s account.'
 accept-offer:
     success: <prefix> You have <green>accepted <player>'s offer</green> for region
         <yellow><region>.</yellow>

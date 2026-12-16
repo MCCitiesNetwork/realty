@@ -31,6 +31,9 @@ public final class MessageKeys {
     public static final String PARTY_GROUP_ID = "party.group-id";
     public static final String PARTY_UNCLOSED_QUOTE = "party.unclosed-quote";
     public static final String PARTY_EMPTY_NAME = "party.empty-name";
+    public static final String PARTY_PERSONAL_ACCOUNT_ID = "party.personal-account-id";
+    public static final String PARTY_AMBIGUOUS_NAME = "party.ambiguous-name";
+    public static final String PARTY_NOT_FOUND = "party.not-found";
 
     // group
     public static final String GROUP_MAPPED = "group.mapped";
@@ -40,6 +43,7 @@ public final class MessageKeys {
     public static final String GROUP_LIST_ENTRY = "group.list-entry";
     public static final String GROUP_LIST_EMPTY = "group.list-empty";
     public static final String GROUP_ACCOUNT_FLAG_REQUIRED = "group.account-flag-required";
+    public static final String GROUP_ACCOUNT_REQUIRED = "group.account-required";
 
     // accept-offer
     public static final String ACCEPT_OFFER_SUCCESS = "accept-offer.success";

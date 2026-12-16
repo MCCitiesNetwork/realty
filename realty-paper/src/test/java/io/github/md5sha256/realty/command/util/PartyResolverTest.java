@@ -4,23 +4,29 @@ import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.localisation.MessageKeys;
+import io.paradaux.treasury.api.BusinessAccountLookup;
 import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.model.economy.Account;
 import io.paradaux.treasury.model.economy.AccountType;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.Server;
 import org.bukkit.entity.Player;
+import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -39,16 +45,24 @@ class PartyResolverTest {
     private RealtyBackend backend;
 
     @Mock
+    private BusinessAccountLookup businessLookup;
+
+    @Mock
     private Player onlinePlayer;
 
     @Mock
     private OfflinePlayer offlinePlayer;
 
+    /** Without the Business plugin: business names are found among the sender's own accounts. */
     private PartyResolver resolver;
+
+    /** With the Business plugin's firm lookup. */
+    private PartyResolver withBusiness;
 
     @BeforeEach
     void setUp() {
-        resolver = new PartyResolver(server, treasury, backend);
+        resolver = new PartyResolver(server, treasury, backend, () -> null);
+        withBusiness = new PartyResolver(server, treasury, backend, () -> businessLookup);
     }
 
     private static Account account(int id, AccountType type, String displayName) {
@@ -59,65 +73,102 @@ class PartyResolverTest {
                 .build();
     }
 
-    // --- No flag: a player ---
+    private static PartyName name(String typed) {
+        return ((PartyName.Parsed.Valid) PartyName.parse(typed)).name();
+    }
+
+    private static PartyResolver.Resolution resolve(PartyResolver resolver, String typed, @Nullable UUID sender) {
+        return resolver.resolve(name(typed), PartyType.ALL, sender);
+    }
+
+    private PartyResolver.Resolution resolve(String typed) {
+        return resolve(resolver, typed, null);
+    }
+
+    private static PartyResolver.Resolution.Refused refused(String key, String name) {
+        return new PartyResolver.Resolution.Refused(key, name, null, List.of());
+    }
+
+    private static PartyResolver.Resolution.Refused refused(String key, String name, PartyType type) {
+        return new PartyResolver.Resolution.Refused(key, name, type, List.of());
+    }
+
+    private static PartyResolver.Resolution.Resolved resolved(Party party) {
+        return new PartyResolver.Resolution.Resolved(party);
+    }
+
+    private void stubOnlinePlayer(String name, UUID uuid) {
+        when(server.getPlayerExact(name)).thenReturn(onlinePlayer);
+        when(onlinePlayer.getUniqueId()).thenReturn(uuid);
+    }
+
+    // --- plr: a player ---
 
     @Test
-    void plainName_isAPlayer() {
+    void playerPrefix_isAPlayer() {
         UUID uuid = UUID.randomUUID();
-        when(server.getPlayerExact("Steve")).thenReturn(onlinePlayer);
-        when(onlinePlayer.getUniqueId()).thenReturn(uuid);
+        stubOnlinePlayer("Steve", uuid);
 
-        PartyResolver.Resolution result = resolver.resolve("Steve", null, null);
-
-        assertEquals(new PartyResolver.Resolution.Resolved(Party.personal(uuid)), result);
+        assertEquals(resolved(Party.personal(uuid)), resolve("plr:Steve"));
+        verifyNoInteractions(treasury, backend);
     }
 
     @Test
-    void plainName_offlineButHasPlayed_isAPlayer() {
+    void playerPrefix_offlineButHasPlayed_isAPlayer() {
         UUID uuid = UUID.randomUUID();
-        when(server.getPlayerExact("Steve")).thenReturn(null);
         when(server.getOfflinePlayerIfCached("Steve")).thenReturn(offlinePlayer);
         when(offlinePlayer.hasPlayedBefore()).thenReturn(true);
         when(offlinePlayer.getUniqueId()).thenReturn(uuid);
 
-        PartyResolver.Resolution result = resolver.resolve("Steve", null, null);
-
-        assertEquals(new PartyResolver.Resolution.Resolved(Party.personal(uuid)), result);
+        assertEquals(resolved(Party.personal(uuid)), resolve("plr:Steve"));
     }
 
     @Test
-    void plainName_neverPlayed_isRefused() {
-        when(server.getPlayerExact("Ghost")).thenReturn(null);
-        when(server.getOfflinePlayerIfCached("Ghost")).thenReturn(null);
-
-        PartyResolver.Resolution result = resolver.resolve("Ghost", null, null);
-
-        assertEquals(new PartyResolver.Resolution.Refused(MessageKeys.COMMON_PLAYER_NOT_FOUND, "Ghost"), result);
+    void playerPrefix_neverPlayed_isRefused() {
+        assertEquals(refused(MessageKeys.COMMON_PLAYER_NOT_FOUND, "Ghost"), resolve("plr:Ghost"));
     }
 
     @Test
-    void plainNameThatLooksLikeAnId_isStillAPlayerName() {
-        when(server.getPlayerExact("#12")).thenReturn(null);
-        when(server.getOfflinePlayerIfCached("#12")).thenReturn(null);
-
-        PartyResolver.Resolution result = resolver.resolve("#12", null, null);
-
-        assertEquals(new PartyResolver.Resolution.Refused(MessageKeys.COMMON_PLAYER_NOT_FOUND, "#12"), result);
+    void playerPrefix_withAnId_isAPlayerName() {
+        assertEquals(refused(MessageKeys.COMMON_PLAYER_NOT_FOUND, "#12"), resolve("plr:#12"));
         verifyNoInteractions(treasury, backend);
     }
 
-    // --- Any flag without Treasury ---
+    // --- Without Treasury ---
 
     @Test
-    void anyFlag_withoutTreasury_isRefused() {
-        PartyResolver noTreasury = new PartyResolver(server, null, backend);
+    void bareName_withoutTreasury_isAPlayer() {
+        PartyResolver noTreasury = new PartyResolver(server, null, backend, () -> null);
+        UUID uuid = UUID.randomUUID();
+        stubOnlinePlayer("Steve", uuid);
 
-        PartyResolver.Resolution result = noTreasury.resolve("GovSecurity", PartyFlag.GOVERNMENT, UUID.randomUUID());
-
-        assertEquals(new PartyResolver.Resolution.Refused(MessageKeys.PARTY_REQUIRES_TREASURY, "GovSecurity"), result);
+        assertEquals(resolved(Party.personal(uuid)), resolve(noTreasury, "Steve", null));
+        verifyNoInteractions(backend);
     }
 
-    // --- GROUP ---
+    @Test
+    void bareName_withoutTreasury_notAPlayer_isPlayerNotFound() {
+        PartyResolver noTreasury = new PartyResolver(server, null, backend, () -> null);
+
+        assertEquals(refused(MessageKeys.COMMON_PLAYER_NOT_FOUND, "Ghost"), resolve(noTreasury, "Ghost", null));
+    }
+
+    @Test
+    void prefixedName_withoutTreasury_needsTreasury() {
+        PartyResolver noTreasury = new PartyResolver(server, null, backend, () -> null);
+
+        assertEquals(refused(MessageKeys.PARTY_REQUIRES_TREASURY, "GovSecurity"),
+                resolve(noTreasury, "gov:GovSecurity", UUID.randomUUID()));
+    }
+
+    @Test
+    void id_withoutTreasury_needsTreasury() {
+        PartyResolver noTreasury = new PartyResolver(server, null, backend, () -> null);
+
+        assertEquals(refused(MessageKeys.PARTY_REQUIRES_TREASURY, "#12"), resolve(noTreasury, "#12", null));
+    }
+
+    // --- grp: a mapped group ---
 
     @Test
     void group_mapped() {
@@ -125,9 +176,7 @@ class PartyResolverTest {
         when(backend.findGroupParty("police")).thenReturn(group);
         when(treasury.getAccountById(42)).thenReturn(account(42, AccountType.GOVERNMENT, "police"));
 
-        PartyResolver.Resolution result = resolver.resolve("police", PartyFlag.GROUP, null);
-
-        assertEquals(new PartyResolver.Resolution.Resolved(group), result);
+        assertEquals(resolved(group), resolve("grp:police"));
     }
 
     @Test
@@ -136,109 +185,117 @@ class PartyResolverTest {
         when(backend.findGroupParty("Police")).thenReturn(group);
         when(treasury.getAccountById(42)).thenReturn(account(42, AccountType.GOVERNMENT, "police"));
 
-        PartyResolver.Resolution result = resolver.resolve("Police", PartyFlag.GROUP, null);
-
-        assertEquals(new PartyResolver.Resolution.Resolved(group), result);
+        assertEquals(resolved(group), resolve("GRP:Police"));
     }
 
     @Test
     void group_notMapped_isRefused() {
-        when(backend.findGroupParty("mafia")).thenReturn(null);
-
-        PartyResolver.Resolution result = resolver.resolve("mafia", PartyFlag.GROUP, null);
-
-        assertEquals(new PartyResolver.Resolution.Refused(MessageKeys.PARTY_GROUP_NOT_MAPPED, "mafia"), result);
+        assertEquals(refused(MessageKeys.PARTY_GROUP_NOT_MAPPED, "mafia"), resolve("grp:mafia"));
     }
 
     @Test
     void group_accountNoLongerExists_isRefused() {
-        Party.Group group = Party.group("police", 42, AccountKind.GOVERNMENT);
-        when(backend.findGroupParty("police")).thenReturn(group);
-        when(treasury.getAccountById(42)).thenReturn(null);
+        when(backend.findGroupParty("police")).thenReturn(Party.group("police", 42, AccountKind.GOVERNMENT));
 
-        PartyResolver.Resolution result = resolver.resolve("police", PartyFlag.GROUP, null);
-
-        assertEquals(new PartyResolver.Resolution.Refused(MessageKeys.PARTY_UNKNOWN_ACCOUNT, "police"), result);
+        assertEquals(refused(MessageKeys.PARTY_UNKNOWN_ACCOUNT, "police", PartyType.GROUP), resolve("grp:police"));
     }
 
     @Test
     void group_archivedAccount_isRefused() {
-        Party.Group group = Party.group("police", 42, AccountKind.GOVERNMENT);
-        when(backend.findGroupParty("police")).thenReturn(group);
-        Account archived = account(42, AccountType.GOVERNMENT, "police").withArchived(true);
-        when(treasury.getAccountById(42)).thenReturn(archived);
+        when(backend.findGroupParty("police")).thenReturn(Party.group("police", 42, AccountKind.GOVERNMENT));
+        when(treasury.getAccountById(42))
+                .thenReturn(account(42, AccountType.GOVERNMENT, "police").withArchived(true));
 
-        PartyResolver.Resolution result = resolver.resolve("police", PartyFlag.GROUP, null);
-
-        assertEquals(new PartyResolver.Resolution.Refused(MessageKeys.PARTY_ARCHIVED_ACCOUNT, "police"), result);
+        assertEquals(refused(MessageKeys.PARTY_ARCHIVED_ACCOUNT, "police"), resolve("grp:police"));
     }
 
     @Test
     void group_requiresAuthorization_isRefused() {
-        Party.Group group = Party.group("police", 42, AccountKind.GOVERNMENT);
-        when(backend.findGroupParty("police")).thenReturn(group);
-        Account requiresAuth = account(42, AccountType.GOVERNMENT, "police").withRequiresAuthorization(true);
-        when(treasury.getAccountById(42)).thenReturn(requiresAuth);
+        when(backend.findGroupParty("police")).thenReturn(Party.group("police", 42, AccountKind.GOVERNMENT));
+        when(treasury.getAccountById(42))
+                .thenReturn(account(42, AccountType.GOVERNMENT, "police").withRequiresAuthorization(true));
 
-        PartyResolver.Resolution result = resolver.resolve("police", PartyFlag.GROUP, null);
-
-        assertEquals(new PartyResolver.Resolution.Refused(MessageKeys.PARTY_REQUIRES_AUTHORIZATION, "police"), result);
+        assertEquals(refused(MessageKeys.PARTY_REQUIRES_AUTHORIZATION, "police"), resolve("grp:police"));
     }
 
     @Test
     void group_accountNoLongerOfTheStoredType_isRefused() {
-        Party.Group group = Party.group("police", 42, AccountKind.GOVERNMENT);
-        when(backend.findGroupParty("police")).thenReturn(group);
+        when(backend.findGroupParty("police")).thenReturn(Party.group("police", 42, AccountKind.GOVERNMENT));
         when(treasury.getAccountById(42)).thenReturn(account(42, AccountType.BUSINESS, "police"));
 
-        PartyResolver.Resolution result = resolver.resolve("police", PartyFlag.GROUP, null);
-
-        assertEquals(new PartyResolver.Resolution.Refused(MessageKeys.PARTY_TYPE_MISMATCH, "police"), result);
+        assertEquals(refused(MessageKeys.PARTY_TYPE_MISMATCH, "police", PartyType.GOVERNMENT),
+                resolve("grp:police"));
     }
 
     @Test
     void group_accountNowPersonal_isRefused() {
-        Party.Group group = Party.group("police", 42, AccountKind.GOVERNMENT);
-        when(backend.findGroupParty("police")).thenReturn(group);
+        when(backend.findGroupParty("police")).thenReturn(Party.group("police", 42, AccountKind.GOVERNMENT));
         when(treasury.getAccountById(42)).thenReturn(account(42, AccountType.PERSONAL, "Steve"));
 
-        PartyResolver.Resolution result = resolver.resolve("police", PartyFlag.GROUP, null);
-
-        assertEquals(new PartyResolver.Resolution.Refused(MessageKeys.PARTY_TYPE_MISMATCH, "police"), result);
+        assertEquals(refused(MessageKeys.PARTY_TYPE_MISMATCH, "police", PartyType.GOVERNMENT),
+                resolve("grp:police"));
     }
 
-    // --- GOVERNMENT by name ---
+    // --- gov: by name ---
 
     @Test
     void government_byName() {
         when(treasury.getGovernmentAccountByName("GovSecurity"))
                 .thenReturn(account(42, AccountType.GOVERNMENT, "GovSecurity"));
 
-        PartyResolver.Resolution result = resolver.resolve("GovSecurity", PartyFlag.GOVERNMENT, null);
-
-        assertEquals(new PartyResolver.Resolution.Resolved(Party.account(42, AccountKind.GOVERNMENT)), result);
+        assertEquals(resolved(Party.account(42, AccountKind.GOVERNMENT)), resolve("gov:GovSecurity"));
     }
 
     @Test
     void government_notFound_isUnknown() {
-        when(treasury.getGovernmentAccountByName("Nope")).thenReturn(null);
-
-        PartyResolver.Resolution result = resolver.resolve("Nope", PartyFlag.GOVERNMENT, null);
-
-        assertEquals(new PartyResolver.Resolution.Refused(MessageKeys.PARTY_UNKNOWN_ACCOUNT, "Nope"), result);
+        assertEquals(refused(MessageKeys.PARTY_UNKNOWN_ACCOUNT, "Nope", PartyType.GOVERNMENT), resolve("gov:Nope"));
     }
 
-    // --- BUSINESS / SYSTEM by name, among the sender's own accounts ---
+    @Test
+    void government_archived_isRefused() {
+        when(treasury.getGovernmentAccountByName("GovSecurity"))
+                .thenReturn(account(42, AccountType.GOVERNMENT, "GovSecurity").withArchived(true));
+
+        assertEquals(refused(MessageKeys.PARTY_ARCHIVED_ACCOUNT, "GovSecurity"), resolve("gov:GovSecurity"));
+    }
 
     @Test
-    void business_byName_amongTheSendersAccounts() {
+    void government_requiresAuthorization_isRefused() {
+        when(treasury.getGovernmentAccountByName("GovSecurity"))
+                .thenReturn(account(42, AccountType.GOVERNMENT, "GovSecurity").withRequiresAuthorization(true));
+
+        assertEquals(refused(MessageKeys.PARTY_REQUIRES_AUTHORIZATION, "GovSecurity"), resolve("gov:GovSecurity"));
+    }
+
+    // --- bus: and sys: by name ---
+
+    @Test
+    void business_byName_throughTheLookup() {
+        when(businessLookup.findDefaultAccount("Acme Inc.")).thenReturn(7);
+        when(treasury.getAccountById(7)).thenReturn(account(7, AccountType.BUSINESS, "Acme Inc."));
+
+        assertEquals(resolved(Party.account(7, AccountKind.BUSINESS)),
+                resolve(withBusiness, "bus:\"Acme Inc.\"", null));
+        verify(treasury, never()).getAccountsByMember(any(UUID.class));
+    }
+
+    @Test
+    void business_byName_lookupFindsNone_isUnknown() {
+        UUID sender = UUID.randomUUID();
+
+        assertEquals(refused(MessageKeys.PARTY_UNKNOWN_ACCOUNT, "Acme", PartyType.BUSINESS),
+                resolve(withBusiness, "bus:Acme", sender));
+        // A released firm name must not reach an archived firm's accounts through membership.
+        verify(treasury, never()).getAccountsByMember(any(UUID.class));
+    }
+
+    @Test
+    void business_byName_noLookup_searchesOwnAccounts() {
         UUID sender = UUID.randomUUID();
         when(treasury.getAccountsByMember(sender)).thenReturn(List.of(account(7, AccountType.BUSINESS, "Acme")));
 
         // Matched without regard to case.
-        PartyResolver.Resolution result = resolver.resolve("acme", PartyFlag.BUSINESS, sender);
-
-        assertEquals(new PartyResolver.Resolution.Resolved(Party.account(7, AccountKind.BUSINESS)), result);
+        assertEquals(resolved(Party.account(7, AccountKind.BUSINESS)), resolve(resolver, "bus:acme", sender));
     }
 
     @Test
@@ -246,9 +303,8 @@ class PartyResolverTest {
         UUID sender = UUID.randomUUID();
         when(treasury.getAccountsByMember(sender)).thenReturn(List.of());
 
-        PartyResolver.Resolution result = resolver.resolve("Acme", PartyFlag.BUSINESS, sender);
-
-        assertEquals(new PartyResolver.Resolution.Refused(MessageKeys.PARTY_UNKNOWN_ACCOUNT, "Acme"), result);
+        assertEquals(refused(MessageKeys.PARTY_UNKNOWN_ACCOUNT, "Acme", PartyType.BUSINESS),
+                resolve(resolver, "bus:Acme", sender));
     }
 
     @Test
@@ -258,85 +314,273 @@ class PartyResolverTest {
                 account(7, AccountType.BUSINESS, "Acme"),
                 account(8, AccountType.BUSINESS, "Acme")));
 
-        PartyResolver.Resolution result = resolver.resolve("Acme", PartyFlag.BUSINESS, sender);
-
-        assertEquals(new PartyResolver.Resolution.Refused(MessageKeys.PARTY_ACCOUNT_AMBIGUOUS, "Acme"), result);
+        assertEquals(refused(MessageKeys.PARTY_ACCOUNT_AMBIGUOUS, "Acme", PartyType.BUSINESS),
+                resolve(resolver, "bus:Acme", sender));
     }
 
     @Test
-    void business_byId_needsNoMembership() {
+    void system_fromConsole_needsAnId() {
+        assertEquals(refused(MessageKeys.PARTY_UNKNOWN_ACCOUNT, "Mint", PartyType.SYSTEM), resolve("sys:Mint"));
+        verifyNoInteractions(treasury);
+    }
+
+    @Test
+    void system_byName_amongTheSendersAccounts() {
+        UUID sender = UUID.randomUUID();
+        when(treasury.getAccountsByMember(sender)).thenReturn(List.of(
+                account(3, AccountType.BUSINESS, "Mint"),
+                account(4, AccountType.SYSTEM, "Mint")));
+
+        assertEquals(resolved(Party.account(4, AccountKind.SYSTEM)), resolve(resolver, "sys:Mint", sender));
+    }
+
+    // --- An id ---
+
+    @Test
+    void typedId_needsNoMembership() {
         when(treasury.getAccountById(7)).thenReturn(account(7, AccountType.BUSINESS, "Acme"));
 
-        PartyResolver.Resolution result = resolver.resolve("#7", PartyFlag.BUSINESS, null);
-
-        assertEquals(new PartyResolver.Resolution.Resolved(Party.account(7, AccountKind.BUSINESS)), result);
+        assertEquals(resolved(Party.account(7, AccountKind.BUSINESS)), resolve("bus:#7"));
         verify(treasury, never()).getAccountsByMember(any(UUID.class));
     }
 
     @Test
-    void business_fromConsole_needsAnId() {
-        PartyResolver.Resolution result = resolver.resolve("Acme", PartyFlag.BUSINESS, null);
-
-        assertEquals(new PartyResolver.Resolution.Refused(MessageKeys.PARTY_UNKNOWN_ACCOUNT, "Acme"), result);
-        verifyNoInteractions(treasury);
-    }
-
-    // --- Account flag with "#<id>" ---
-
-    @Test
-    void idThatIsNotANumber_isUnknown() {
-        PartyResolver.Resolution result = resolver.resolve("#abc", PartyFlag.GOVERNMENT, null);
-
-        assertEquals(new PartyResolver.Resolution.Refused(MessageKeys.PARTY_UNKNOWN_ACCOUNT, "#abc"), result);
-        verifyNoInteractions(treasury);
-    }
-
-    @Test
     void idThatDoesNotExist_isUnknown() {
-        when(treasury.getAccountById(99)).thenReturn(null);
-
-        PartyResolver.Resolution result = resolver.resolve("#99", PartyFlag.SYSTEM, null);
-
-        assertEquals(new PartyResolver.Resolution.Refused(MessageKeys.PARTY_UNKNOWN_ACCOUNT, "#99"), result);
+        assertEquals(refused(MessageKeys.PARTY_UNKNOWN_ACCOUNT, "#99", PartyType.SYSTEM), resolve("sys:#99"));
     }
 
-    // --- Type and availability checks common to every account found ---
-
     @Test
-    void flagAndTypeDiffer_isAMismatch() {
+    void typedIdOfAnotherType_isAMismatch() {
         when(treasury.getAccountById(42)).thenReturn(account(42, AccountType.GOVERNMENT, "GovSecurity"));
 
-        PartyResolver.Resolution result = resolver.resolve("#42", PartyFlag.BUSINESS, null);
-
-        assertEquals(new PartyResolver.Resolution.Refused(MessageKeys.PARTY_TYPE_MISMATCH, "#42"), result);
+        assertEquals(refused(MessageKeys.PARTY_TYPE_MISMATCH, "#42", PartyType.BUSINESS), resolve("bus:#42"));
     }
 
     @Test
-    void personalAccount_isAMismatch() {
+    void typedIdOfAPersonalAccount_isAMismatch() {
         when(treasury.getAccountById(5)).thenReturn(account(5, AccountType.PERSONAL, "Steve"));
 
-        PartyResolver.Resolution result = resolver.resolve("#5", PartyFlag.BUSINESS, null);
+        assertEquals(refused(MessageKeys.PARTY_TYPE_MISMATCH, "#5", PartyType.BUSINESS), resolve("bus:#5"));
+    }
 
-        assertEquals(new PartyResolver.Resolution.Refused(MessageKeys.PARTY_TYPE_MISMATCH, "#5"), result);
+    @ParameterizedTest
+    @EnumSource(AccountKind.class)
+    void untypedId_ofEachAccountType_resolves(AccountKind kind) {
+        when(treasury.getAccountById(12)).thenReturn(account(12, AccountType.valueOf(kind.name()), "Any"));
+
+        assertEquals(resolved(Party.account(12, kind)), resolve("#12"));
     }
 
     @Test
-    void archivedAccount_isRefused() {
-        Account archived = account(42, AccountType.GOVERNMENT, "GovSecurity").withArchived(true);
-        when(treasury.getGovernmentAccountByName("GovSecurity")).thenReturn(archived);
+    void untypedId_personal_isRefused() {
+        when(treasury.getAccountById(5)).thenReturn(account(5, AccountType.PERSONAL, "Steve"));
 
-        PartyResolver.Resolution result = resolver.resolve("GovSecurity", PartyFlag.GOVERNMENT, null);
-
-        assertEquals(new PartyResolver.Resolution.Refused(MessageKeys.PARTY_ARCHIVED_ACCOUNT, "GovSecurity"), result);
+        assertEquals(refused(MessageKeys.PARTY_PERSONAL_ACCOUNT_ID, "#5"), resolve("#5"));
     }
 
     @Test
-    void accountThatRequiresAuthorization_isRefused() {
-        Account requiresAuth = account(42, AccountType.GOVERNMENT, "GovSecurity").withRequiresAuthorization(true);
-        when(treasury.getGovernmentAccountByName("GovSecurity")).thenReturn(requiresAuth);
+    void untypedId_doesNotExist_isUnknown() {
+        assertEquals(refused(MessageKeys.PARTY_UNKNOWN_ACCOUNT, "#99"), resolve("#99"));
+    }
 
-        PartyResolver.Resolution result = resolver.resolve("GovSecurity", PartyFlag.GOVERNMENT, null);
+    @Test
+    void untypedId_archived_isRefused() {
+        when(treasury.getAccountById(12))
+                .thenReturn(account(12, AccountType.GOVERNMENT, "Old").withArchived(true));
 
-        assertEquals(new PartyResolver.Resolution.Refused(MessageKeys.PARTY_REQUIRES_AUTHORIZATION, "GovSecurity"), result);
+        assertEquals(refused(MessageKeys.PARTY_ARCHIVED_ACCOUNT, "#12"), resolve("#12"));
+    }
+
+    // --- A bare name: looked up as every accepted type ---
+
+    @Test
+    void bareName_onlyAPlayer_isThePlayer() {
+        UUID uuid = UUID.randomUUID();
+        stubOnlinePlayer("Steve", uuid);
+
+        assertEquals(resolved(Party.personal(uuid)), resolve("Steve"));
+    }
+
+    @Test
+    void bareName_onlyAGovernment_isTheGovernment() {
+        when(treasury.getGovernmentAccountByName("Interior"))
+                .thenReturn(account(42, AccountType.GOVERNMENT, "Interior"));
+
+        assertEquals(resolved(Party.account(42, AccountKind.GOVERNMENT)), resolve("Interior"));
+    }
+
+    @Test
+    void bareName_onlyAFirm_isTheFirm() {
+        when(businessLookup.findDefaultAccount("Acme")).thenReturn(7);
+        when(treasury.getAccountById(7)).thenReturn(account(7, AccountType.BUSINESS, "Acme"));
+
+        assertEquals(resolved(Party.account(7, AccountKind.BUSINESS)), resolve(withBusiness, "Acme", null));
+    }
+
+    @Test
+    void bareName_onlyAnOwnSystemAccount_isIt() {
+        UUID sender = UUID.randomUUID();
+        when(treasury.getAccountsByMember(sender)).thenReturn(List.of(account(4, AccountType.SYSTEM, "Mint")));
+
+        assertEquals(resolved(Party.account(4, AccountKind.SYSTEM)), resolve(resolver, "Mint", sender));
+    }
+
+    @Test
+    void bareName_onlyAGroup_isTheGroup() {
+        Party.Group group = Party.group("mayors", 42, AccountKind.GOVERNMENT);
+        when(backend.findGroupParty("mayors")).thenReturn(group);
+        when(treasury.getAccountById(42)).thenReturn(account(42, AccountType.GOVERNMENT, "Mayors"));
+
+        assertEquals(resolved(group), resolve("mayors"));
+    }
+
+    @Test
+    void bareName_playerAndGovernment_isAmbiguous() {
+        stubOnlinePlayer("DCGovernmentOR", UUID.randomUUID());
+        when(treasury.getGovernmentAccountByName("DCGovernmentOR"))
+                .thenReturn(account(42, AccountType.GOVERNMENT, "DCGovernmentOR"));
+
+        assertEquals(new PartyResolver.Resolution.Refused(MessageKeys.PARTY_AMBIGUOUS_NAME, "DCGovernmentOR", null,
+                        List.of("plr:DCGovernmentOR", "gov:DCGovernmentOR")),
+                resolve("DCGovernmentOR"));
+    }
+
+    @Test
+    void bareName_firmAndGroup_isAmbiguous() {
+        when(businessLookup.findDefaultAccount("Acme")).thenReturn(7);
+        when(treasury.getAccountById(7)).thenReturn(account(7, AccountType.BUSINESS, "Acme"));
+        when(backend.findGroupParty("Acme")).thenReturn(Party.group("acme", 42, AccountKind.GOVERNMENT));
+        when(treasury.getAccountById(42)).thenReturn(account(42, AccountType.GOVERNMENT, "Acme Group"));
+
+        assertEquals(new PartyResolver.Resolution.Refused(MessageKeys.PARTY_AMBIGUOUS_NAME, "Acme", null,
+                        List.of("bus:Acme", "grp:Acme")),
+                resolve(withBusiness, "Acme", null));
+    }
+
+    @Test
+    void bareName_ambiguousWithASpace_offersQuotedForms() {
+        when(businessLookup.findDefaultAccount("Acme Inc.")).thenReturn(7);
+        when(treasury.getAccountById(7)).thenReturn(account(7, AccountType.BUSINESS, "Acme Inc."));
+        when(treasury.getGovernmentAccountByName("Acme Inc."))
+                .thenReturn(account(42, AccountType.GOVERNMENT, "Acme Inc."));
+
+        assertEquals(new PartyResolver.Resolution.Refused(MessageKeys.PARTY_AMBIGUOUS_NAME, "Acme Inc.", null,
+                        List.of("gov:\"Acme Inc.\"", "bus:\"Acme Inc.\"")),
+                resolve(withBusiness, "\"Acme Inc.\"", null));
+    }
+
+    @Test
+    void bareName_matchesNothing_isNotFound() {
+        assertEquals(refused(MessageKeys.PARTY_NOT_FOUND, "Nobody"), resolve(withBusiness, "Nobody", UUID.randomUUID()));
+    }
+
+    @Test
+    void bareName_archivedGovernment_isNoMatch() {
+        UUID uuid = UUID.randomUUID();
+        stubOnlinePlayer("Steve", uuid);
+        when(treasury.getGovernmentAccountByName("Steve"))
+                .thenReturn(account(42, AccountType.GOVERNMENT, "Steve").withArchived(true));
+
+        assertEquals(resolved(Party.personal(uuid)), resolve("Steve"));
+    }
+
+    @Test
+    void bareName_archivedFirmAccount_isNoMatch() {
+        UUID uuid = UUID.randomUUID();
+        stubOnlinePlayer("Acme", uuid);
+        when(businessLookup.findDefaultAccount("Acme")).thenReturn(7);
+        when(treasury.getAccountById(7)).thenReturn(account(7, AccountType.BUSINESS, "Acme").withArchived(true));
+
+        assertEquals(resolved(Party.personal(uuid)), resolve(withBusiness, "Acme", null));
+    }
+
+    @Test
+    void bareName_matchThatRequiresAuthorization_isStillTheMatch() {
+        when(treasury.getGovernmentAccountByName("Vault"))
+                .thenReturn(account(42, AccountType.GOVERNMENT, "Vault").withRequiresAuthorization(true));
+
+        assertEquals(refused(MessageKeys.PARTY_REQUIRES_AUTHORIZATION, "Vault"), resolve("Vault"));
+    }
+
+    @Test
+    void bareName_twoOwnAccountsOfOneType_isAmbiguousAmongThem() {
+        UUID sender = UUID.randomUUID();
+        when(treasury.getAccountsByMember(sender)).thenReturn(List.of(
+                account(3, AccountType.SYSTEM, "Mint"),
+                account(4, AccountType.SYSTEM, "Mint")));
+
+        assertEquals(refused(MessageKeys.PARTY_ACCOUNT_AMBIGUOUS, "Mint", PartyType.SYSTEM),
+                resolve(resolver, "Mint", sender));
+    }
+
+    @Test
+    void bareName_withSpace_isLookedUpWhole() {
+        when(businessLookup.findDefaultAccount("Acme Inc.")).thenReturn(7);
+        when(treasury.getAccountById(7)).thenReturn(account(7, AccountType.BUSINESS, "Acme Inc."));
+
+        assertEquals(resolved(Party.account(7, AccountKind.BUSINESS)), resolve(withBusiness, "\"Acme Inc.\"", null));
+    }
+
+    // --- Only the accepted types ---
+
+    @Test
+    void bareName_underAccountsOnly_skipsPlayersAndGroups() {
+        when(treasury.getGovernmentAccountByName("DCGovernmentOR"))
+                .thenReturn(account(42, AccountType.GOVERNMENT, "DCGovernmentOR"));
+
+        assertEquals(resolved(Party.account(42, AccountKind.GOVERNMENT)),
+                resolver.resolve(name("DCGovernmentOR"), PartyType.ACCOUNTS, null));
+        verify(server, never()).getPlayerExact(anyString());
+        verifyNoInteractions(backend);
+    }
+
+    @Test
+    void bareName_underAccountsOnly_onlyAPlayer_isNotFound() {
+        assertEquals(refused(MessageKeys.PARTY_NOT_FOUND, "Steve"),
+                resolver.resolve(name("Steve"), PartyType.ACCOUNTS, null));
+    }
+
+    @Test
+    void playerPrefix_underAccountsOnly_needsAnAccount() {
+        assertEquals(refused(MessageKeys.GROUP_ACCOUNT_REQUIRED, "Steve"),
+                resolver.resolve(name("plr:Steve"), PartyType.ACCOUNTS, null));
+    }
+
+    @Test
+    void groupPrefix_underAccountsOnly_needsAnAccount() {
+        assertEquals(refused(MessageKeys.GROUP_ACCOUNT_REQUIRED, "mayors"),
+                resolver.resolve(name("grp:mayors"), PartyType.ACCOUNTS, null));
+    }
+
+    @Test
+    void untypedPersonalId_underAccountsOnly_isStillAPersonalAccount() {
+        when(treasury.getAccountById(5)).thenReturn(account(5, AccountType.PERSONAL, "Steve"));
+
+        assertEquals(refused(MessageKeys.PARTY_PERSONAL_ACCOUNT_ID, "#5"),
+                resolver.resolve(name("#5"), PartyType.ACCOUNTS, null));
+    }
+
+    @Test
+    void governmentPrefix_underPlayersOnly_isAMismatch() {
+        assertEquals(refused(MessageKeys.PARTY_TYPE_MISMATCH, "Interior", PartyType.PLAYER),
+                resolver.resolve(name("gov:Interior"), PartyType.PLAYERS, null));
+    }
+
+    @Test
+    void untypedAccountId_underPlayersOnly_isAMismatch() {
+        when(treasury.getAccountById(12)).thenReturn(account(12, AccountType.GOVERNMENT, "Interior"));
+
+        assertEquals(refused(MessageKeys.PARTY_TYPE_MISMATCH, "#12", PartyType.PLAYER),
+                resolver.resolve(name("#12"), PartyType.PLAYERS, null));
+    }
+
+    @Test
+    void bareName_underPlayersOnly_isAPlayerOnly() {
+        UUID uuid = UUID.randomUUID();
+        stubOnlinePlayer("Interior", uuid);
+
+        assertEquals(resolved(Party.personal(uuid)),
+                resolver.resolve(name("Interior"), Set.of(PartyType.PLAYER), null));
+        verifyNoInteractions(treasury, backend);
     }
 }
