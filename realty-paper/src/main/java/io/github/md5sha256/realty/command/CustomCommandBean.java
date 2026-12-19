@@ -1,7 +1,7 @@
 package io.github.md5sha256.realty.command;
 
-import org.incendo.cloud.paper.util.sender.Source;
 import org.incendo.cloud.Command;
+import org.incendo.cloud.paper.util.sender.Source;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.List;

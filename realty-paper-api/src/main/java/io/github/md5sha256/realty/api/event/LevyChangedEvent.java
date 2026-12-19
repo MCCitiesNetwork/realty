@@ -2,11 +2,12 @@ package io.github.md5sha256.realty.api.event;
 
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.WorldGuardRegion;
-import java.util.Optional;
 import org.bukkit.event.Event;
 import org.bukkit.event.HandlerList;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+
+import java.util.Optional;
 
 /**
  * Called after a levy has been chosen or cleared, for one freehold or for every freehold of an

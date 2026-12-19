@@ -3,9 +3,9 @@ package io.github.md5sha256.realty.dist;
 import io.github.md5sha256.realty.rest.RealtyRestMain;
 import io.github.md5sha256.realty.rest.StaticSite;
 import io.javalin.http.staticfiles.Location;
+import org.jetbrains.annotations.NotNull;
 
 import java.nio.file.Path;
-import org.jetbrains.annotations.NotNull;
 
 /**
  * Entry point for the bundled distribution: the same service {@code realty-rest} runs,

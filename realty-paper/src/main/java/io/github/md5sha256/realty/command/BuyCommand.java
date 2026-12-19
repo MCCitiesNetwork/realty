@@ -1,14 +1,14 @@
 package io.github.md5sha256.realty.command;
 
-import io.github.md5sha256.realty.api.Party;
-import io.github.md5sha256.realty.api.ExecutorState;
-import io.github.md5sha256.realty.auth.ActorContexts;
 import io.github.md5sha256.realty.api.CurrencyFormatter;
+import io.github.md5sha256.realty.api.ExecutorState;
 import io.github.md5sha256.realty.api.Money;
+import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.RealtyPaperApi;
 import io.github.md5sha256.realty.api.WorldGuardRegion;
 import io.github.md5sha256.realty.api.event.RegionBoughtEvent;
 import io.github.md5sha256.realty.api.event.RegionBuyEvent;
+import io.github.md5sha256.realty.auth.ActorContexts;
 import io.github.md5sha256.realty.command.util.FeePreview;
 import io.github.md5sha256.realty.command.util.FeeQuoteFormatter;
 import io.github.md5sha256.realty.command.util.RegionOrFlagParser;
@@ -19,11 +19,10 @@ import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.util.PartyNames;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
-import org.incendo.cloud.paper.util.sender.Source;
-
 import org.bukkit.entity.Player;
 import org.incendo.cloud.Command;
 import org.incendo.cloud.context.CommandContext;
+import org.incendo.cloud.paper.util.sender.Source;
 import org.incendo.cloud.parser.flag.CommandFlag;
 import org.incendo.cloud.parser.standard.DoubleParser;
 import org.jetbrains.annotations.NotNull;

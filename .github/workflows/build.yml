@@ -32,7 +32,7 @@ jobs:
       - name: Build
         run: |
           chmod +x ./gradlew
-          ./gradlew :realty-paper:test shadowJar
+          ./gradlew checkstyleMain checkstyleTest :realty-paper:test shadowJar
 
       - name: Collect JARs
         run: |

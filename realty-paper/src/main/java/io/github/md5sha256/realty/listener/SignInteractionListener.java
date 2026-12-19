@@ -1,14 +1,14 @@
 package io.github.md5sha256.realty.listener;
 
+import io.github.md5sha256.realty.api.ChunkSignBatcher;
+import io.github.md5sha256.realty.api.ExecutorState;
+import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.api.RegionProfileService;
 import io.github.md5sha256.realty.api.SignCache;
-import io.github.md5sha256.realty.api.ChunkSignBatcher;
 import io.github.md5sha256.realty.database.Database;
-import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.database.SqlSessionWrapper;
 import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
-import io.github.md5sha256.realty.api.ExecutorState;
 import io.papermc.paper.event.player.PlayerOpenSignEvent;
 import org.bukkit.block.Block;
 import org.bukkit.block.Sign;
@@ -20,8 +20,8 @@ import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
-import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.event.world.ChunkUnloadEvent;
+import org.bukkit.inventory.EquipmentSlot;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.List;

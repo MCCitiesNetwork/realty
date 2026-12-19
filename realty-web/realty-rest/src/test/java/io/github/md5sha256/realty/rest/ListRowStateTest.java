@@ -1,7 +1,7 @@
 package io.github.md5sha256.realty.rest;
 
-import io.github.md5sha256.realty.database.entity.RegionStateRow;
 import io.github.md5sha256.realty.database.entity.RealtyWorldEntity;
+import io.github.md5sha256.realty.database.entity.RegionStateRow;
 import io.github.md5sha256.realty.database.entity.SearchResultEntity;
 import io.javalin.testtools.JavalinTest;
 import io.javalin.testtools.Response;

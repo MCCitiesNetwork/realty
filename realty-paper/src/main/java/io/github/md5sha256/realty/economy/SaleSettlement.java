@@ -8,9 +8,9 @@ import io.github.md5sha256.realty.api.RealtyBackend.DueRefund;
 import io.github.md5sha256.realty.api.event.FeePaidEvent;
 import io.github.md5sha256.realty.api.event.RefundPaidEvent;
 import io.github.md5sha256.realty.api.event.SaleProceedsPaidEvent;
-import io.github.md5sha256.realty.fees.SaleFeeResolver;
 import io.github.md5sha256.realty.database.RealtyBackendImpl;
 import io.github.md5sha256.realty.event.RealtyEventDispatch;
+import io.github.md5sha256.realty.fees.SaleFeeResolver;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 

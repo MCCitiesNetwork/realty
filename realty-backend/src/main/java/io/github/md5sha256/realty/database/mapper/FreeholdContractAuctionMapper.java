@@ -1,7 +1,7 @@
 package io.github.md5sha256.realty.database.mapper;
 
-import io.github.md5sha256.realty.database.entity.AuctionSort;
 import io.github.md5sha256.realty.database.entity.ActiveAuctionRow;
+import io.github.md5sha256.realty.database.entity.AuctionSort;
 import io.github.md5sha256.realty.database.entity.FreeholdContractAuctionEntity;
 import org.apache.ibatis.annotations.Param;
 import org.jetbrains.annotations.NotNull;

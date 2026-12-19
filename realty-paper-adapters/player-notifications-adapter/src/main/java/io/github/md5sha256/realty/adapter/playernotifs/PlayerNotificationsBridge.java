@@ -4,7 +4,6 @@ import io.github.md5sha256.playernotifications.api.NotificationService;
 import io.github.md5sha256.realty.Realty;
 import org.bukkit.event.Listener;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
