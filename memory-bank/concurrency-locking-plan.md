@@ -1,165 +1,129 @@
 # Concurrency & Locking Plan: Realty
 
-Plan for protecting economy/state-mutating operations against races, in
-preparation for a web UI / REST API that will run as a **separate process**
-against the same MariaDB.
+How economy- and state-changing operations are protected against races. The web half
+(`realty-rest`) now exists and **reads the database only**; every write and every economy call
+happens in the plugin process.
 
 ## Guiding principle
 
-Match the guard to the flow's properties — do not use one mechanism everywhere.
+Match the guard to the flow's properties; do not use one mechanism everywhere.
 
 | Flow property | Correct guard |
 |---|---|
-| Single-process (plugin only) **and** economy-bearing (Vault, runs on main thread) | In-heap **async mutex** keyed by region (`serializeByRegion`) |
-| Cross-process **and** economy-free (pure DB) | DB **row lock** (`SELECT … FOR UPDATE`) on a serialization-point row |
-| Money becomes DB-resident (ledger table) — future | Single **ACID transaction** (debit + credit + state) with `FOR UPDATE`; removes the dual-write entirely |
+| Single-process (plugin only) **and** economy-bearing | In-heap **async queue** keyed by region (`serializeByRegion`) |
+| Economy-free (pure DB), and could be reached by another process | DB **row lock** (`SELECT … FOR UPDATE`) on a serialization-point row |
+| Money becomes DB-resident (ledger table), future | Single **ACID transaction** (debit + credit + state) with `FOR UPDATE`; removes the dual-write entirely |
 
-Key facts that drive the choices:
-- `dbExec` is a 4-thread pool; `mainThreadExec` is the single Bukkit main thread.
-  An operation's DB phase and economy (Vault) phase run on **different
-  executors at different ticks**, so the critical section spans threads.
-- A blocking `Lock`/`synchronized`/`Semaphore` cannot span that boundary
-  (thread-ownership rules; must never block the main thread). The non-blocking
-  equivalent is chaining `CompletableFuture`s — an async mutex.
-- An in-heap mutex only serializes callers **inside one JVM**. It is useless
-  across processes; only the database can serialize the plugin against the
-  web/REST process.
-- Vault is external to the DB — a dual-write. No lock makes "commit row" and
-  "Vault transfer" atomic. Order operations so committed state always implies
-  collected payment, and never hold a DB lock across a Vault call.
+Facts that drive the choices:
+- `dbExec` is a 4-thread pool; `mainThreadExec` is the single Bukkit main thread. An operation's DB
+  phase and economy phase can run on different executors at different ticks, so the critical
+  section spans threads.
+- A blocking `Lock`/`synchronized`/`Semaphore` cannot span that boundary (thread ownership; the
+  main thread must never block). The non-blocking equivalent is chaining `CompletableFuture`s.
+- An in-heap queue serializes callers **inside one JVM** only. Only the database can serialize
+  across processes.
+- The economy (Treasury or Vault) is outside the Realty database: a dual-write. No lock makes
+  "commit row" and "transfer money" atomic. Order operations so committed state always implies
+  collected payment, and never hold a DB lock across an economy call.
 
 ## Done
 
-### Leasehold lifecycle — in-heap async mutex (single-process, economy-bearing)
-`RealtyPaperApiImpl.serializeByRegion(regionId, worldId, op)` serializes
-`rent` / `extend` / `unrent` per region across their full DB+economy lifecycle.
+### Per-region queue (single-process, economy-bearing)
+`RealtyPaperApiImpl.serializeByRegion(regionId, worldId, op)` runs operations on one region one at
+a time, across their full DB and economy lifecycle. Each region keeps a chain of futures; an
+operation starts only once every earlier one on that region has settled.
 
-- Closes the extend/unrent theft: a concurrent `unrent` could compute a refund
-  from an `endDate` that an `extend` had committed but not yet paid for, while
-  `rollbackRenewLeasehold` (guarded on `tenantId = ?`) silently no-op'd because
-  the tenant was already cleared.
-- Implementation: per-region chain of futures; atomic `ConcurrentHashMap.put`
-  returns the predecessor to chain onto (prevents two ops sharing a
-  predecessor), atomic `remove(key, tail)` drains the entry. Mutual exclusion
-  and visibility come from `CompletableFuture` happens-before, not the map.
-- Holds **no** DB locks/connections across the async boundary.
-- Correct because leases + all economy stay in the plugin process; the web API
-  touches neither.
+What goes through it, by release:
+- `rent` / `extend` / `unrent` (originally; closed the extend/unrent refund theft, where a concurrent
+  `unrent` refunded against an `endDate` that an unpaid `extend` had committed).
+- 2.0.0: `buy`, and the setters for price, duration, max renewals, tenant, titleholder and landlord.
+  A purchase or tenancy is stored before it is paid for, so a write started meanwhile would be
+  authorised by a holder who may yet be rolled back.
+- 2.4.0: the scheduler's lease expiry, termination and subregion sweep, title transfers, region
+  creation and deletion, rename, redefine, and auction and offer writes. A queued operation looks
+  the region up again when its turn comes, so it acts on the region's current name and shape.
 
-### Auction / bidding — DB row locks (cross-process, economy-free)
-Bids and auction settlement are pure DB (payment happens later via
-`/realty paybid`), so `FOR UPDATE` is safe here — short pure-DB critical
-section, no Vault call inside, released at `commit()`.
+The queue holds **no** DB locks or connections across the async boundary.
 
-Serialization point: the **auction row**.
+### Auction / bidding: DB row locks
+Bids and auction settlement are pure DB (instalments are paid later through `/realty paybid`), so
+`FOR UPDATE` is safe: a short pure-DB critical section, no economy call inside, released at
+`commit()`. Serialization point: the **auction row** (`selectByIdForUpdate`,
+`selectActiveByRegionForUpdate`).
+- `performBid`: rejects once bidding has closed or a winner's bid payment exists.
+- `cancelAuction`: locks the active auction row before deleting.
+- `clearExpiredBiddingAuctions`: under the lock, skips cancelled, ended or already-settled
+  auctions, and re-checks the sliding bidding window.
 
-New mappers (`FreeholdContractAuctionMapper` / `MariaFreeholdContractAuctionMapper`):
-- `selectByIdForUpdate(id)` — lock the auction row by id.
-- `selectActiveByRegionForUpdate(region, world)` — lock the active auction row by region.
+### Freehold-row locks: offers, sales, fees
+Read-modify-writes on a freehold lock its **contract row** via
+`FreeholdContractMapper.selectByRegionForUpdate`, or the auction row where the auction is the
+serialization point. In `RealtyBackendImpl` that covers:
+- the offer lifecycle: `placeOffer`, `acceptOffer`, `rejectOffer`, `rejectAllOffers`,
+  `withdrawOffer`, `toggleOffers`, `payOffer`, `confirmPayOffer`, `finalizeOfferPurchase`,
+  `rollbackPayOffer`, `clearExpiredOfferPayments`;
+- the bid-payment lifecycle: `payBid`, `confirmPayBid`, `finalizeBidPurchase`, `rollbackPayBid`,
+  `clearExpiredBidPayments`;
+- `executeBuy`, `rollbackBuy`, `recordBuyFees`, `transferTitleHolder`, `deleteRegion`,
+  `removeSanctionedAuctioneer`;
+- fees and levies: `setFee`, `removeFee`, `rejectFee`, `setRegionLevy`, `clearRegionLevy`.
 
-Applied in `RealtyBackendImpl`:
-- `performBid` — `selectActiveByRegionForUpdate`; reject once a winner's
-  bid-payment record exists (bidding closed; auction lingers in payment phase
-  with `ended = FALSE`).
-- `cancelAuction` — lock the active auction row before deleting.
-- `clearExpiredBiddingAuctions` — `selectByIdForUpdate`, then under the lock:
-  skip if cancelled/ended; **idempotency** skip if already settled (also fixes a
-  latent double-settle, since the winner branch never set `ended = TRUE`);
-  **re-validate the sliding bidding window** (a bid committed after the
-  candidate snapshot extends it; bids are strictly ascending so the highest bid
-  is the latest).
+Money transfers still happen in the paper layer, outside every lock.
 
-### Offer lifecycle — DB row locks (cross-process, freehold row as serialization point)
-Every offer read-modify-write locks the **freehold contract row** for its
-transaction via `FreeholdContractMapper.selectByRegionForUpdate` (mirrors
-`selectByRegion` + `FOR UPDATE`). This is the per-region serialization point for
-the offer lifecycle, so place/accept/pay/finalize/reject/withdraw cannot
-interleave their check-then-mutate sequences even when one originates in another
-process. Plain `UPDATE`/`DELETE` on the same row block behind the holder, so the
-*write* needs no explicit lock — but a check-then-act around one still does, which
-is why `toggleOffers` now takes the lock explicitly.
+`createAuction` takes the same lock and refuses with `CreateAuctionResult.OffersExist` when the
+region has an offer, mirroring `placeOffer`'s `AuctionExists`. That closes the offer/auction
+exclusivity invariant from both sides.
 
-Applied in `RealtyBackendImpl`:
-- `placeOffer`, `acceptOffer`, `rejectOffer`, `rejectAllOffers` — swapped their
-  initial `selectByRegion` to `selectByRegionForUpdate`.
-- `withdrawOffer` — acquires the lock first (and now returns `NoOffer` if the
-  freehold is gone) before the offer-exists / accepted-payment checks.
-- `payOffer`, `finalizeOfferPurchase`, `rollbackPayOffer` — acquire the lock
-  first; `payOffer`/`finalize` reuse the locked entity for authority/title-holder
-  instead of a second `selectByRegion`. The Vault transfer in `payOffer` still
-  happens in the paper layer, **outside** the DB lock (two-phase
-  `payOffer` → `finalizeOfferPurchase` split is unchanged).
-
-`createAuction` also takes this lock, so the offer/auction exclusivity rule is
-enforced on both sides under one serialization point: it refuses with
-`CreateAuctionResult.OffersExist` when the region has any offer, mirroring
-`placeOffer`'s `AuctionExists`. Previously it took no lock and made no offer
-check at all, so the two could both commit and leave a region holding an offer
-and an auction at once.
-
-The `FOR UPDATE` join (freehold → Contract → RealtyRegion) also locks the region
-row, like the auction guard. No offer flow takes an auction `FOR UPDATE`, and no
-flow takes both an offer and an auction lock, so there is no cross-lock deadlock
-(region → contract → auction order is respected).
+### Holding account and settlement (2.3.0)
+Auction and offer instalments are paid into the holding account rather than straight to the
+seller. That changes the dual-write failure modes:
+- A failed payout or refund is recorded and retried every scheduler run, up to 24 times, then left
+  for an admin.
+- A payout or refund in progress when the server stopped is listed at the next start; whether its
+  money moved is unknown, so it is not retried automatically.
+- An instalment pending for more than 10 minutes (a crash mid-payment) is logged and its deadline
+  suspended until an admin clears it.
+- While the holding account is unusable, deadlines are pushed back so no buyer expires because of it.
 
 ## Design notes / invariants
 
-- **"Winner locked in" is detected via the bid-payment record's existence**, not
-  a null `paymentDeadline` — `FreeholdContractAuctionEntity.paymentDeadline` is
-  `@NotNull` (always populated). Mirrors the region-level guard in `setPrice`.
-- **`selectActiveByRegionForUpdate` joins `RealtyRegion`**, so MariaDB also locks
-  the region row (no `FOR UPDATE OF`). Harmless today.
-- **Lock ordering (region → auction)** must be kept consistent as more
-  `FOR UPDATE` guards are added, to avoid deadlocks. Settlement locks only the
-  auction row, so it cannot deadlock against the others.
+- **"Winner locked in" is detected by the bid-payment record existing**, not by a null
+  `paymentDeadline` (`FreeholdContractAuctionEntity.paymentDeadline` is always set).
+- **`selectActiveByRegionForUpdate` and `selectByRegionForUpdate` join `RealtyRegion`**, so MariaDB
+  also locks the region row (no `FOR UPDATE OF`). Harmless today.
+- **Lock ordering is region → contract → auction.** Any flow that takes more than one of these
+  locks must take them in this order, to avoid deadlocks; check it whenever a guard is added.
+- **Auction paths do not take the freehold lock, and need not.** `placeOffer` and `acceptOffer` read
+  auction existence while holding the freehold lock, and `createAuction` holds the same lock to
+  insert, so neither direction can produce offer-and-auction. `performBid` and settlement never touch
+  offer state. `cancelAuction` vs `placeOffer` can interleave, but both outcomes are legal.
 
 ## TODO
 
-1. **Regression test (partly done)** — `ConcurrencyTest` now covers
-   place-offer-vs-create-auction, asserting the committed state is exclusive.
-   Verified to have teeth: reverting `createAuction` to its pre-fix form fails
-   9 of 10 repetitions. Still to add: bid-vs-settlement, bid-vs-cancel, offer
-   place-vs-accept, pay-vs-finalize. Requires Docker (Testcontainers MariaDB).
-2. **Multi-instance leases (only if it ever happens)** — leases are
-   single-process today, so the in-heap mutex suffices. If lease operations ever
-   originate from the web process, replace the in-heap mutex with a DB guard
-   (or the single-transaction design below).
-3. **Auction paths do not take the freehold lock — documentation item, not a code
-   one.** `cancelAuction`, `performBid` and the settlement sweep lock only the
-   auction row. Re-examined after the `createAuction` fix: the exclusivity
-   invariant is already fully closed, because `placeOffer`/`acceptOffer` read
-   auction existence *while holding* the freehold lock and `createAuction` must
-   hold that same lock to insert an auction — so neither direction can produce
-   offer-and-auction. `performBid` and settlement never read or write offer
-   state, so they sit outside the invariant; adding a freehold lock to
-   `performBid` would put a second acquisition on the hottest auction path and
-   close no demonstrable race. `cancelAuction` vs `placeOffer` can still
-   interleave, but both outcomes are benign (a spuriously refused offer, or an
-   offer beside a just-cancelled auction — a legal state). **What remains is to
-   keep the region → contract → auction ordering consistent as new guards are
-   added**; `createAuction` is currently its only participant.
-4. ~~**`toggleOffers` check-then-act is unguarded**~~ — **done.** It now reads via
-   `selectByRegionForUpdate`, so its read-authorize-write runs under the same
-   per-region serialization point `placeOffer` uses. Previously the `UPDATE`
-   blocked behind a holder but the method's own check-then-act did not, so a
-   toggle could land between another caller's `acceptingOffers` check and its
-   offer insert. Not covered by a contended test (see TODO 1).
-5. **DB-resident economy (gold standard, if pursued)** — if balances move into
-   the database, collapse each economy operation into one ACID transaction
-   (debit + credit + state mutation) with `FOR UPDATE`. Truly atomic,
-   cross-process correct, no dual-write seam, nothing held across an external
-   call.
+1. **More contended tests.** `ConcurrencyTest` covers buy, rent, extend, unrent, pay-bid and
+   pay-offer races, offer-vs-auction exclusivity, and concurrent naming of one new party. Still missing:
+   bid-vs-settlement, bid-vs-cancel, offer place-vs-accept, pay-vs-finalize, and a contended
+   `toggleOffers`. Requires Docker (Testcontainers MariaDB).
+2. **If writes ever come from another process.** The row locks already cover auctions and offers.
+   Everything on the per-region queue (leases, purchases, setters) would need a DB guard or the
+   single-transaction design below.
+3. **DB-resident economy (gold standard, if pursued).** If balances move into the database,
+   collapse each economy operation into one ACID transaction with `FOR UPDATE`: truly atomic,
+   cross-process correct, no dual-write seam.
 
 ## Known residual
 
-- **Dual-write crash window**: serialization prevents another operation from
-  *observing* an intermediate state, but a JVM crash between a DB commit and the
-  Vault transfer can still leave DB and economy inconsistent. The in-process
-  rollback handles a payment *failure*, not process death. Closed only by the
-  DB-resident-economy design (TODO 5).
+- **Dual-write crash window.** The queue and row locks stop another operation from *observing* an
+  intermediate state, but a JVM crash between a DB commit and an economy transfer can still leave
+  the two inconsistent. Since 2.3.0 such cases are detected and surfaced to admins (see above) rather
+  than silent. Only a DB-resident economy closes it.
 
 ## References
-- `realty-paper/.../api/RealtyPaperApiImpl.java` — `serializeByRegion`, `rent`/`extend`/`unrent`, `handlePayOfferFullyPaid`
-- `realty-backend/.../database/RealtyBackendImpl.java` — `performBid`, `cancelAuction`, `clearExpiredBiddingAuctions`; offer flows `placeOffer`/`acceptOffer`/`payOffer`/`finalizeOfferPurchase`/`rollbackPayOffer`/`withdrawOffer`/`rejectOffer`/`rejectAllOffers`
-- `realty-backend/.../database/maria/mapper/MariaFreeholdContractAuctionMapper.java` — `selectByIdForUpdate`, `selectActiveByRegionForUpdate`
-- `realty-backend/.../database/maria/mapper/MariaFreeholdContractMapper.java` — `selectByRegionForUpdate` (offer serialization point)
+- `realty-paper/.../api/RealtyPaperApiImpl.java`: `serializeByRegion`, `serializeRegion`
+- `realty-paper/.../economy/`: `HoldingAccount`, `HoldingWatch`, `SaleSettlement`, `PartyWallets`
+- `realty-backend/.../database/RealtyBackendImpl.java`: auction and offer flows
+- `realty-backend/.../database/maria/mapper/MariaFreeholdContractAuctionMapper.java`:
+  `selectByIdForUpdate`, `selectActiveByRegionForUpdate`
+- `realty-backend/.../database/maria/mapper/MariaFreeholdContractMapper.java`:
+  `selectByRegionForUpdate`
+- `realty-backend/src/test/.../database/ConcurrencyTest.java`

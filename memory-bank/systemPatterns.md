@@ -3,87 +3,140 @@
 ## Module Layout (Gradle, multi-module)
 | Module | Role |
 |---|---|
-| `realty-backend-api` | Domain API: `RealtyBackend` interface, result sealed types, entity records, enums (`RegionState`, `HistoryEventType`), `User`, formatters. No dependencies. |
-| `realty-backend` | Persistence + business logic: `RealtyBackendImpl`, MyBatis mappers (base + MariaDB), `SqlSessionWrapper`, schema migrations, Configurate `DatabaseSettings`. |
-| `realty-paper-api` | Paper-facing API: `RealtyPaperApi`, `ExecutorState`, `WorldGuardRegion`, `RegionProfileService`, sign abstractions (`SignProfile`, `SignCache`, `SignTextApplicator`), `ProfileApplicator`, `RealtyNotificationEvent`. |
-| `realty-paper` | The plugin: `Realty` entry point, Incendo Cloud commands, listeners, economy providers, localisation, tax, `RealtyPaperApiImpl`. |
-| `realty-areashop-importer` | Optional: import AreaShop regions into Realty. |
-| `realty-paper-plan-extension` | Optional: Plan (analytics) extension. |
-| `realty-paper-adapters/chat-adapter`, `realty-paper-adapters/essentials-adapter` | Notification delivery modules, loaded by `ModuleLifecycleManager`. |
+| `realty-backend-api` | Domain API: `RealtyBackend` interface, sealed result types, entity records, enums (`RegionState`, `HistoryEventType`), `Party` / `AccountKind`, `ActorContext`, fee and levy types, `Money`, formatters. No server types. |
+| `realty-backend` | Persistence and business logic: `RealtyBackendImpl`, MyBatis mappers (base + MariaDB), `SqlSessionWrapper`, schema migrations, Configurate `DatabaseSettings`. |
+| `realty-paper-api` | Paper-facing API other plugins compile against: `RealtyPaperApi`, `ExecutorState`, `WorldGuardRegion`, `RegionProfileService`, sign abstractions, lifecycle events, `RealtyNotificationEvent`, `PlayerNameService`. |
+| `realty-paper` | The plugin: `Realty` entry point, Incendo Cloud commands, listeners, economy providers and the holding account, fees, localisation, tax, schematic capture, `RealtyPaperApiImpl`. |
+| `realty-paper-adapters/*` | Modules loaded by `ModuleLifecycleManager` from `plugins/Realty/modules`: `chat-adapter`, `essentials-adapter`, `player-notifications-adapter` (notification delivery) and `query-service` (live WG geometry and player names for `realty-rest`). Separate jars, none bundled. |
+| `realty-paper-plan-extension` | Plan analytics integration; an ordinary plugin jar, not a module. |
+| `realty-web/realty-rest` | Standalone JVM service: read-only `/v1` HTTP API over the Realty database. |
+| `realty-web/realty-explorer` | React + Vite front end for that API. |
+| `realty-web/realty-web-dist` | Both of the above in one jar. |
+| `realty-paper-e2e` | Live-server tests (`RealtyE2E` companion plugin + plugwright specs). Never shipped. |
+| `realty-areashop-importer` | AreaShop migration helper. Excluded from the build. |
 
 Dependency direction: `realty-paper` → `realty-paper-api` → `realty-backend` → `realty-backend-api`.
 
 ## Layered Request Flow
 ```
 Player → Cloud command (realty-paper/command)
-       → RealtyPaperApi  (orchestration: executors, WG sync, economy, signs)
+       → RealtyPaperApi  (orchestration: per-region queue, executors, WG sync, economy, signs, events)
        → RealtyBackend   (RealtyBackendImpl: business logic + transactions)
        → MyBatis mappers (MariaDB)
+
+realty-rest ──reads──> MariaDB
+            └──HTTP──> query-service (in the server: WG geometry, player names)
 ```
 
 ## Key Patterns
 
-### Commands — Incendo Cloud (not raw Brigadier)
-- Framework: Incendo Cloud (`org.incendo.cloud.*`, relocated under `…libraries.org.incendo.cloud`); sender type `org.incendo.cloud.paper.util.sender.Source`.
-- Each command implements `CustomCommandBean` (one or more commands) or `CustomCommandBean.Single`. Command *groups* return multiple subcommands: `AuctionCommandGroup`, `OfferCommandGroup`, `SetCommandGroup`, `UnsetCommandGroup`, `TagCommandGroup`, `SubregionCommandGroup`, `CleanupCommandGroup`, plus single commands (`BuyCommand`, `RentCommand`, `ExtendCommand`, `UnrentCommand`, `RegisterCommand`, `TransferCommand`, `DeleteCommand`, `InfoCommand`, `HistoryCommand`, `SearchCommand`, `ListCommand`, `SignCommand`, `Agent*Command`, …).
-- Optional region argument: `WorldGuardRegionResolver` resolves an explicit region argument or falls back to the player's location.
-- Permissions declared per command via `.permission("realty.command.…")`, with `.others` variants for cross-owner actions. Full set in `paper-plugin.yml` (`realty.command.*`, `realty.tag.*`, `realty.sign.*`, `realty.subregion.*`, `realty.import`).
+### Commands: Incendo Cloud (not raw Brigadier)
+- Sender type `org.incendo.cloud.paper.util.sender.Source`. Each command implements
+  `CustomCommandBean` or `CustomCommandBean.Single`; groups return several subcommands
+  (`AuctionCommandGroup`, `OfferCommandGroup`, `SetCommandGroup`, `UnsetCommandGroup`,
+  `ModifyCommandGroup`, `FeeCommandGroup`, `LevyCommandGroup`, `GroupCommandGroup`,
+  `SubregionCommandGroup`, `SchematicCommandGroup`, `TagCommandGroup`, `CleanupCommandGroup`,
+  `ModuleCommandGroup`).
+- Optional region argument: `WorldGuardRegionResolver` (explicit argument or player location).
+- Permissions declared per command (`realty.command.…`, with `.others` variants) and in
+  `paper-plugin.yml`.
 
-### Async execution — `ExecutorState`
-Three executors created in `Realty#onEnable`:
-- `mainThreadExec` — Bukkit main thread (WG flag/owner/member mutation, sign text, anything Bukkit).
-- `dbExec` — fixed pool of **4** threads (all DB reads/writes).
-- `networkExec` — thread-per-task (SquirrelId username resolution).
+### Parties and acting for a party
+- A `Party` is `Personal(playerUuid)`, `Account(accountId, AccountKind)` or
+  `Group(groupName, accountId, accountKind)`. `AccountKind` is `BUSINESS`, `GOVERNMENT` or `SYSTEM`.
+  Titleholder, tenant, landlord, authority and fee recipients are all parties.
+- Commands name a party through `PartyResolver` (today a name plus a type flag such as
+  `--government`; PR #186 replaces flags with prefixes such as `gov:`).
+- `ActorContext` carries who is acting. The database decides whether they may act for the party
+  that holds the region; `account-managers` (`members` or `authorizers`) sets who acts for an
+  account.
+- `PartyRecipients` turns a party into the players a notice reaches (an account's authorizers, and
+  members when `account-managers: members`; a group's online players).
 
-### DB-first → economy → rollback
-Money operations (`buy`, `rent`, `extend`, `unrent`, `payBid`, `payOffer`) follow: (1) atomically mutate the DB under a `WHERE` guard on `dbExec`; (2) on success, move money via the economy provider on `mainThreadExec`; (3) if the economy step fails, roll back the DB mutation. Ownership transfer for **instalment** purchases is deferred to `finalizeOfferPurchase` / `finalizeBidPurchase`, invoked only after the final payment clears, so a failed payment never transfers a region.
+### Async execution: `ExecutorState`
+- `mainThreadExec`: the Bukkit main thread (WG flag/owner/member mutation, sign text, events).
+- `dbExec`: fixed pool of **4** threads (all DB reads and writes; Treasury calls, which do I/O).
+- `networkExec`: thread-per-task (SquirrelId username resolution).
+
+### Per-region queue
+`RealtyPaperApiImpl.serializeByRegion` runs operations on one region one at a time, across their DB
+and economy phases: buy, rent, extend, unrent, the term and party setters, title transfers, region
+creation, deletion, rename and redefine, auction and offer writes, and the scheduler's lease expiry,
+termination and subregion sweep. An operation queued behind a rename or redefine looks the region up
+again when its turn comes.
+
+### Money: direct payments and the holding account
+- Direct payments (`buy`, `rent`, `extend`, `unrent`): (1) mutate the DB under a `WHERE` guard on
+  `dbExec`; (2) move money through the economy provider; (3) roll back the DB mutation if the
+  payment fails.
+- Instalment sales (auctions and offers): each instalment goes from the buyer into the
+  `HoldingAccount`. When the last one arrives the title transfers
+  (`finalizeOfferPurchase` / `finalizeBidPurchase`) and `SaleSettlement` pays the seller the price
+  minus seller-paid fees, and each fee to its recipient. A missed deadline refunds the buyer from
+  the holding account.
+- A failed payout or refund is recorded and retried every scheduler run, up to 24 times. While
+  the holding account is unusable, `HoldingWatch` pauses payment deadlines.
 
 ### Concurrency guards (see `concurrency-locking-plan.md`)
-- **Leasehold lifecycle** (`rent`/`extend`/`unrent`) is serialized per region in-process via `RealtyPaperApiImpl.serializeByRegion` — a non-blocking async mutex (per-region `CompletableFuture` chain). Correct because leases + economy are single-process.
-- **Auctions/bids** serialize cross-process on the **auction row** via `SELECT … FOR UPDATE` (`selectActiveByRegionForUpdate` / `selectByIdForUpdate`) in `performBid`, `cancelAuction`, `clearExpiredBiddingAuctions`, with under-lock re-validation. Safe because these paths are economy-free.
-- **Optimistic concurrency** elsewhere: `WHERE`-guarded `UPDATE`s — e.g. `atomicBuy`, `rentRegion` (`WHERE tenantId IS NULL`), `renewLeasehold` (`WHERE currentMaxExtensions < maxExtensions AND tenantId = ?`), `atomicUpdatePayment` (`WHERE currentPayment = expected`).
+- **In process**: the per-region queue above.
+- **In the database**: `SELECT … FOR UPDATE` on the auction row (`selectByIdForUpdate`,
+  `selectActiveByRegionForUpdate`) for bids, cancel and settlement, and on the freehold contract row
+  (`selectByRegionForUpdate`) for the offer lifecycle, `toggleOffers` and `createAuction`.
+- **Optimistic**: `WHERE`-guarded `UPDATE`s such as `rentRegion` (`WHERE tenantId IS NULL`) and
+  `renewLeasehold`.
 
-### Persistence — MyBatis + migrations
-- Base mapper interfaces (`database/mapper`) define signatures; MariaDB implementations (`database/maria/mapper`) carry annotation SQL (always Java text blocks).
-- `SqlSessionWrapper` (impl `MariaSqlSession`) exposes typed mapper accessors and the `SqlSession`; pattern: `try (SqlSessionWrapper w = database.openSession()) { …; w.session().commit(); }`.
-- Versioned SQL migrations under `realty-backend/src/main/resources/sql/migrations` (`V1…Vn`), applied by `MariaSchemaMigrator` and tracked in a `schema_version` table.
+### Persistence: MyBatis and migrations
+- Base mapper interfaces (`database/mapper`) define signatures; MariaDB implementations
+  (`database/maria/mapper`) carry annotation SQL, always in Java text blocks.
+- `SqlSessionWrapper` exposes typed mappers and the `SqlSession`:
+  `try (SqlSessionWrapper w = database.openSession()) { …; w.session().commit(); }`.
+- Versioned migrations `sql/migrations/V1…V24`, applied by `MariaSchemaMigrator` and registered in
+  its `DEFAULT_MIGRATIONS`.
 - Delete pattern: issue the DELETE and check the row count; no prior SELECT.
 
-### WorldGuard sync & region profiles
-Realty state → WorldGuard membership:
-
-| `RegionState` | Realty owner | WG owners | WG members |
+### WorldGuard sync and region profiles
+| `RegionState` | Realty holder | WG owners | WG members |
 |---|---|---|---|
-| `FOR_SALE` | — | — | authority |
-| `SOLD` | title holder | title holder | — |
-| `FOR_LEASE` | landlord | — | landlord |
-| `LEASED` | tenant | tenant | — |
+| `FOR_SALE` | (none) | (none) | authority |
+| `SOLD` | titleholder | titleholder | (none) |
+| `FOR_LEASE` | landlord | (none) | landlord |
+| `LEASED` | tenant | tenant | (none) |
 
-`RegionProfileService` applies per-state WG flags and resolves sign profiles (global + grouped, with placeholder substitution). `ProfileApplicator` re-applies profiles across all regions in rate-limited batches (`profile-reapply-per-tick`).
+When a lease ends (expiry, termination or `unrent`) the region's members are removed with the
+tenant. `RegionProfileService` applies per-state WG flags and resolves sign profiles (global and
+grouped, with placeholders); flags and signs are reapplied whenever a value they show changes, not
+only on a change of state. `ProfileApplicator` reapplies profiles across all regions in batches
+(`profile-reapply-per-tick`).
 
 ### Signs
-`SignCache` (in-memory position↔region index) avoids DB hits on click; `SignTextApplicator` writes/clears sign lines and loads chunk signs off-thread; `SignInteractionListener` handles clicks (runs configured commands), blocks sign editing, and maintains the cache on break / chunk load / unload.
+`SignCache` (in-memory position↔region index) avoids DB hits on click. `ChunkSignBatcher` gathers
+one tick's chunk loads into one database read per world; sign text is built off the main thread and
+a sign is rewritten only when its text has changed. `SignInteractionListener` handles clicks, blocks
+editing and keeps the cache current on break, chunk load and unload.
 
-### Economy abstraction
-`EconomyProvider` (interface): `TreasuryEconomyProvider` (preferred; routes recipient by account priority government > personal > business, ledger messages, 2-dp normalisation) and `VaultEconomyProvider` (fallback; withdraw-then-deposit with rollback). `PaymentResult` = `Success` | `Failure(message)`.
+### Events and notifications
+- The API fires cancellable pre-events (vetoed actions return a `Cancelled` result) and post-commit
+  events, on the main thread.
+- Realty core delivers nothing itself. Call sites and `RegionNotificationListener` (which reacts to
+  post-commit events) render a `Component` through `MessageContainer` and fire a standalone
+  `RealtyNotificationEvent` synchronously via `RealtyEventDispatch.fireSync(...)`, carrying targets,
+  the message and an optional region. Adapter modules deliver it.
 
-### Localisation & notifications
-`MessageContainer` holds MiniMessage templates keyed by `MessageKeys`. Realty core delivers no
-notifications directly: each call site pre-renders a `Component` via `MessageContainer` and fires
-a single, standalone `RealtyNotificationEvent extends Event` (in `realty-paper-api`), synchronously
-via `RealtyEventDispatch.fireSync(...)`, carrying `getTargets()` (`List<UUID>`), the rendered
-`Component`, and a `@Nullable` region. Delivery is left to adapter modules — `chat-adapter`
-(online players → chat, bundled and self-extracting) and `essentials-adapter` (offline players →
-Essentials mail, plus the EssentialsX teleport-safety predicate) — loaded by
-`ModuleLifecycleManager`. Usernames resolved via `SquirrelIdUsernameResolver` (SQLite cache) on
-`networkExec`.
+### Schematic capture
+`/realty schematic capture` reads blocks on the main thread on a per-tick budget, keeps only what
+open air reaches from outside, encodes in Realty's own format off the main thread, and stores one
+row per region. Served at `GET /v1/region/schematic`.
 
 ### Scheduled sweeps
-Every minute (async on `dbExec`): `clearExpiredBiddingAuctions`, `clearExpiredBidPayments`, `clearExpiredOfferPayments`, `clearExpiredLeaseholds` (lease expiry finishes on the main thread to mutate WG), each emitting notifications.
+Every minute, async: holding-account check, expired bidding auctions, expired bid and offer
+payments (with refunds), finalisation and payout retries, lease expiry and termination, and the
+deletion of subregions marked for deletion. Work that touches a region finishes in its turn on the
+per-region queue.
 
 ## Conventions
-- Java 21. No wildcard or static imports — explicit single-class imports only.
-- SQL in mappers always uses Java text blocks (never `+` concatenation).
-- `double` for money (no `BigDecimal` in the domain).
+- Java 25. No wildcard or static imports; explicit single-class imports only.
+- SQL in mappers always uses Java text blocks.
+- `double` for money, rounded to cents through `Money`.
 - New migrations must be registered in `MariaSchemaMigrator`.
 - Bukkit permission checks run on the main thread; use `DurationFormatter` for output.
+- Every config file ships a `defaults/default-<name>.yml` reference copy, rewritten on every start.
