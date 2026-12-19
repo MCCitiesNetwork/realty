@@ -1,8 +1,8 @@
 package io.github.md5sha256.realty.database.maria.mapper;
 
+import io.github.md5sha256.realty.database.entity.FreeholdContractOfferEntity;
 import io.github.md5sha256.realty.database.entity.InboundOfferView;
 import io.github.md5sha256.realty.database.entity.OutboundOfferView;
-import io.github.md5sha256.realty.database.entity.FreeholdContractOfferEntity;
 import io.github.md5sha256.realty.database.mapper.FreeholdContractOfferMapper;
 import org.apache.ibatis.annotations.Arg;
 import org.apache.ibatis.annotations.ConstructorArgs;

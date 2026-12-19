@@ -1,5 +1,6 @@
 plugins {
     java
+    checkstyle
 }
 
 group = "io.github.md5sha256"
@@ -61,6 +62,15 @@ repositories {
         name = "paradaux-snapshots"
         url = uri("https://repo.paradaux.io/snapshots")
     }
+}
+
+// Import hygiene: unused, redundant and star imports, and import order. The rules and the
+// expected layout are in config/checkstyle/checkstyle.xml. `check`, and so `build`, runs
+// checkstyleMain and checkstyleTest and fails on any violation.
+checkstyle {
+    toolVersion = "14.5.0"
+    configFile = rootProject.file("config/checkstyle/checkstyle.xml")
+    maxWarnings = 0
 }
 
 dependencies {

@@ -1,12 +1,9 @@
 package io.github.md5sha256.realty.adapter.query;
 
-import io.github.md5sha256.realty.adapter.query.json.ResourcePackAttribution;
 import io.javalin.testtools.JavalinTest;
 import io.javalin.testtools.Response;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-
-import java.util.List;
 
 class ResourcePackEndpointTest {
 

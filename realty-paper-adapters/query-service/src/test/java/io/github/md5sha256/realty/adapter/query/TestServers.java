@@ -6,7 +6,6 @@ import io.github.md5sha256.realty.adapter.query.json.ResourcePackResponse;
 import io.github.md5sha256.realty.api.AccountNameService;
 import io.github.md5sha256.realty.api.PlayerNameService;
 import org.jetbrains.annotations.NotNull;
-
 import org.jetbrains.annotations.Nullable;
 
 import java.time.Duration;
