@@ -2,3 +2,6 @@
 
 # style: sort imports and drop unused ones across all modules
 4966e052f461088d05b4f34adcca42e22bec1d6a
+
+# style: sort the imports of DurationCompletionTest
+dadb769dd0fb0dd8debab89a3dc69a88d72a65ea
