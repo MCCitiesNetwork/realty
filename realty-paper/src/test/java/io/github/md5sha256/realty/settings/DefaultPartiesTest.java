@@ -209,6 +209,25 @@ class DefaultPartiesTest {
 
         assertEquals(GOV, parties.freeholdAuthority());
         assertTrue(parties.errors().isEmpty());
+        // Before prefixes it was a player, so the operator is told that it now is not.
+        assertEquals(2, parties.warnings().size());
+        String warning = parties.warnings().getFirst();
+        assertTrue(warning.contains("default-freehold-authority"), warning);
+        assertTrue(warning.contains("gov:#7"), warning);
+        assertTrue(warning.contains("type: government"), warning);
+        assertTrue(warning.contains("type: player"), warning);
+    }
+
+    @Test
+    void aNameThatIsAPlayerOrGivesItsType_hasNoWarning() {
+        govResolves();
+        when(resolver.resolve(new PartyName.Bare("Steve"), PartyType.ALL, null))
+                .thenReturn(Resolved.player(UUID.randomUUID(), "Steve"));
+        PartySetting prefixed = new PartySetting("gov:GovSecurity", null, null);
+
+        assertEquals(List.of(), DefaultParties.resolve(
+                settings(GOV_SETTING, new PartySetting("Steve", null, null), null), resolver).warnings());
+        assertEquals(List.of(), DefaultParties.resolve(settings(prefixed, prefixed, null), resolver).warnings());
     }
 
     @Test

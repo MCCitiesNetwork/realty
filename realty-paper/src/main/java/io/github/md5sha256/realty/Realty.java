@@ -729,6 +729,7 @@ public final class Realty extends JavaPlugin {
                 return;
             }
             resolved.errors().forEach(error -> getLogger().severe(error));
+            resolved.warnings().forEach(getLogger()::warning);
             warnIfEscrowChanged(previous.get(), resolved);
             warnIfNoHoldingAccount();
         });
@@ -866,6 +867,7 @@ public final class Realty extends JavaPlugin {
     /** Logs what is wrong with a compile. Reads the database. */
     private void reportLevies(@NotNull ConfiguredLevyCatalog.Compiled compiled) {
         compiled.errors().forEach(getLogger()::severe);
+        compiled.warnings().forEach(getLogger()::warning);
         warnMissingLevyChoices(compiled.catalog());
     }
 

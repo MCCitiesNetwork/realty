@@ -155,7 +155,9 @@ With Treasury present, a bare name is looked up as each type the argument accept
 
 Every accepted type is looked up even after one matches, because a name is safe to use only when
 no other type has it. Archived accounts and firms that are no longer live are not matches, so they
-never make a name ambiguous. An archived account can still be named by `#<id>`, and is refused with
+never make a name ambiguous. Nor does a group (or firm) whose account is gone, archived or of
+another kind, as no form of the name could use it; it gives its own refusal only when nothing else
+has the name. An archived account can still be named by `#<id>`, and is refused with
 today's `party.archived-account`. An account that requires authorization does count: it is live,
 and its owner can lift the requirement, so skipping it would let a bare name it shares with a
 player resolve silently to the player, the wrong-wallet case this design exists to prevent. Its
@@ -305,7 +307,8 @@ commands use (`PartyArguments`, `PartyNameParser`, `PartySuggestions`) is in
   firm globally when Business is present. The error line logged for a setting names the message
   key and the refusal's placeholders, such as the choices of an ambiguous name. A `name: "#12"` with no `type`
   is now valid and resolves to account 12 of any type, as on the command line. A `name` with no
-  `type` is a bare name, looked up as every type, with no sender (so no system account, and no
+  `type` is a bare name, looked up as every type (found as anything but a player, it is used but
+  logged as a warning, because before this design it meant a player), with no sender (so no system account, and no
   business account unless the Business plugin is present). `type: player` limits it to players.
   A YAML value is already one whole string, so `name: Acme Inc.` needs no quotes in the file.
   `PartyName.fromSetting` reads the whole value as the name when `type` is set, and reads it as
@@ -462,6 +465,8 @@ Unit tests in `realty-paper/src/test/java/io/github/md5sha256/realty/party/` and
   account offered by id with its name as the tooltip under Business, one failed read leaving the
   rest, each sender's accounts and the groups read once while fresh, and `groups()` offering
   group names without a prefix or quotes.
+- **Untyped settings:** `DefaultPartiesTest` and `FeesConfigTest` check the warning for a name found
+  as anything but a player, and none for a player or a name with its type.
 - **`ConfigDefaultsTest`** (new): a setting the operator wrote gains no key from its default, a
   missing setting is added, and `messages.yml`'s merge still adds a key inside a section.
 - **`ExpiringCacheTest`**, **`ExpiringReadsTest`**, **`NewestWinsTest`**, **`BusinessFirmLookupTest`**,

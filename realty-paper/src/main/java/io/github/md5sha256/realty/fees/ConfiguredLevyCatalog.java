@@ -72,12 +72,15 @@ public final class ConfiguredLevyCatalog implements LevyCatalog {
     }
 
     /**
-     * A compiled catalog, and what is wrong with fees.yml, one line each, for the caller to log.
+     * A compiled catalog, what is wrong with fees.yml, and what may not be as meant, one line each, for
+     * the caller to log.
      */
-    public record Compiled(@NotNull LevyCatalog catalog, @NotNull List<String> errors) {
+    public record Compiled(@NotNull LevyCatalog catalog, @NotNull List<String> errors,
+                           @NotNull List<String> warnings) {
 
         public Compiled {
             errors = List.copyOf(errors);
+            warnings = List.copyOf(warnings);
         }
     }
 
@@ -89,6 +92,7 @@ public final class ConfiguredLevyCatalog implements LevyCatalog {
      */
     public static @NotNull Compiled compile(@NotNull FeeSettings settings, @NotNull PartyResolver resolver) {
         List<String> errors = new ArrayList<>();
+        List<String> warnings = new ArrayList<>();
         // Several levies often pay one recipient; a bare name costs up to one lookup per party type.
         Map<PartyName, Resolution> resolved = new HashMap<>();
         Function<PartyName, Resolution> lookup =
@@ -97,12 +101,12 @@ public final class ConfiguredLevyCatalog implements LevyCatalog {
         if (defaults > 1) {
             errors.add("fees.yml marks " + defaults + " levies as default, and at most one may be. "
                     + "No levies are loaded.");
-            return new Compiled(LevyCatalog.EMPTY, errors);
+            return new Compiled(LevyCatalog.EMPTY, errors, warnings);
         }
         Map<String, LevyDefinition> levies = new LinkedHashMap<>();
         LevyDefinition defaultLevy = null;
         for (LevySetting setting : settings.levies()) {
-            LevyDefinition levy = compileLevy(setting, lookup, errors);
+            LevyDefinition levy = compileLevy(setting, lookup, errors, warnings);
             if (levy == null) {
                 continue;
             }
@@ -116,12 +120,13 @@ public final class ConfiguredLevyCatalog implements LevyCatalog {
                 defaultLevy = levy;
             }
         }
-        return new Compiled(new ConfiguredLevyCatalog(Map.copyOf(levies), defaultLevy), errors);
+        return new Compiled(new ConfiguredLevyCatalog(Map.copyOf(levies), defaultLevy), errors, warnings);
     }
 
     private static @Nullable LevyDefinition compileLevy(@NotNull LevySetting setting,
                                                         @NotNull Function<PartyName, Resolution> lookup,
-                                                        @NotNull List<String> errors) {
+                                                        @NotNull List<String> errors,
+                                                        @NotNull List<String> warnings) {
         String name = setting.name();
         if (name == null || name.isBlank()) {
             errors.add("fees.yml has a levy with no name; it is dropped");
@@ -142,7 +147,7 @@ public final class ConfiguredLevyCatalog implements LevyCatalog {
             return null;
         }
         if (recipientSetting != null) {
-            recipient = recipientSetting.resolve("levy '" + name + "' recipient", lookup, errors)
+            recipient = recipientSetting.resolve("levy '" + name + "' recipient", lookup, errors, warnings)
                     .orElse(null);
             if (recipient == null) {
                 errors.add("fees.yml levy '" + name + "' is dropped because its recipient does not resolve");

@@ -248,7 +248,7 @@ class RealtyPaperApiImplTest {
     @BeforeEach
     void setUp() {
         signCache = new SignCache();
-        holding = HoldingAccount.vault(() -> new DefaultParties(null, null, null, false, ESCROW_ID, List.of()));
+        holding = HoldingAccount.vault(() -> new DefaultParties(null, null, null, false, ESCROW_ID, List.of(), List.of()));
         settlement = new SaleSettlement(economyProvider, realtyApi, holding, events, LOG);
         regionContainer = org.mockito.Mockito.mock(RegionContainer.class);
         regionRemoval = new WorldGuardRegionRemoval(regionContainer, regionProfileService, LOG);

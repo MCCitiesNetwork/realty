@@ -129,7 +129,7 @@ class PartyArgumentsTest {
 
     @Test
     void unresolvedDefaultTitleholder_isRefused() {
-        DefaultParties defaults = new DefaultParties(GOV_SECURITY, DEFAULT_LANDLORD, null, true, null, List.of());
+        DefaultParties defaults = new DefaultParties(GOV_SECURITY, DEFAULT_LANDLORD, null, true, null, List.of(), List.of());
         messages.setMessage(MessageKeys.ERROR_DEFAULT_PARTY_UNRESOLVED, "no default <role>");
 
         Assertions.assertTrue(PartyArguments.refuseUnresolvedTitleholder(messages, sender, defaults));
@@ -138,7 +138,7 @@ class PartyArgumentsTest {
 
     @Test
     void absentDefaultTitleholder_isNotRefused() {
-        DefaultParties defaults = new DefaultParties(GOV_SECURITY, DEFAULT_LANDLORD, null, false, null, List.of());
+        DefaultParties defaults = new DefaultParties(GOV_SECURITY, DEFAULT_LANDLORD, null, false, null, List.of(), List.of());
 
         Assertions.assertFalse(PartyArguments.refuseUnresolvedTitleholder(messages, sender, defaults));
         Mockito.verify(sender, Mockito.never()).sendMessage(ArgumentMatchers.any(Component.class));

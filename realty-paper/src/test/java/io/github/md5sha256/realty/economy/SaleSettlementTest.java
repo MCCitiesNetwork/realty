@@ -132,7 +132,7 @@ class SaleSettlementTest {
             }
         });
         HoldingAccount holding = HoldingAccount.vault(
-                () -> new DefaultParties(null, null, null, false, ESCROW_ID, List.of()));
+                () -> new DefaultParties(null, null, null, false, ESCROW_ID, List.of(), List.of()));
         settlement = new SaleSettlement(economy, backend, holding, events, log);
     }
 

@@ -33,13 +33,15 @@ public record PartySetting(@Nullable String name, @Nullable UUID uuid, @Nullable
     }
 
     /**
-     * Resolves this party; a failure is added to {@code errors} and gives an empty result.
+     * Resolves this party; a failure is added to {@code errors} and gives an empty result. A bare
+     * name that is found as anything but a player is added to {@code warnings}: before names had
+     * prefixes it could only be a player, so a file written then may now name another party.
      *
      * @param lookup resolves a name as the setting takes it, such as
      *               {@code name -> resolver.resolve(name, PartyType.ALL, null)}, as the console
      */
     public @NotNull Optional<Party> resolve(@NotNull String key, @NotNull Function<PartyName, Resolution> lookup,
-                                           @NotNull List<String> errors) {
+                                           @NotNull List<String> errors, @NotNull List<String> warnings) {
         boolean mayBePlayer = type == null || type == PartyType.PLAYER;
         if (mayBePlayer && uuid != null) {
             return Optional.of(Party.personal(uuid));
@@ -57,11 +59,31 @@ public record PartySetting(@Nullable String name, @Nullable UUID uuid, @Nullable
             }
         }
         return switch (lookup.apply(partyName)) {
-            case Resolution.Resolved resolved -> Optional.of(resolved.party());
+            case Resolution.Resolved resolved -> {
+                if (partyName instanceof PartyName.Bare) {
+                    warnIfNotAPlayer(key, resolved, warnings);
+                }
+                yield Optional.of(resolved.party());
+            }
             case PartyRefusal refusal -> {
                 errors.add(key + " could not be resolved: " + refusal.describe());
                 yield Optional.empty();
             }
         };
+    }
+
+    private void warnIfNotAPlayer(@NotNull String key, @NotNull Resolution.Resolved resolved,
+                                  @NotNull List<String> warnings) {
+        PartyType found = switch (resolved.party()) {
+            case Party.Personal _ -> PartyType.PLAYER;
+            case Party.Account account -> PartyType.of(account.kind());
+            case Party.Group _ -> PartyType.GROUP;
+        };
+        if (found == PartyType.PLAYER) {
+            return;
+        }
+        warnings.add(key + " '" + name + "' has no type, and was found as " + resolved.name().typed()
+                + ". A name with no type used to mean a player. To keep this party, add 'type: " + found.typeName()
+                + "'; if you mean a player, add 'type: player'.");
     }
 }

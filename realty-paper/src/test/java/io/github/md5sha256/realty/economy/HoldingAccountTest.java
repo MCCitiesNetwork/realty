@@ -86,7 +86,7 @@ class HoldingAccountTest {
         HoldingAccount holding = HoldingAccount.vault(() -> current[0]);
         Assertions.assertTrue(holding.party().isEmpty());
 
-        current[0] = new DefaultParties(null, null, null, false, banker, List.of());
+        current[0] = new DefaultParties(null, null, null, false, banker, List.of(), List.of());
 
         Assertions.assertEquals(Optional.of(Party.personal(banker)), holding.party());
     }
@@ -173,7 +173,7 @@ class HoldingAccountTest {
     void vaultWithEscrow_isUsable() {
         UUID banker = UUID.randomUUID();
         HoldingAccount holding = HoldingAccount.vault(
-                () -> new DefaultParties(null, null, null, false, banker, List.of()));
+                () -> new DefaultParties(null, null, null, false, banker, List.of(), List.of()));
 
         Assertions.assertEquals(new HoldingAccount.Usable(Party.personal(banker)), holding.usable());
     }

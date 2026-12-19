@@ -63,7 +63,7 @@ class HoldingWatchTest {
 
     private HoldingWatch watch() {
         return new HoldingWatch(HoldingAccount.vault(
-                () -> new DefaultParties(null, null, null, false, escrow, List.of())), backend, log);
+                () -> new DefaultParties(null, null, null, false, escrow, List.of(), List.of())), backend, log);
     }
 
     private List<LogRecord> at(Level level) {

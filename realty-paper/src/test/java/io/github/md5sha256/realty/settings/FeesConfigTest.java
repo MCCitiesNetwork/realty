@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.settings;
 
+import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.FeeSide;
 import io.github.md5sha256.realty.api.LevyCatalog;
 import io.github.md5sha256.realty.api.LevyDefinition;
@@ -23,6 +24,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Set;
+import java.util.List;
 import java.util.UUID;
 
 /** Guards the shipped fees.yml and the compilation of levies into a catalog. */
@@ -176,6 +178,33 @@ class FeesConfigTest {
                 compiled.errors().toString());
         Assertions.assertTrue(compiled.errors().stream().anyMatch(error -> error.contains("'bad-two' recipient")),
                 compiled.errors().toString());
+    }
+
+    @Test
+    @DisplayName("an untyped recipient that is not a player is paid, with a warning")
+    void untypedRecipientThatIsNotAPlayer_isWarnedAbout() throws IOException {
+        FeeSettings settings = parse("""
+                levies:
+                  - name: national
+                    enabled: true
+                    paid-by: buyer
+                    recipient: Interior
+                  - name: local
+                    enabled: true
+                    paid-by: buyer
+                    recipient: Known
+                """);
+        PartyResolver resolver = resolver();
+        Mockito.when(resolver.resolve(new PartyName.Bare("Interior"), PartyType.ALL, null))
+                .thenReturn(Resolved.account(7, AccountKind.GOVERNMENT));
+
+        ConfiguredLevyCatalog.Compiled compiled = ConfiguredLevyCatalog.compile(settings, resolver);
+
+        Assertions.assertEquals(List.of(), compiled.errors());
+        Assertions.assertEquals(1, compiled.warnings().size());
+        String warning = compiled.warnings().getFirst();
+        Assertions.assertTrue(warning.contains("levy 'national' recipient"), warning);
+        Assertions.assertTrue(warning.contains("gov:#7"), warning);
     }
 
     @Test

@@ -21,13 +21,16 @@ import java.util.UUID;
  *                                      that nobody holds.
  * @param escrow                        the player whose account holds instalments on Vault, or
  *                                      {@code null} when none is set or it could not be resolved
+ * @param warnings                      a line for each default that resolved, but perhaps not to
+ *                                      the party the operator meant
  */
 public record DefaultParties(@Nullable Party freeholdAuthority,
                              @Nullable Party leaseholdLandlord,
                              @Nullable UUID freeholdTitleholder,
                              boolean freeholdTitleholderUnresolved,
                              @Nullable UUID escrow,
-                             @NotNull List<String> errors) {
+                             @NotNull List<String> errors,
+                             @NotNull List<String> warnings) {
 
     private static final String AUTHORITY_KEY = "default-freehold-authority";
     private static final String LANDLORD_KEY = "default-leasehold-landlord";
@@ -36,7 +39,7 @@ public record DefaultParties(@Nullable Party freeholdAuthority,
 
     /** No default is resolved yet, so every command that needs one refuses. */
     public static @NotNull DefaultParties unresolved() {
-        return new DefaultParties(null, null, null, true, null, List.of());
+        return new DefaultParties(null, null, null, true, null, List.of(), List.of());
     }
 
     /**
@@ -45,32 +48,35 @@ public record DefaultParties(@Nullable Party freeholdAuthority,
      */
     public static @NotNull DefaultParties resolve(@NotNull Settings settings, @NotNull PartyResolver resolver) {
         List<String> errors = new ArrayList<>();
-        Party authority = resolveRequired(AUTHORITY_KEY, settings.defaultFreeholdAuthority(), resolver, errors);
-        Party landlord = resolveRequired(LANDLORD_KEY, settings.defaultLeaseholdLandlord(), resolver, errors);
+        List<String> warnings = new ArrayList<>();
+        Party authority = resolveRequired(AUTHORITY_KEY, settings.defaultFreeholdAuthority(), resolver, errors, warnings);
+        Party landlord = resolveRequired(LANDLORD_KEY, settings.defaultLeaseholdLandlord(), resolver, errors, warnings);
         PartySetting titleholderSetting = settings.defaultFreeholdTitleholder();
-        UUID titleholder = resolvePlayer(TITLEHOLDER_KEY, titleholderSetting, resolver, errors);
+        UUID titleholder = resolvePlayer(TITLEHOLDER_KEY, titleholderSetting, resolver, errors, warnings);
         boolean titleholderUnresolved = titleholderSetting != null && titleholder == null;
-        UUID escrow = resolvePlayer(ESCROW_KEY, settings.escrow(), resolver, errors);
+        UUID escrow = resolvePlayer(ESCROW_KEY, settings.escrow(), resolver, errors, warnings);
         return new DefaultParties(authority, landlord, titleholder, titleholderUnresolved, escrow,
-                List.copyOf(errors));
+                List.copyOf(errors), List.copyOf(warnings));
     }
 
     private static @Nullable Party resolveRequired(@NotNull String key, @Nullable PartySetting setting,
-                                                   @NotNull PartyResolver resolver, @NotNull List<String> errors) {
+                                                   @NotNull PartyResolver resolver, @NotNull List<String> errors,
+                                                   @NotNull List<String> warnings) {
         if (setting == null) {
             errors.add(key + " is not set");
             return null;
         }
-        return setting.resolve(key, name -> resolver.resolve(name, PartyType.ALL, null), errors).orElse(null);
+        return setting.resolve(key, name -> resolver.resolve(name, PartyType.ALL, null), errors, warnings).orElse(null);
     }
 
     /** A setting that names a player only, or nobody. */
     private static @Nullable UUID resolvePlayer(@NotNull String key, @Nullable PartySetting setting,
-                                                @NotNull PartyResolver resolver, @NotNull List<String> errors) {
+                                                @NotNull PartyResolver resolver, @NotNull List<String> errors,
+                                                @NotNull List<String> warnings) {
         if (setting == null) {
             return null;
         }
-        return setting.resolve(key, name -> resolver.resolve(name, PartyType.PLAYERS, null), errors)
+        return setting.resolve(key, name -> resolver.resolve(name, PartyType.PLAYERS, null), errors, warnings)
                 .flatMap(Party::playerUuidOf)
                 .orElse(null);
     }
