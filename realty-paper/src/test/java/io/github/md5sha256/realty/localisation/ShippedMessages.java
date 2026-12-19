@@ -1,6 +1,5 @@
 package io.github.md5sha256.realty.localisation;
 
-import io.github.md5sha256.realty.localisation.PlainText;
 import org.junit.jupiter.api.Assertions;
 import org.spongepowered.configurate.yaml.YamlConfigurationLoader;
 
