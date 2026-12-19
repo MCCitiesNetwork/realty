@@ -90,7 +90,7 @@ public record RegisterCommand(@NotNull Server server,
                         .required(PERIOD, DurationParser.duration())
                         .required(MAX_EXTENSIONS, IntegerParser.integerParser(-1))
                         .flag(PartyFlags.nameFlag(LANDLORD_FLAG, partySuggestions))
-                        .optional("region", WorldGuardRegionResolver.worldGuardRegionResolver()))
+                        .optional("region", WorldGuardRegionResolver.worldGuardRegionResolver(WorldGuardRegionResolver.Operation.REGISTER)))
                         .handler(this::executeLeasehold)
                         .build(),
                 PartyFlags.addTo(base.literal("freehold")
@@ -98,7 +98,7 @@ public record RegisterCommand(@NotNull Server server,
                         .flag(PRICE_FLAG)
                         .flag(titleholderFlag())
                         .flag(PartyFlags.nameFlag(AUTHORITY_FLAG, partySuggestions))
-                        .optional("region", WorldGuardRegionResolver.worldGuardRegionResolver()))
+                        .optional("region", WorldGuardRegionResolver.worldGuardRegionResolver(WorldGuardRegionResolver.Operation.REGISTER)))
                         .handler(this::executeFreehold)
                         .build()
         );

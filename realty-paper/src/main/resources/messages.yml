@@ -283,18 +283,40 @@ pay-offer:
         <green>successfully transferred</green> to you. <green>:)</green>
 help:
     main:
-    - <prefix> Commands
-    - <#00aaff><bold>»</bold></#00aaff> <white>Click one of the categories to learn
-        more about the plugin!</white><newline>
-    - <#00aaff><bold>»</bold></#00aaff> <click:run_command:/realty help basics><green><bold>Basics</bold></green>
-        <grey>- General commands</grey></click>
-    - <#00aaff><bold>»</bold></#00aaff> <click:run_command:/realty help offers><yellow><bold>Offers</bold></yellow>
-        <grey>- Buying regions via offers</grey></click>
-    - <#00aaff><bold>»</bold></#00aaff> <click:run_command:/realty help management><blue><bold>Management</bold></blue>
-        <grey>- Manage your regions</grey></click>
-    - <#00aaff><bold>»</bold></#00aaff> <click:run_command:/realty help auctions><gold><bold>Auctions</bold></gold>
-        <grey>- Bidding on region auctions</grey></click>
-    unknown-category: '<red>Unknown category. Use: basics, offers, or auctions.</red>'
+    - <prefix> Realty commands
+    - "<click:run_command:'/realty help discovery'><green>Discovery</green> <grey>Find regions and inspect listings</grey></click>"
+    - "<click:run_command:'/realty help tenancy'><yellow>Tenancy</yellow> <grey>Rent, extend or end a lease</grey></click>"
+    - "<click:run_command:'/realty help ownership'><blue>Ownership</blue> <grey>Buy and manage property</grey></click>"
+    - "<click:run_command:'/realty help negotiation'><gold>Negotiation</gold> <grey>Offers and auctions</grey></click>"
+    admin-link: "<click:run_command:'/realty help administration'><red>Administration</red> <grey>Region and group settings</grey></click>"
+    unknown-category: '<red>Unknown category. Use /realty help to see the available categories.</red>'
+    discovery:
+    - <prefix> Discovery
+    - <dark_grey>►</dark_grey> <green>/realty help</green> <grey>- Show help categories</grey>
+    - <dark_grey>►</dark_grey> <green>/realty info <region></green> <grey>- Display
+        region info</grey>
+    - <dark_grey>►</dark_grey> <green>/realty list [owned|authority|landlord|rented] [name] [--page <page>] [--government|--business|--system|--group]</green>
+        <grey>- List your regions, or those of a player, account or group</grey>
+    tenancy:
+    - <prefix> Tenancy
+    - <dark_grey>►</dark_grey> <green>/realty rent <region></green> <grey>- Rent a
+        region</grey>
+    - <dark_grey>►</dark_grey> <green>/realty extend <region></green> <grey>- extend
+        a leasehold</grey>
+    - <dark_grey>►</dark_grey> <green>/realty unrent <region></green> <grey>- End your
+        lease early for a prorated refund</grey>
+    - <dark_grey>►</dark_grey> <green>/realty terminate <region></green> <grey>- Schedule
+        a lease to end after notice</grey>
+    - <dark_grey>►</dark_grey> <green>/realty terminate cancel <region></green> <grey>-
+        Cancel a scheduled termination</grey>
+    ownership:
+    - <prefix> Ownership
+    - <dark_grey>►</dark_grey> <green>/realty buy <region></green> <grey>- Buy a region
+        at the listed price</grey>
+    - <dark_grey>►</dark_grey> <green>/realty add <player> <region> [--group]</green> <grey>-
+        Add a player, or with --group a permission group, to a region</grey>
+    - <dark_grey>►</dark_grey> <green>/realty remove <player> <region> [--group]</green> <grey>-
+        Remove a player, or with --group a permission group, from a region</grey>
     basics:
     - <prefix> Basic Commands
     - <dark_grey>►</dark_grey> <green>/realty help</green> <grey>- Show help categories</grey>

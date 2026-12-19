@@ -50,6 +50,9 @@ public class AuthorityParser implements ArgumentParser<Source, UUID> {
     public @NotNull SuggestionProvider<Source> suggestionProvider() {
         return (ctx, input) -> CompletableFuture.completedFuture(
                 server.getOnlinePlayers().stream()
+                        .filter(p -> !(ctx.sender().source() instanceof Player viewer) || viewer.canSee(p))
+                        .filter(p -> p.getName().regionMatches(true, 0, input.lastRemainingToken(), 0, input.lastRemainingToken().length()))
+                        .limit(20)
                         .map(Player::getName)
                         .map(Suggestion::suggestion)
                         .toList()

@@ -57,7 +57,7 @@ public record BuyCommand(
         return builder
                 .literal("buy")
                 .permission("realty.command.buy")
-                .optional("region", RegionOrFlagParser.regionOrFlag())
+                .optional("region", RegionOrFlagParser.of(WorldGuardRegionResolver.worldGuardRegionResolver(WorldGuardRegionResolver.Operation.BUY)))
                 .flag(CONFIRM_FLAG)
                 .handler(this::execute)
                 .build();

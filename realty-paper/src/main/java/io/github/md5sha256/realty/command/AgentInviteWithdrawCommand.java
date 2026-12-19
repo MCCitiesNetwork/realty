@@ -44,7 +44,7 @@ public record AgentInviteWithdrawCommand(@NotNull Server server,
                 .literal("withdraw")
                 .permission("realty.command.agent.invite.withdraw")
                 .required("player", AuthorityParser.authority(server))
-                .optional("region", WorldGuardRegionResolver.worldGuardRegionResolver())
+                .optional("region", WorldGuardRegionResolver.worldGuardRegionResolver(WorldGuardRegionResolver.Operation.OWNED))
                 .handler(this::execute)
                 .build();
     }

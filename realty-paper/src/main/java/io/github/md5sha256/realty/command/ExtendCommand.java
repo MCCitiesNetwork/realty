@@ -32,7 +32,7 @@ public record ExtendCommand(
         return builder
                 .literal("extend")
                 .permission("realty.command.extend")
-                .optional("region", WorldGuardRegionResolver.worldGuardRegionResolver())
+                .optional("region", WorldGuardRegionResolver.worldGuardRegionResolver(WorldGuardRegionResolver.Operation.TENANCY))
                 .handler(this::execute)
                 .build();
     }

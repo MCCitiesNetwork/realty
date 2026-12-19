@@ -35,7 +35,7 @@ public record RentCommand(
         return builder
                 .literal("rent")
                 .permission("realty.command.rent")
-                .optional("region", WorldGuardRegionResolver.worldGuardRegionResolver())
+                .optional("region", WorldGuardRegionResolver.worldGuardRegionResolver(WorldGuardRegionResolver.Operation.RENT))
                 .handler(this::execute)
                 .build();
     }

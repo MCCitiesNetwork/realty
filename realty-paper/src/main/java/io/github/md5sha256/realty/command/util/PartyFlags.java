@@ -98,7 +98,7 @@ public final class PartyFlags {
                                                                   @NotNull Executor lookupExecutor) {
         if (treasury == null) {
             // Without Treasury only players can be parties.
-            return (ctx, input) -> CompletableFuture.completedFuture(onlinePlayers());
+            return (ctx, input) -> CompletableFuture.completedFuture(onlinePlayers(ctx.sender(), input.lastRemainingToken()));
         }
         return treasurySuggestions(treasury, backend, lookupExecutor);
     }
@@ -110,13 +110,16 @@ public final class PartyFlags {
                                                                            @NotNull RealtyBackend backend,
                                                                            @NotNull Executor lookupExecutor) {
         return (ctx, input) -> {
-            List<Suggestion> players = onlinePlayers();
+            Read selection = read(ctx);
+            if (!(selection instanceof Read.One one)) return CompletableFuture.completedFuture(List.of());
+            PartyFlag flag = one.flag();
+            List<Suggestion> players = flag == null ? onlinePlayers(ctx.sender(), input.lastRemainingToken()) : List.of();
             UUID senderId = ctx.sender().source() instanceof Player player ? player.getUniqueId() : null;
             return CompletableFuture.supplyAsync(() -> {
                 List<Suggestion> all = new ArrayList<>(players);
-                all.addAll(accountsOf(treasury, senderId));
-                all.addAll(mappedGroups(backend));
-                return all;
+                if (flag != PartyFlag.GROUP) all.addAll(accountsOf(treasury, senderId, flag));
+                if (flag == null || flag == PartyFlag.GROUP) all.addAll(mappedGroups(backend));
+                return filter(all, input.lastRemainingToken());
             }, lookupExecutor).exceptionally(_ -> players);
         };
     }
@@ -137,7 +140,9 @@ public final class PartyFlags {
                                                                                   @NotNull Executor lookupExecutor) {
         return (ctx, input) -> {
             UUID senderId = ctx.sender().source() instanceof Player player ? player.getUniqueId() : null;
-            return CompletableFuture.supplyAsync(() -> accountsOf(treasury, senderId), lookupExecutor)
+            if (!(read(ctx) instanceof Read.One one)) return CompletableFuture.completedFuture(List.of());
+            return CompletableFuture.supplyAsync(() -> filter(accountsOf(treasury, senderId, one.flag()),
+                    input.lastRemainingToken()), lookupExecutor)
                     .exceptionally(_ -> List.of());
         };
     }
@@ -145,18 +150,25 @@ public final class PartyFlags {
     /** Mapped groups only, looked up on {@code lookupExecutor}. */
     public static @NotNull SuggestionProvider<Source> groupSuggestions(@NotNull RealtyBackend backend,
                                                                        @NotNull Executor lookupExecutor) {
-        return (ctx, input) -> CompletableFuture.supplyAsync(() -> mappedGroups(backend), lookupExecutor)
+        return (ctx, input) -> CompletableFuture.supplyAsync(() -> filter(mappedGroups(backend), input.lastRemainingToken()), lookupExecutor)
                 .exceptionally(_ -> List.of());
     }
 
-    private static @NotNull List<Suggestion> onlinePlayers() {
-        return Bukkit.getOnlinePlayers().stream()
+    private static List<Suggestion> onlinePlayers(Source sender, String input) {
+        return filter(Bukkit.getOnlinePlayers().stream()
+                .filter(p -> !(sender.source() instanceof Player viewer) || viewer.canSee(p))
                 .map(Player::getName)
                 .map(Suggestion::suggestion)
-                .toList();
+                .toList(), input);
     }
 
-    private static @NotNull List<Suggestion> accountsOf(@NotNull TreasuryApi treasury, @Nullable UUID senderId) {
+    private static List<Suggestion> filter(List<Suggestion> matches, String input) {
+        var seen = new java.util.TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+        return matches.stream().filter(s -> s.suggestion().regionMatches(true, 0, input, 0, input.length()))
+                .filter(s -> seen.add(s.suggestion())).limit(20).toList();
+    }
+
+    private static @NotNull List<Suggestion> accountsOf(@NotNull TreasuryApi treasury, @Nullable UUID senderId, PartyFlag flag) {
         if (senderId == null) {
             return List.of();
         }
@@ -165,6 +177,7 @@ public final class PartyFlags {
             if (account.getAccountType() == AccountType.PERSONAL || account.isArchived()) {
                 continue;
             }
+            if (flag != null && !account.getAccountType().name().equals(flag.name())) continue;
             String name = account.getDisplayName();
             accounts.add(Suggestion.suggestion(name == null || name.isBlank() || name.contains(" ")
                     ? "#" + account.getAccountId() : name));
