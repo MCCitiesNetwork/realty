@@ -126,7 +126,6 @@ runs/
 !gradle-wrapper.jar
 
 # Cline
-memory-bank
 .clinerules
 .claude
 # Superpowers scratch (agent workspace, not project content)
