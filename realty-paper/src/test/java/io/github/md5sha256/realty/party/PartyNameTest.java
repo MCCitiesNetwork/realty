@@ -140,6 +140,14 @@ class PartyNameTest {
         Assertions.assertEquals(length, PartyName.argumentLength(remaining));
     }
 
+    @ParameterizedTest
+    @CsvSource(quoteCharacter = '\'', value = {
+            "'', ''", "Ste, Ste", "'Steve ', ''", "'--landlord Ste', Ste",
+            "'\"Acme I', '\"Acme I'", "'--landlord bus:\"Acme I', 'bus:\"Acme I'", "'\"Acme Inc.\" plot', plot"})
+    void lastArgument(String remaining, String last) {
+        Assertions.assertEquals(last, PartyName.lastArgument(remaining));
+    }
+
     @Test
     void aPlayerSettingIsAPlayer() {
         Assertions.assertEquals(new PartyName.Typed(PartyType.PLAYER, "Steve"),

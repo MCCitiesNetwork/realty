@@ -15,6 +15,7 @@ import org.bukkit.Server;
 import org.bukkit.entity.Player;
 import org.incendo.cloud.brigadier.suggestion.TooltipSuggestion;
 import org.incendo.cloud.context.CommandContext;
+import org.incendo.cloud.context.CommandInput;
 import org.incendo.cloud.paper.util.sender.Source;
 import org.incendo.cloud.suggestion.Suggestion;
 import org.incendo.cloud.suggestion.SuggestionProvider;
@@ -59,6 +60,9 @@ public final class PartySuggestions {
 
     static final Duration TTL = Duration.ofSeconds(5);
 
+    /** The most suggestions one request gives, as for every other name Realty suggests. */
+    static final int LIMIT = 20;
+
     /** The one key of {@link #groupNames}: every sender sees the same groups. */
     private static final String ALL_GROUPS = "";
 
@@ -85,12 +89,13 @@ public final class PartySuggestions {
     /** Players first, then the sender's accounts, then mapped groups, for an argument of any type. */
     public @NotNull SuggestionProvider<Source> parties() {
         return (ctx, input) -> {
-            List<Suggestion> players = onlinePlayers();
+            List<Suggestion> players = onlinePlayers(ctx);
             if (treasury == null) {
-                return CompletableFuture.completedFuture(players);
+                return CompletableFuture.completedFuture(matching(players, input));
             }
             return accountsOf(senderId(ctx))
-                    .thenCombine(mappedGroups(), (accounts, groups) -> combined(players, accounts, groups));
+                    .thenCombine(mappedGroups(), (accounts, groups) ->
+                            matching(combined(players, accounts, groups), input));
         };
     }
 
@@ -98,7 +103,7 @@ public final class PartySuggestions {
     public @NotNull SuggestionProvider<Source> accounts() {
         return (ctx, input) -> treasury == null
                 ? CompletableFuture.completedFuture(List.of())
-                : accountsOf(senderId(ctx));
+                : accountsOf(senderId(ctx)).thenApply(accounts -> matching(accounts, input));
     }
 
     /**
@@ -106,7 +111,8 @@ public final class PartySuggestions {
      * party, such as {@code /realty group map <group>}.
      */
     public @NotNull SuggestionProvider<Source> groups() {
-        return (ctx, input) -> groupNames().thenApply(names -> names.stream().map(Suggestion::suggestion).toList());
+        return (ctx, input) -> groupNames().thenApply(names ->
+                matching(names.stream().map(Suggestion::suggestion).toList(), input));
     }
 
     private <T> @NotNull CompletableFuture<T> read(@NotNull Supplier<T> read) {
@@ -117,8 +123,10 @@ public final class PartySuggestions {
         return ctx.sender().source() instanceof Player player ? player.getUniqueId() : null;
     }
 
-    private @NotNull List<Suggestion> onlinePlayers() {
+    /** Those the sender can see, so that a vanished player is not given away. */
+    private @NotNull List<Suggestion> onlinePlayers(@NotNull CommandContext<Source> ctx) {
         return server.getOnlinePlayers().stream()
+                .filter(player -> !(ctx.sender().source() instanceof Player viewer) || viewer.canSee(player))
                 .map(Player::getName)
                 .map(Suggestion::suggestion)
                 .toList();
@@ -181,6 +189,19 @@ public final class PartySuggestions {
                                         @NotNull String name) {
         suggestions.add(Suggestion.suggestion(PartyName.quoteIfNeeded(name)));
         suggestions.add(Suggestion.suggestion(type.typed(name)));
+    }
+
+    /**
+     * The first {@link #LIMIT} suggestions that start with the argument being typed. Cloud filters
+     * them too, but only after the limit would have cut off a match.
+     */
+    private static @NotNull List<Suggestion> matching(@NotNull List<Suggestion> suggestions,
+                                                      @NotNull CommandInput input) {
+        String typed = PartyName.lastArgument(input.remainingInput());
+        return suggestions.stream()
+                .filter(suggestion -> suggestion.suggestion().regionMatches(true, 0, typed, 0, typed.length()))
+                .limit(LIMIT)
+                .toList();
     }
 
     /** The lists in order, each text once: a player and an account of the same name share one bare entry. */

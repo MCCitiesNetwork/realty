@@ -129,6 +129,20 @@ public sealed interface PartyName extends ParsedPartyName
     }
 
     /**
+     * The argument still being typed at the end of {@code remaining}, which a suggestion completes:
+     * empty after a space, and whole when it is an unfinished quoted name.
+     */
+    static @NotNull String lastArgument(@NotNull String remaining) {
+        String rest = remaining;
+        int length = argumentLength(rest);
+        while (length < rest.length()) {
+            rest = rest.substring(length + 1);
+            length = argumentLength(rest);
+        }
+        return rest;
+    }
+
+    /**
      * Wraps {@code name} in quotes when it would not read back as that name unquoted: when it has a
      * space, which ends an argument; a {@code :}, which would make what is before it a prefix; or a
      * leading {@code #}, which would make it an id.

@@ -303,7 +303,7 @@ help:
     - <dark_grey>►</dark_grey> <green>/realty help</green> <grey>- Show help categories</grey>
     - <dark_grey>►</dark_grey> <green>/realty info <region></green> <grey>- Display
         region info</grey>
-    - <dark_grey>►</dark_grey> <green>/realty list [owned|authority|landlord|rented] [name] [--page <page>] [--government|--business|--system|--group]</green>
+    - <dark_grey>►</dark_grey> <green>/realty list [owned|authority|landlord|rented] [name] [--page <page>]</green>
         <grey>- List your regions, or those of a player, account or group</grey>
     tenancy:
     - <prefix> Tenancy

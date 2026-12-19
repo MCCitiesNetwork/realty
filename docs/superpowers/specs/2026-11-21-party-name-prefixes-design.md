@@ -284,7 +284,10 @@ commands use (`PartyArguments`, `PartyNameParser`, `PartySuggestions`) is in
   then searches the sender's business accounts by display name.
   `accounts()` offers only the account forms. `groups()` serves `/realty group map` and `unmap`,
   whose `<group>` argument is a group's own name, not a party, so it offers the names alone
-  (`mayors`), from the same read as the parties' `grp:` forms. Each typed form comes from `PartyType.typed` and
+  (`mayors`), from the same read as the parties' `grp:` forms. As for Realty's other suggestions, a
+  player the sender cannot see is left out, and at most 20 that start with the typed argument are
+  given. `PartyName.lastArgument` finds that argument, so a quoted name typed past its space still
+  matches. Each typed form comes from `PartyType.typed` and
   `typedId`, so suggestions and refusals write a name as `PartyName` reads it. A client asks for
   suggestions at every key typed, so each sender's accounts and the group mappings are kept for 5
   seconds (`ExpiringCache`, in `util`, which `PartyNames` now uses too, and which drops expired

@@ -145,6 +145,55 @@ class PartySuggestionsTest {
         Mockito.verify(backend, Mockito.times(1)).listGroupMappings();
     }
 
+    private Player online(String name) {
+        Player player = Mockito.mock(Player.class);
+        Mockito.lenient().when(player.getName()).thenReturn(name);
+        return player;
+    }
+
+    @Test
+    void parties_leaveOutAPlayerTheSenderCannotSee() {
+        sentBySteve();
+        Player seen = online("Alex");
+        Player vanished = online("Admin");
+        Mockito.when(steve.canSee(seen)).thenReturn(true);
+        Mockito.when(steve.canSee(vanished)).thenReturn(false);
+        Mockito.doReturn(List.of(seen, vanished)).when(server).getOnlinePlayers();
+        Mockito.when(treasury.getAccountsByMember(senderId)).thenReturn(List.of());
+        Mockito.when(backend.listGroupMappings()).thenReturn(List.of());
+
+        Assertions.assertEquals(List.of("Alex"),
+                texts(suggestions.parties().suggestionsFuture(ctx, CommandInput.empty()).join()));
+    }
+
+    @Test
+    void groups_areThoseThatStartWithTheTypedText_atMostTheLimit() {
+        List<GroupMapping> mappings = new ArrayList<>();
+        mappings.add(new GroupMapping(Party.group("police", 1, AccountKind.GOVERNMENT), 0));
+        for (int i = 0; i <= PartySuggestions.LIMIT; i++) {
+            mappings.add(new GroupMapping(Party.group("mayors" + i, 1, AccountKind.GOVERNMENT), 0));
+        }
+        Mockito.when(backend.listGroupMappings()).thenReturn(mappings);
+
+        Assertions.assertEquals(List.of("police"),
+                texts(suggestions.groups().suggestionsFuture(ctx, CommandInput.of("POL")).join()));
+        Assertions.assertEquals(PartySuggestions.LIMIT,
+                texts(suggestions.groups().suggestionsFuture(ctx, CommandInput.of("may")).join()).size());
+    }
+
+    @Test
+    void accounts_matchAQuotedNameTypedPastItsSpace() {
+        sentBySteve();
+        Mockito.when(treasury.getAccountsByMember(senderId)).thenReturn(List.of(
+                TestAccounts.account(1, AccountType.GOVERNMENT, "City Hall"),
+                TestAccounts.account(2, AccountType.GOVERNMENT, "Interior")));
+
+        Assertions.assertEquals(List.of("\"City Hall\""),
+                texts(suggestions.accounts().suggestionsFuture(ctx, CommandInput.of("\"City H")).join()));
+        Assertions.assertEquals(List.of("gov:\"City Hall\""),
+                texts(suggestions.accounts().suggestionsFuture(ctx, CommandInput.of("gov:\"City H")).join()));
+    }
+
     @Test
     void combined_dropsADuplicateName() {
         List<Suggestion> players = List.of(Suggestion.suggestion("Steve"));
@@ -157,6 +206,7 @@ class PartySuggestionsTest {
     void parties_arePlayersThenAccountsThenGroups() {
         sentBySteve();
         Mockito.when(steve.getName()).thenReturn("Steve");
+        Mockito.when(steve.canSee(steve)).thenReturn(true);
         Mockito.doReturn(List.of(steve)).when(server).getOnlinePlayers();
         Mockito.when(treasury.getAccountsByMember(senderId)).thenReturn(List.of(TestAccounts.account(1, AccountType.GOVERNMENT, "Interior")));
         Mockito.when(backend.listGroupMappings()).thenReturn(List.of(
@@ -170,6 +220,7 @@ class PartySuggestionsTest {
     void aFailedLookup_stillOffersTheRest() {
         sentBySteve();
         Mockito.when(steve.getName()).thenReturn("Steve");
+        Mockito.when(steve.canSee(steve)).thenReturn(true);
         Mockito.doReturn(List.of(steve)).when(server).getOnlinePlayers();
         Mockito.when(treasury.getAccountsByMember(senderId)).thenThrow(new IllegalStateException("down"));
         Mockito.when(backend.listGroupMappings()).thenReturn(List.of(
@@ -248,6 +299,9 @@ class PartySuggestionsTest {
 
     @Test
     void withoutTreasury_onlyPlayers() {
+        Mockito.when(ctx.sender()).thenReturn(source);
+        Mockito.when(source.source()).thenReturn(steve);
+        Mockito.when(steve.canSee(steve)).thenReturn(true);
         Mockito.when(steve.getName()).thenReturn("Steve");
         Mockito.doReturn(List.of(steve)).when(server).getOnlinePlayers();
         PartySuggestions noTreasury = new PartySuggestions(server, null, FirmLookup.NONE, backend, counting, clock);
