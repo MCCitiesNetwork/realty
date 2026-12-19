@@ -7,6 +7,7 @@ import io.github.md5sha256.realty.economy.TestAccounts;
 import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.party.PartyResolver.Resolution.Resolved;
 import io.paradaux.treasury.api.TreasuryApi;
+import io.paradaux.treasury.model.economy.Account;
 import io.paradaux.treasury.model.economy.AccountType;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.Server;
@@ -559,6 +560,54 @@ class PartyResolverTest {
                 .thenReturn(TestAccounts.account(7, AccountType.BUSINESS, "Acme").withArchived(true));
 
         assertEquals(Resolved.player(uuid, "Acme"), resolve(withBusiness, "Acme", null));
+    }
+
+    private void mapGroup(String name, Account account) {
+        when(backend.findGroupParty(name)).thenReturn(Party.group(name, 42, AccountKind.GOVERNMENT));
+        when(treasury.getAccountById(42)).thenReturn(account);
+    }
+
+    @Test
+    void bareName_groupThatCanNeverBeUsed_isNoMatch() {
+        UUID uuid = UUID.randomUUID();
+        stubOnlinePlayer("Mint", uuid);
+        Account account = TestAccounts.account(42, AccountType.GOVERNMENT, "Mint");
+
+        mapGroup("Mint", account.withArchived(true));
+        assertEquals(Resolved.player(uuid, "Mint"), resolve("Mint"), "archived account");
+        mapGroup("Mint", null);
+        assertEquals(Resolved.player(uuid, "Mint"), resolve("Mint"), "account gone");
+        mapGroup("Mint", TestAccounts.account(42, AccountType.BUSINESS, "Mint"));
+        assertEquals(Resolved.player(uuid, "Mint"), resolve("Mint"), "account of another kind");
+    }
+
+    @Test
+    void bareName_onlyAGroupThatCanNeverBeUsed_saysWhy() {
+        mapGroup("Mint", TestAccounts.account(42, AccountType.GOVERNMENT, "Mint").withArchived(true));
+
+        assertEquals(refused(MessageKeys.PARTY_ARCHIVED_ACCOUNT, "Mint"), resolve("Mint"));
+    }
+
+    /** The owner can lift the requirement, so picking the player would risk the wrong wallet. */
+    @Test
+    void bareName_playerAndAccountThatRequiresAuthorization_isAmbiguous() {
+        stubOnlinePlayer("Vault", UUID.randomUUID());
+        when(treasury.getGovernmentAccountByName("Vault"))
+                .thenReturn(TestAccounts.account(42, AccountType.GOVERNMENT, "Vault").withRequiresAuthorization(true));
+
+        assertEquals(ambiguous("Vault", "plr:Vault, gov:Vault"), resolve("Vault"));
+    }
+
+    /** Either account can be named by its id, so picking the player would risk the wrong wallet. */
+    @Test
+    void bareName_playerAndTwoOwnAccounts_isAmbiguous() {
+        UUID sender = UUID.randomUUID();
+        stubOnlinePlayer("Mint", UUID.randomUUID());
+        when(treasury.getAccountsByMember(sender)).thenReturn(List.of(
+                TestAccounts.account(3, AccountType.SYSTEM, "Mint"),
+                TestAccounts.account(4, AccountType.SYSTEM, "Mint")));
+
+        assertEquals(ambiguous("Mint", "plr:Mint, sys:Mint"), resolve(resolver, "Mint", sender));
     }
 
     @Test

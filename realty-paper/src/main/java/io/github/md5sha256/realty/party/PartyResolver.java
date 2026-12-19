@@ -12,6 +12,7 @@ import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -35,6 +36,10 @@ import java.util.stream.Collectors;
  * seen before the role is assigned rather than the first time a payment fails.</p>
  */
 public final class PartyResolver {
+
+    /** The refusals of an account that is gone, archived or no longer of the type it was found as. */
+    private static final Set<String> UNUSABLE = Set.of(MessageKeys.PARTY_UNKNOWN_ACCOUNT,
+            MessageKeys.PARTY_ARCHIVED_ACCOUNT, MessageKeys.PARTY_TYPE_MISMATCH);
 
     private final Server server;
     private final TreasuryApi treasury;
@@ -121,21 +126,38 @@ public final class PartyResolver {
         }
         Lookups lookups = new Lookups(sender);
         Map<PartyType, Resolution> matches = new EnumMap<>(PartyType.class);
+        List<Resolution> unusable = new ArrayList<>();
         // Every accepted type is tried, because a name is safe to use only when no other type has it.
         for (PartyType type : usable) {
             Resolution match = find(type, name, lookups, false);
-            if (match != null) {
+            if (match == null) {
+                continue;
+            }
+            if (canNeverBeUsed(match)) {
+                unusable.add(match);
+            } else {
                 matches.put(type, match);
             }
         }
         if (matches.isEmpty()) {
-            return new PartyRefusal(MessageKeys.PARTY_NOT_FOUND, name);
+            return unusable.size() == 1 ? unusable.getFirst() : new PartyRefusal(MessageKeys.PARTY_NOT_FOUND, name);
         }
         if (matches.size() > 1) {
             String choices = matches.keySet().stream().map(type -> type.typed(name)).collect(Collectors.joining(", "));
             return new PartyRefusal(MessageKeys.PARTY_AMBIGUOUS_NAME, name, Map.of(PartyPlaceholders.CHOICES, choices));
         }
         return matches.values().iterator().next();
+    }
+
+    /**
+     * Whether {@code match} is a refusal that no form of the name gets past, such as a group whose
+     * account is archived, so that offering it as a choice would lead nowhere. The other refusals
+     * are of live accounts: one that requires authorization, or two of the sender's own with one
+     * name. Those still make a name ambiguous, because a sender who means the account must not
+     * silently get the player of the same name.
+     */
+    private static boolean canNeverBeUsed(@NotNull Resolution match) {
+        return match instanceof PartyRefusal refusal && UNUSABLE.contains(refusal.messageKey());
     }
 
     /**
