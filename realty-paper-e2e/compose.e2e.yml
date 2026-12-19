@@ -24,6 +24,9 @@ services:
       - "127.0.0.1:3317:3306"
     tmpfs:
       - /var/lib/mysql
+    volumes:
+      # Creates the database Treasury and Business use, for the runs that install them.
+      - ./src/server/initdb:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 2s

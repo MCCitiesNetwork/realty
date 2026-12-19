@@ -1,8 +1,11 @@
 # The default landlord and authority. Every default must resolve at startup; one that does not is
 # logged as an error, and the commands that need it refuse to run.
-# type: government | business | system | group. Leave type out for a player.
+# type: player | government | business | system | group. Without a type, the name is looked up
+# as every type and must match exactly one; give a type, or #<id>, to be sure. In older versions a
+# name without a type was a player: one found as anything else is now logged as a warning.
 # For a player, `uuid: <uuid>` may be given instead of `name`.
-# A business or system account is named as #<id>.
+# A system account is named as #<id>, and so is a business account without the Business plugin.
+# A name with a space needs no quotes here.
 default-freehold-authority: { name: GovSecurity, type: government }
 default-leasehold-landlord: { name: GovSecurity, type: government }
 # default-freehold-titleholder: { name: Steve }   # players only; leave out for no titleholder

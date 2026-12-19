@@ -1,7 +1,7 @@
 package io.github.md5sha256.realty.settings;
 
 import com.minecraftcitiesnetwork.pluginInfrastructure.configurate.SimpleDateFormatSerializer;
-import io.github.md5sha256.realty.command.util.PartyFlag;
+import io.github.md5sha256.realty.party.PartyType;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.spongepowered.configurate.ConfigurationNode;
@@ -67,11 +67,23 @@ class SettingsConfigTest {
         Settings settings = loadShipped().get(Settings.class);
 
         Assertions.assertNotNull(settings);
-        Assertions.assertEquals(new PartySetting("GovSecurity", null, PartyFlag.GOVERNMENT),
+        Assertions.assertEquals(new PartySetting("GovSecurity", null, PartyType.GOVERNMENT),
                 settings.defaultFreeholdAuthority());
-        Assertions.assertEquals(new PartySetting("GovSecurity", null, PartyFlag.GOVERNMENT),
+        Assertions.assertEquals(new PartySetting("GovSecurity", null, PartyType.GOVERNMENT),
                 settings.defaultLeaseholdLandlord());
         Assertions.assertNull(settings.defaultFreeholdTitleholder());
+    }
+
+    @Test
+    void typePlayer_isRead() throws IOException {
+        ConfigurationNode node = loadShipped();
+        node.node("default-freehold-titleholder", "name").set("Steve");
+        node.node("default-freehold-titleholder", "type").set("player");
+
+        Settings settings = node.get(Settings.class);
+
+        Assertions.assertNotNull(settings);
+        Assertions.assertEquals(new PartySetting("Steve", null, PartyType.PLAYER), settings.defaultFreeholdTitleholder());
     }
 
     @Test

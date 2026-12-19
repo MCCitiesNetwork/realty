@@ -19,10 +19,8 @@ import io.github.md5sha256.realty.command.util.AuthorityParser;
 import io.github.md5sha256.realty.command.util.DurationParser;
 import io.github.md5sha256.realty.command.util.ExtensionCap;
 import io.github.md5sha256.realty.command.util.ParseBounds;
-import io.github.md5sha256.realty.command.util.PartyFlag;
-import io.github.md5sha256.realty.command.util.PartyFlags;
+import io.github.md5sha256.realty.command.util.PartyArguments;
 import io.github.md5sha256.realty.command.util.PartyNameParser;
-import io.github.md5sha256.realty.command.util.PartyResolver;
 import io.github.md5sha256.realty.command.util.RegionOrFlagParser;
 import io.github.md5sha256.realty.command.util.SetRouter;
 import io.github.md5sha256.realty.command.util.SetRouting;
@@ -31,6 +29,9 @@ import io.github.md5sha256.realty.database.entity.LeaseholdContractEntity;
 import io.github.md5sha256.realty.event.RealtyEventDispatch;
 import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
+import io.github.md5sha256.realty.party.PartyName;
+import io.github.md5sha256.realty.party.PartyResolver;
+import io.github.md5sha256.realty.party.PartyType;
 import io.github.md5sha256.realty.util.PartyNames;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
@@ -61,17 +62,17 @@ import java.util.function.Function;
  * <ul>
  *   <li>{@code /realty set price <price> [region] [--now]} — set freehold or leasehold price</li>
  *   <li>{@code /realty set duration <duration> [region] [--now]} — set leasehold duration</li>
- *   <li>{@code /realty set landlord <name> [region] [type flag] [--now]} — set leasehold landlord</li>
+ *   <li>{@code /realty set landlord <name> [region] [--now]} — set leasehold landlord</li>
  *   <li>{@code /realty set titleholder <player> [region] [--now]} — set freehold title holder</li>
  *   <li>{@code /realty set tenant <player> [region] [--now]} — set leasehold tenant</li>
  *   <li>{@code /realty set maxextensions <count> [region] [--now]} — set leasehold max extensions (-1 for unlimited, which needs {@code --now})</li>
- *   <li>{@code /realty set authority <name> [region] [type flag]} — set freehold authority</li>
+ *   <li>{@code /realty set authority <name> [region]} — set freehold authority</li>
  * </ul>
  *
- * <p>A landlord or authority name is a player unless one of the type flags {@code --government},
- * {@code --business}, {@code --system} or {@code --group} is given; see {@link PartyFlags}. The type
- * flags and {@code --now} may come in any order after the region. When the region is left out,
- * {@link RegionOrFlagParser} lets the flag through and the region the player stands in is used.</p>
+ * <p>A landlord or authority is named as {@link PartyName} reads it: a bare name is looked up as every
+ * type of party, and a prefix such as {@code gov:} names one type. {@code --now} may follow the region.
+ * When the region is left out, {@link RegionOrFlagParser} lets the flag through and the region the
+ * player stands in is used.</p>
  *
  * <p>Two rules decide what a command may do, both applied by {@link SetRouter}. A term change (price,
  * duration, max extensions) on a rented region waits for the next renewal unless {@code --now} is given:
@@ -128,10 +129,10 @@ public record SetCommandGroup(
                         .flag(NOW_FLAG)
                         .handler(this::executeSetDuration)
                         .build(),
-                PartyFlags.addTo(base.literal("landlord")
+                base.literal("landlord")
                         .permission("realty.command.set.landlord")
                         .required("landlord", PartyNameParser.partyName(), partySuggestions)
-                        .optional("region", RegionOrFlagParser.regionOrFlag()))
+                        .optional("region", RegionOrFlagParser.regionOrFlag())
                         .flag(NOW_FLAG)
                         .handler(this::executeSetLandlord)
                         .build(),
@@ -150,10 +151,10 @@ public record SetCommandGroup(
                         .flag(NOW_FLAG)
                         .handler(this::executeSetMaxExtensions)
                         .build(),
-                PartyFlags.addTo(base.literal("authority")
+                base.literal("authority")
                         .permission("realty.command.set.authority")
                         .required("authority", PartyNameParser.partyName(), partySuggestions)
-                        .optional("region", RegionOrFlagParser.regionOrFlag()))
+                        .optional("region", RegionOrFlagParser.regionOrFlag())
                         .handler(this::executeSetAuthority)
                         .build()
         );
@@ -333,10 +334,6 @@ public record SetCommandGroup(
 
     private void executeSetLandlord(@NotNull CommandContext<Source> ctx) {
         CommandSender sender = ctx.sender().source();
-        if (!(PartyFlags.read(ctx) instanceof PartyFlags.Read.One(PartyFlag flag))) {
-            sender.sendMessage(messages.messageFor(MessageKeys.PARTY_MULTIPLE_TYPE_FLAGS));
-            return;
-        }
         String landlordName = ctx.get("landlord");
         WorldGuardRegion region = regionOf(ctx, sender);
         if (region == null) {
@@ -346,7 +343,7 @@ public record SetCommandGroup(
         boolean now = ctx.flags().hasFlag(NOW_FLAG);
         // The current landlord must be one the player may reassign; the new landlord is tested too: a
         // non-admin may only hand the lease to a party they manage.
-        PartyFlags.resolveThen(partyResolver, executorState, messages, sender, landlordName, flag, newLandlord ->
+        PartyArguments.resolveThen(partyResolver, executorState, messages, sender, landlordName, PartyType.ALL, newLandlord ->
         router.route(sender, region, SetRouting.Kind.HOLDER, SetRouter.HolderTest.REASSIGNS,
                 "realty.command.set.landlord.others", MessageKeys.SET_NO_PERMISSION, now, false, routed ->
         router.reportWriteFailure(api.setLandlord(region, newLandlord, routed.actor(), routed.vacantOnly())
@@ -531,10 +528,6 @@ public record SetCommandGroup(
      */
     private void executeSetAuthority(@NotNull CommandContext<Source> ctx) {
         CommandSender sender = ctx.sender().source();
-        if (!(PartyFlags.read(ctx) instanceof PartyFlags.Read.One(PartyFlag flag))) {
-            sender.sendMessage(messages.messageFor(MessageKeys.PARTY_MULTIPLE_TYPE_FLAGS));
-            return;
-        }
         String authorityName = ctx.get("authority");
         WorldGuardRegion region = ctx.<Optional<WorldGuardRegion>>optional("region")
                 .flatMap(Function.identity())
@@ -546,7 +539,7 @@ public record SetCommandGroup(
         }
         String regionId = region.region().getId();
         UUID worldId = region.world().getUID();
-        PartyFlags.resolveThen(partyResolver, executorState, messages, sender, authorityName, flag, authority ->
+        PartyArguments.resolveThen(partyResolver, executorState, messages, sender, authorityName, PartyType.ALL, authority ->
         api.setAuthority(regionId, worldId, authority).thenAccept(result -> {
             switch (result) {
                 case RealtyBackend.SetAuthorityResult.Success ignored ->

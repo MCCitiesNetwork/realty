@@ -17,14 +17,14 @@ import io.github.md5sha256.realty.command.util.AuthorityParser;
 import io.github.md5sha256.realty.command.util.DurationParser;
 import io.github.md5sha256.realty.command.util.ExtensionCap;
 import io.github.md5sha256.realty.command.util.ParseBounds;
-import io.github.md5sha256.realty.command.util.PartyFlag;
-import io.github.md5sha256.realty.command.util.PartyFlags;
-import io.github.md5sha256.realty.command.util.PartyResolver;
+import io.github.md5sha256.realty.command.util.PartyArguments;
 import io.github.md5sha256.realty.command.util.SubregionSelectionValidator;
 import io.github.md5sha256.realty.command.util.WorldEditSelections;
 import io.github.md5sha256.realty.event.RealtyEventDispatch;
 import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
+import io.github.md5sha256.realty.party.PartyName;
+import io.github.md5sha256.realty.party.PartyResolver;
 import io.github.md5sha256.realty.settings.DefaultParties;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
@@ -53,9 +53,9 @@ import java.util.concurrent.atomic.AtomicReference;
  * Handles {@code /realty create leasehold <name> <price> <period> <maxextensions>}
  * and {@code /realty create freehold <name> [--price <price>] [--titleholder <name>] [--authority <name>]}.
  *
- * <p>One type flag ({@code --government}, {@code --business}, {@code --system} or {@code --group}) makes
- * the {@code --landlord} of a leasehold or the {@code --authority} of a freehold an account or a group
- * instead of a player. Without the flag it describes, the default from settings.yml is used.</p>
+ * <p>The {@code --landlord} of a leasehold or the {@code --authority} of a freehold may be a player, an
+ * account or a group, named as {@link PartyName} reads it, such as {@code gov:Interior}. Without the
+ * flag, the default from settings.yml is used.</p>
  *
  * <p>Creates a new WorldGuard region from the player's WorldEdit selection, then registers it in Realty.</p>
  *
@@ -95,22 +95,22 @@ public record CreateCommand(@NotNull Server server,
         var base = builder
                 .literal("create");
         return List.of(
-                PartyFlags.addTo(base.literal("leasehold")
+                base.literal("leasehold")
                         .permission("realty.command.create.leasehold")
                         .required(NAME, StringParser.stringParser())
                         .required(PRICE, DoubleParser.doubleParser(ParseBounds.MIN_STRICTLY_POSITIVE,
                                 Double.MAX_VALUE))
                         .required(PERIOD, DurationParser.duration())
                         .required(MAX_EXTENSIONS, IntegerParser.integerParser(-1))
-                        .flag(PartyFlags.nameFlag(LANDLORD_FLAG, partySuggestions)))
+                        .flag(PartyArguments.nameFlag(LANDLORD_FLAG, partySuggestions))
                         .handler(this::executeLeasehold)
                         .build(),
-                PartyFlags.addTo(base.literal("freehold")
+                base.literal("freehold")
                         .permission("realty.command.create.freehold")
                         .required(NAME, StringParser.stringParser())
                         .flag(PRICE_FLAG)
                         .flag(titleholderFlag())
-                        .flag(PartyFlags.nameFlag(AUTHORITY_FLAG, partySuggestions)))
+                        .flag(PartyArguments.nameFlag(AUTHORITY_FLAG, partySuggestions))
                         .handler(this::executeFreehold)
                         .build()
         );
@@ -127,10 +127,6 @@ public record CreateCommand(@NotNull Server server,
                     Placeholder.unparsed("region", name)));
             return;
         }
-        if (!(PartyFlags.read(ctx) instanceof PartyFlags.Read.One(PartyFlag flag))) {
-            player.sendMessage(messages.messageFor(MessageKeys.PARTY_MULTIPLE_TYPE_FLAGS));
-            return;
-        }
         double price = ctx.get(PRICE);
         Duration period = ctx.get(PERIOD);
         int maxExtensions = ctx.get(MAX_EXTENSIONS);
@@ -140,7 +136,7 @@ public record CreateCommand(@NotNull Server server,
             return;
         }
         String landlordName = ctx.flags().getValue(LANDLORD_FLAG, null);
-        PartyFlags.resolveOrDefault(partyResolver, executorState, messages, player, LANDLORD_FLAG, landlordName, flag,
+        PartyArguments.resolveOrDefault(partyResolver, executorState, messages, player, LANDLORD_FLAG, landlordName,
                 defaults.get().leaseholdLandlord(),
                 landlord -> createLeasehold(player, name, price, period, maxExtensions, landlord));
     }
@@ -210,18 +206,14 @@ public record CreateCommand(@NotNull Server server,
                     Placeholder.unparsed("region", name)));
             return;
         }
-        if (!(PartyFlags.read(ctx) instanceof PartyFlags.Read.One(PartyFlag flag))) {
-            player.sendMessage(messages.messageFor(MessageKeys.PARTY_MULTIPLE_TYPE_FLAGS));
-            return;
-        }
         Double price = ctx.flags().getValue(PRICE_FLAG, null);
         UUID givenTitleholder = ctx.flags().getValue(TITLEHOLDER_FLAG, null);
-        if (givenTitleholder == null && PartyFlags.refuseUnresolvedTitleholder(messages, player, defaults.get())) {
+        if (givenTitleholder == null && PartyArguments.refuseUnresolvedTitleholder(messages, player, defaults.get())) {
             return;
         }
         UUID titleholder = givenTitleholder != null ? givenTitleholder : defaults.get().freeholdTitleholder();
         String authorityName = ctx.flags().getValue(AUTHORITY_FLAG, null);
-        PartyFlags.resolveOrDefault(partyResolver, executorState, messages, player, AUTHORITY_FLAG, authorityName, flag,
+        PartyArguments.resolveOrDefault(partyResolver, executorState, messages, player, AUTHORITY_FLAG, authorityName,
                 defaults.get().freeholdAuthority(),
                 authority -> createFreehold(player, name, price, authority, titleholder));
     }

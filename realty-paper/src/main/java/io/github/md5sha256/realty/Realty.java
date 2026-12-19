@@ -77,9 +77,8 @@ import io.github.md5sha256.realty.command.UnrentCommand;
 import io.github.md5sha256.realty.command.UnsetCommandGroup;
 import io.github.md5sha256.realty.command.VersionCommand;
 import io.github.md5sha256.realty.command.util.Deadlines;
-import io.github.md5sha256.realty.command.util.PartyFlags;
 import io.github.md5sha256.realty.command.util.PartyNameParser;
-import io.github.md5sha256.realty.command.util.PartyResolver;
+import io.github.md5sha256.realty.command.util.PartySuggestions;
 import io.github.md5sha256.realty.command.util.SafeLocationFinder;
 import io.github.md5sha256.realty.command.util.SetRouter;
 import io.github.md5sha256.realty.command.util.WorldGuardRegionResolver;
@@ -87,7 +86,9 @@ import io.github.md5sha256.realty.database.Database;
 import io.github.md5sha256.realty.database.RealtyBackendImpl;
 import io.github.md5sha256.realty.database.SqlSessionWrapper;
 import io.github.md5sha256.realty.database.maria.MariaDatabase;
+import io.github.md5sha256.realty.economy.BusinessFirmLookup;
 import io.github.md5sha256.realty.economy.EconomyProvider;
+import io.github.md5sha256.realty.economy.FirmLookupRegisteredListener;
 import io.github.md5sha256.realty.economy.HoldingAccount;
 import io.github.md5sha256.realty.economy.HoldingWatch;
 import io.github.md5sha256.realty.economy.PartyWallets;
@@ -105,10 +106,13 @@ import io.github.md5sha256.realty.listener.WorldRegistrar;
 import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.notify.PartyRecipients;
+import io.github.md5sha256.realty.party.FirmLookup;
+import io.github.md5sha256.realty.party.PartyResolver;
 import io.github.md5sha256.realty.schematic.CaptureCooldown;
 import io.github.md5sha256.realty.schematic.CaptureRegistry;
 import io.github.md5sha256.realty.schematic.Occlusion;
 import io.github.md5sha256.realty.schematic.TickScheduler;
+import io.github.md5sha256.realty.settings.ConfigDefaults;
 import io.github.md5sha256.realty.settings.ConfigRegionTag;
 import io.github.md5sha256.realty.settings.DefaultParties;
 import io.github.md5sha256.realty.settings.FeeSettings;
@@ -120,6 +124,7 @@ import io.github.md5sha256.realty.settings.RegionTagSettings;
 import io.github.md5sha256.realty.settings.Settings;
 import io.github.md5sha256.realty.settings.TaxSettings;
 import io.github.md5sha256.realty.util.NamebookPlayerNameService;
+import io.github.md5sha256.realty.util.NewestWins;
 import io.github.md5sha256.realty.util.PartyNames;
 import io.github.md5sha256.realty.util.SquirrelIdPlayerNameService;
 import io.github.md5sha256.realty.util.SquirrelIdUsernameResolver;
@@ -166,6 +171,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -174,6 +180,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
 import java.util.logging.Level;
 
 public final class Realty extends JavaPlugin {
@@ -191,7 +198,10 @@ public final class Realty extends JavaPlugin {
     private final AtomicReference<TaxSettings> taxSettings = new AtomicReference<>();
     private final AtomicReference<FeeSettings> feeSettings = new AtomicReference<>();
     private final AtomicReference<LevyCatalog> levyCatalog = new AtomicReference<>(LevyCatalog.EMPTY);
-    private final java.util.concurrent.atomic.AtomicLong levyCatalogGeneration = new java.util.concurrent.atomic.AtomicLong();
+    private final NewestWins levyCompiles = new NewestWins();
+    private final NewestWins defaultPartyResolutions = new NewestWins();
+    /** Whether the first tick has run, when every plugin has enabled. Read and set on the main thread. */
+    private boolean firstTickRan;
     private final RegionProfileService regionProfileService = new RegionProfileService(getLogger());
     private final SignCache signCache = new SignCache();
     private EconomyProvider economyProvider;
@@ -203,6 +213,8 @@ public final class Realty extends JavaPlugin {
     /** Treasury's API when Treasury provides the economy, else {@code null}. */
     private @Nullable io.paradaux.treasury.api.TreasuryApi treasury;
     private ActorContexts actorContexts;
+    /** Business's firms, through which a party and a suggestion find a firm; {@link FirmLookup#NONE} without them. */
+    private FirmLookup firmLookup;
     private PartyResolver partyResolver;
     private PartyNames partyNames;
     private SquirrelIdUsernameResolver nameResolver;
@@ -375,10 +387,19 @@ public final class Realty extends JavaPlugin {
         }
         this.holdingAccount = createHoldingAccount();
         this.actorContexts = new ActorContexts(this.treasury, resolveVaultPermission(), this.settings, this.logic);
-        this.partyResolver = new PartyResolver(getServer(), this.treasury, this.logic);
+        boolean firmsSupported = this.treasury != null && BusinessFirmLookup.isSupported(getLogger());
+        this.firmLookup = firmsSupported ? new BusinessFirmLookup(getServer()) : FirmLookup.NONE;
+        this.partyResolver = new PartyResolver(getServer(), this.treasury, this.logic, this.firmLookup);
         this.partyNames = new PartyNames(getServer(), this.treasury, Clock.systemUTC());
-        resolveDefaultParties();
         compileLevyCatalog(true);
+        if (firmsSupported) {
+            // Business soft-depends on Realty, so it registers the lookup that a firm named by its
+            // name is found through only after Realty enables, and again when it is reloaded.
+            getServer().getPluginManager().registerEvents(
+                    new FirmLookupRegisteredListener(this::onFirmLookupRegistered), this);
+        }
+        // On the first tick, every plugin has enabled.
+        getServer().getScheduler().runTask(this, this::onFirstTick);
         SafeLocationFinder safeLocationFinder = new SafeLocationFinder();
         this.signTextApplicator = new SignTextApplicator(
                 this.regionProfileService, this.logic, this.database, this.signCache, getLogger());
@@ -659,7 +680,8 @@ public final class Realty extends JavaPlugin {
     }
 
     private Settings loadSettings() throws IOException {
-        ConfigurationNode settingsRoot = copyDefaultsYaml("settings");
+        // Each key of settings.yml is one setting, which the defaults must not add keys inside.
+        ConfigurationNode settingsRoot = copyDefaultsYaml("settings", ConfigDefaults::mergeTopLevelKeys);
         warnRemovedUuidKeys(settingsRoot);
         return settingsRoot.get(Settings.class);
     }
@@ -679,6 +701,16 @@ public final class Realty extends JavaPlugin {
         }
     }
 
+    /** The default parties, or none when resolving them fails, which is logged. */
+    private @NotNull DefaultParties resolveOrUnresolved(@NotNull Settings current, @NotNull PartyResolver resolver) {
+        try {
+            return DefaultParties.resolve(current, resolver);
+        } catch (RuntimeException ex) {
+            getLogger().log(Level.SEVERE, "Failed to resolve the default parties", ex);
+            return DefaultParties.unresolved();
+        }
+    }
+
     /**
      * Resolves the default parties in the background, because a name or an account is looked up
      * in Treasury and the database. Until it finishes, the commands that need a default refuse.
@@ -686,18 +718,19 @@ public final class Realty extends JavaPlugin {
     private void resolveDefaultParties() {
         Settings current = this.settings.get();
         PartyResolver resolver = this.partyResolver;
+        long ticket = this.defaultPartyResolutions.start();
         this.executorState.dbExec().execute(() -> {
-            DefaultParties resolved;
-            try {
-                resolved = DefaultParties.resolve(current, resolver);
-            } catch (RuntimeException ex) {
-                getLogger().log(Level.SEVERE, "Failed to resolve the default parties", ex);
-                resolved = DefaultParties.unresolved();
+            DefaultParties resolved = resolveOrUnresolved(current, resolver);
+            Optional<DefaultParties> previous = this.defaultPartyResolutions.applyIfNewest(ticket, () -> {
+                this.defaultPartiesResolved = true;
+                return this.defaultParties.getAndSet(resolved);
+            });
+            if (previous.isEmpty()) {
+                return;
             }
-            DefaultParties previous = this.defaultParties.getAndSet(resolved);
-            this.defaultPartiesResolved = true;
             resolved.errors().forEach(error -> getLogger().severe(error));
-            warnIfEscrowChanged(previous, resolved);
+            resolved.warnings().forEach(getLogger()::warning);
+            warnIfEscrowChanged(previous.get(), resolved);
             warnIfNoHoldingAccount();
         });
     }
@@ -790,39 +823,79 @@ public final class Realty extends JavaPlugin {
 
     /**
      * Compiles the levies of fees.yml. At startup it runs at once, so that no sale can lock its
-     * fees, on the scheduler or by a command, before the levies are known. On a reload it runs in
-     * the background, because a recipient is looked up in Treasury and the database. A compile that
-     * fails keeps the catalog in use: none at startup, the previous one on a reload.
+     * fees, on the scheduler or by a command, before the levies are known. Otherwise it runs in the
+     * background, because a recipient is looked up in Treasury and the database. A compile that
+     * fails keeps the catalog in use: none at startup, the previous one on a reload. Only the
+     * newest compile's catalog is kept.
      *
-     * @param now whether to compile on this thread, as at startup
+     * <p>A compile at startup reports nothing: a firm recipient is found only once the Business
+     * plugin, which enables after Realty, registers its lookup, so it would be reported as missing.
+     * The first tick compiles again in the background and reports, as every later compile does.</p>
+     *
+     * @param startup whether to compile on this thread and report nothing, as before the first tick;
+     *                otherwise the compile runs in the background and logs what is wrong with
+     *                fees.yml and the levy choices it drops
      */
-    private void compileLevyCatalog(boolean now) {
+    private void compileLevyCatalog(boolean startup) {
         FeeSettings current = this.feeSettings.get();
         PartyResolver resolver = this.partyResolver;
-        long generation = this.levyCatalogGeneration.incrementAndGet();
+        long ticket = this.levyCompiles.start();
         Runnable compile = () -> {
-            LevyCatalog compiled;
+            ConfiguredLevyCatalog.Compiled compiled;
             try {
-                compiled = ConfiguredLevyCatalog.compile(current, resolver, getLogger());
+                compiled = ConfiguredLevyCatalog.compile(current, resolver);
             } catch (RuntimeException ex) {
                 getLogger().log(Level.SEVERE, "Failed to compile the levies of fees.yml; the levies in use"
                         + " are kept", ex);
                 return;
             }
-            // dbExec has several threads, so an older compile can finish after a newer one.
-            synchronized (this.levyCatalogGeneration) {
-                if (this.levyCatalogGeneration.get() != generation) {
-                    return;
-                }
-                this.levyCatalog.set(compiled);
+            boolean newest = this.levyCompiles.applyIfNewest(ticket, () -> {
+                this.levyCatalog.set(compiled.catalog());
+                return compiled;
+            }).isPresent();
+            if (newest && !startup) {
+                reportLevies(compiled);
             }
-            warnMissingLevyChoices(compiled);
         };
-        if (now) {
+        if (startup) {
             compile.run();
         } else {
             this.executorState.dbExec().execute(compile);
         }
+    }
+
+    /** Logs what is wrong with a compile. Reads the database. */
+    private void reportLevies(@NotNull ConfiguredLevyCatalog.Compiled compiled) {
+        compiled.errors().forEach(getLogger()::severe);
+        compiled.warnings().forEach(getLogger()::warning);
+        warnMissingLevyChoices(compiled.catalog());
+    }
+
+    /** Every plugin has enabled by the first tick, so a firm recipient or default party can be found. */
+    private void onFirstTick() {
+        this.firstTickRan = true;
+        reresolveParties();
+    }
+
+    /**
+     * Resolves again, in the background, every party named in settings.yml and fees.yml, and reports
+     * what does not resolve. For when the parties a name can find may have changed.
+     */
+    private void reresolveParties() {
+        compileLevyCatalog(false);
+        resolveDefaultParties();
+    }
+
+    /** The Business plugin has registered its firm lookup: at enable, or on a reload. */
+    private void onFirmLookupRegistered() {
+        if (!this.firstTickRan) {
+            // At once, as at startup, so that no sale locks its fees without a firm's levy. The first
+            // tick reports the levies and resolves the default parties.
+            compileLevyCatalog(true);
+            return;
+        }
+        // A catalog is in use by now, so the parties are resolved again in the background, as on a reload.
+        reresolveParties();
     }
 
     /** Logs a warning for each levy a plot or an authority has chosen that the catalog no longer has. */
@@ -959,8 +1032,7 @@ public final class Realty extends JavaPlugin {
         this.profileApplicator.applyAll(this.settings.get().profileReapplyPerTick());
         this.taxSettings.set(loadTaxSettings());
         this.feeSettings.set(loadFeeSettings());
-        resolveDefaultParties();
-        compileLevyCatalog(false);
+        reresolveParties();
         reloadMessages();
         warnOrphanedTags();
         reloadModules();
@@ -1071,8 +1143,9 @@ public final class Realty extends JavaPlugin {
                 new RegionNotificationListener(this.eventDispatch, messageContainer, this.partyNames,
                         partyRecipients, executorState, this.settings, getLogger()), this);
 
-        SuggestionProvider<Source> partySuggestions =
-                PartyFlags.suggestions(this.treasury, this.logic, executorState.dbExec());
+        PartySuggestions partyNameSuggestions = new PartySuggestions(getServer(), this.treasury, this.firmLookup, this.logic,
+                executorState.dbExec(), Clock.systemUTC());
+        SuggestionProvider<Source> partySuggestions = partyNameSuggestions.parties();
         SetRouter setRouter = new SetRouter(paperApi, this.actorContexts, messageContainer, executorState,
                 getLogger());
         List<CustomCommandBean> commands = List.of(
@@ -1103,8 +1176,8 @@ public final class Realty extends JavaPlugin {
                 new RedefineCommand(paperApi, this.actorContexts, executorState, messageContainer,
                         redefineReplies),
                 new GroupCommandGroup(paperApi, this.partyResolver,
-                        PartyFlags.groupSuggestions(this.logic, executorState.dbExec()),
-                        PartyFlags.accountSuggestions(this.treasury, executorState.dbExec()),
+                        partyNameSuggestions.groups(),
+                        partyNameSuggestions.accounts(),
                         executorState, messageContainer, this.partyNames),
                 new HistoryCommand(getServer(), paperApi, this.settings, messageContainer, this.partyNames),
                 new InfoCommand(paperApi,
@@ -1208,6 +1281,13 @@ public final class Realty extends JavaPlugin {
     }
 
     private ConfigurationNode copyDefaultsYaml(@NotNull String resourceName) throws IOException {
+        return copyDefaultsYaml(resourceName, ConfigDefaults::mergeEveryKey);
+    }
+
+    /** @param merge adds what the shipped defaults have and the file lacks, as {@link ConfigDefaults} does */
+    private ConfigurationNode copyDefaultsYaml(@NotNull String resourceName,
+                                               @NotNull BiConsumer<ConfigurationNode, ConfigurationNode> merge)
+            throws IOException {
         String fileName = resourceName + ".yml";
         File file = new File(getDataFolder(), fileName);
         if (!file.exists()) {
@@ -1231,7 +1311,7 @@ public final class Realty extends JavaPlugin {
                                 new InputStreamReader(defaultStream, StandardCharsets.UTF_8)))
                         .build();
                 ConfigurationNode defaultsRoot = defaultsLoader.load();
-                existingRoot.mergeFrom(defaultsRoot);
+                merge.accept(existingRoot, defaultsRoot);
                 existingLoader.save(existingRoot);
             }
         }

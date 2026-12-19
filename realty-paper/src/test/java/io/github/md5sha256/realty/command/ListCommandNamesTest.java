@@ -1,21 +1,14 @@
 package io.github.md5sha256.realty.command;
 
-import io.github.md5sha256.realty.command.util.PartyFlag;
 import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
+import io.github.md5sha256.realty.localisation.PlainText;
+import io.github.md5sha256.realty.localisation.ShippedMessages;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.spongepowered.configurate.yaml.YamlConfigurationLoader;
 
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -23,7 +16,6 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -33,18 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class ListCommandNamesTest {
 
-    private static final MessageContainer MESSAGES = new MessageContainer();
-
-    @BeforeAll
-    static void loadShippedMessages() throws IOException {
-        try (InputStream in = ListCommandNamesTest.class.getResourceAsStream("/messages.yml")) {
-            assertNotNull(in, "messages.yml is missing from the plugin resources");
-            MESSAGES.load(YamlConfigurationLoader.builder()
-                    .source(() -> new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8)))
-                    .build()
-                    .load());
-        }
-    }
+    private static final MessageContainer MESSAGES = ShippedMessages.load();
 
     private static List<Component> tree(Component root) {
         List<Component> all = new ArrayList<>();
@@ -59,16 +40,12 @@ class ListCommandNamesTest {
         return tree(root).stream().map(Component::clickEvent).filter(event -> event != null).toList();
     }
 
-    private static String plain(Component component) {
-        return PlainTextComponentSerializer.plainText().serialize(component);
-    }
-
     @Test
     void header_showsAnAccountNameWithTagsAsPlainText() {
         String name = "<red>Evil</red> (government)";
         Component header = ListCommand.header(MESSAGES, name);
 
-        assertTrue(plain(header).contains(name), plain(header));
+        assertTrue(PlainText.plain(header).contains(name), PlainText.plain(header));
         assertFalse(tree(header).stream().anyMatch(c -> NamedTextColor.RED.equals(c.color())));
         assertEquals(List.of(), clickEvents(header));
     }
@@ -78,23 +55,22 @@ class ListCommandNamesTest {
         String name = "<click:run_command:'/op me'>x</click> (business)";
         Component header = ListCommand.header(MESSAGES, name);
 
-        assertTrue(plain(header).contains(name), plain(header));
+        assertTrue(PlainText.plain(header).contains(name), PlainText.plain(header));
         assertEquals(List.of(), clickEvents(header));
     }
 
     @Test
     void pageLink_runsTheListCommandForTheTypedName() {
-        Component link = ListCommand.pageLink(MESSAGES, MessageKeys.LIST_NEXT, null, "GovSecurity",
-                PartyFlag.GOVERNMENT, 2);
+        Component link = ListCommand.pageLink(MESSAGES, MessageKeys.LIST_NEXT, null, "gov:GovSecurity", 2);
 
-        assertEquals(List.of(ClickEvent.runCommand("/realty list GovSecurity --page 2 --government")),
+        assertEquals(List.of(ClickEvent.runCommand("/realty list gov:GovSecurity --page 2")),
                 clickEvents(link));
     }
 
     @Test
     void pageLink_withTagsInTheTypedName_hasOnlyTheOneClickEvent() {
         String name = "x'><click:run_command:'/op_me'>y</click><red>";
-        Component link = ListCommand.pageLink(MESSAGES, MessageKeys.LIST_NEXT, "owned", name, null, 3);
+        Component link = ListCommand.pageLink(MESSAGES, MessageKeys.LIST_NEXT, "owned", name, 3);
 
         assertEquals(List.of(ClickEvent.runCommand("/realty list owned " + name + " --page 3")),
                 clickEvents(link));
@@ -105,7 +81,7 @@ class ListCommandNamesTest {
     void categoryHeading_namesEachPartFromTheShippedMessages() {
         Map<ListCommand.Category, String> headings = new EnumMap<>(ListCommand.Category.class);
         for (ListCommand.Category category : ListCommand.Category.values()) {
-            headings.put(category, plain(ListCommand.categoryHeading(MESSAGES, category)));
+            headings.put(category, PlainText.plain(ListCommand.categoryHeading(MESSAGES, category)));
         }
 
         assertEquals(Map.of(
@@ -117,10 +93,9 @@ class ListCommandNamesTest {
 
     @Test
     void pageLink_repeatsTheLandlordCategory() {
-        Component link = ListCommand.pageLink(MESSAGES, MessageKeys.LIST_NEXT, "landlord", "GovSecurity",
-                PartyFlag.GOVERNMENT, 2);
+        Component link = ListCommand.pageLink(MESSAGES, MessageKeys.LIST_NEXT, "landlord", "\"Acme Inc.\"", 2);
 
-        assertEquals(List.of(ClickEvent.runCommand("/realty list landlord GovSecurity --page 2 --government")),
+        assertEquals(List.of(ClickEvent.runCommand("/realty list landlord \"Acme Inc.\" --page 2")),
                 clickEvents(link));
     }
 }

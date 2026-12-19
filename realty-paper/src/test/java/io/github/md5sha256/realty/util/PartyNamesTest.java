@@ -2,8 +2,8 @@ package io.github.md5sha256.realty.util;
 
 import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.Party;
+import io.github.md5sha256.realty.economy.TestAccounts;
 import io.paradaux.treasury.api.TreasuryApi;
-import io.paradaux.treasury.model.economy.Account;
 import io.paradaux.treasury.model.economy.AccountType;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.Server;
@@ -14,10 +14,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -45,42 +42,12 @@ class PartyNamesTest {
     private MutableClock clock;
     private PartyNames names;
 
-    private static final class MutableClock extends Clock {
-        private Instant now = Instant.parse("2026-09-29T10:00:00Z");
-
-        void advance(Duration duration) {
-            now = now.plus(duration);
-        }
-
-        @Override
-        public java.time.ZoneId getZone() {
-            return ZoneOffset.UTC;
-        }
-
-        @Override
-        public Clock withZone(java.time.ZoneId zone) {
-            return this;
-        }
-
-        @Override
-        public Instant instant() {
-            return now;
-        }
-    }
-
     @BeforeEach
     void setUp() {
         clock = new MutableClock();
         names = new PartyNames(server, treasury, clock);
     }
 
-    private static Account account(int id, AccountType type, String displayName) {
-        return Account.builder()
-                .accountId(id)
-                .accountType(type)
-                .displayName(displayName)
-                .build();
-    }
 
     @Test
     void player_isTheName() {
@@ -99,9 +66,9 @@ class PartyNamesTest {
 
     @Test
     void eachAccountKind_hasItsSuffix() {
-        when(treasury.getAccountById(1)).thenReturn(account(1, AccountType.GOVERNMENT, "GovSecurity"));
-        when(treasury.getAccountById(2)).thenReturn(account(2, AccountType.BUSINESS, "Acme"));
-        when(treasury.getAccountById(3)).thenReturn(account(3, AccountType.SYSTEM, "Mint"));
+        when(treasury.getAccountById(1)).thenReturn(TestAccounts.account(1, AccountType.GOVERNMENT, "GovSecurity"));
+        when(treasury.getAccountById(2)).thenReturn(TestAccounts.account(2, AccountType.BUSINESS, "Acme"));
+        when(treasury.getAccountById(3)).thenReturn(TestAccounts.account(3, AccountType.SYSTEM, "Mint"));
         assertEquals("GovSecurity (government)", names.display(Party.account(1, AccountKind.GOVERNMENT)));
         assertEquals("Acme (business)", names.display(Party.account(2, AccountKind.BUSINESS)));
         assertEquals("Mint (system)", names.display(Party.account(3, AccountKind.SYSTEM)));
@@ -121,13 +88,13 @@ class PartyNamesTest {
 
     @Test
     void blankAccountName_showsTheId() {
-        when(treasury.getAccountById(42)).thenReturn(account(42, AccountType.GOVERNMENT, "  "));
+        when(treasury.getAccountById(42)).thenReturn(TestAccounts.account(42, AccountType.GOVERNMENT, "  "));
         assertEquals("#42 (government)", names.display(Party.account(42, AccountKind.GOVERNMENT)));
     }
 
     @Test
     void nullAccountName_showsTheId() {
-        when(treasury.getAccountById(42)).thenReturn(account(42, AccountType.GOVERNMENT, null));
+        when(treasury.getAccountById(42)).thenReturn(TestAccounts.account(42, AccountType.GOVERNMENT, null));
         assertEquals("#42 (government)", names.display(Party.account(42, AccountKind.GOVERNMENT)));
     }
 
@@ -139,7 +106,7 @@ class PartyNamesTest {
 
     @Test
     void accountName_isReadOnceWithinAMinute() {
-        when(treasury.getAccountById(42)).thenReturn(account(42, AccountType.GOVERNMENT, "GovSecurity"));
+        when(treasury.getAccountById(42)).thenReturn(TestAccounts.account(42, AccountType.GOVERNMENT, "GovSecurity"));
         Party party = Party.account(42, AccountKind.GOVERNMENT);
         names.display(party);
         clock.advance(Duration.ofSeconds(59));
@@ -150,8 +117,8 @@ class PartyNamesTest {
     @Test
     void accountName_isReadAgainAfterAMinute() {
         when(treasury.getAccountById(42))
-                .thenReturn(account(42, AccountType.GOVERNMENT, "GovSecurity"))
-                .thenReturn(account(42, AccountType.GOVERNMENT, "Guard"));
+                .thenReturn(TestAccounts.account(42, AccountType.GOVERNMENT, "GovSecurity"))
+                .thenReturn(TestAccounts.account(42, AccountType.GOVERNMENT, "Guard"));
         Party party = Party.account(42, AccountKind.GOVERNMENT);
         assertEquals("GovSecurity (government)", names.display(party));
         clock.advance(Duration.ofSeconds(61));

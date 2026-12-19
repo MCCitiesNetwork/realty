@@ -8,22 +8,14 @@ import io.github.md5sha256.realty.database.mapper.RealtyRegionMapper;
 import io.github.md5sha256.realty.database.mapper.RegionTagMapper;
 import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
+import io.github.md5sha256.realty.localisation.ShippedMessages;
 import io.github.md5sha256.realty.settings.RealtyTags;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.command.CommandSender;
-import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
-import org.spongepowered.configurate.yaml.YamlConfigurationLoader;
 
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -31,7 +23,7 @@ import java.util.concurrent.atomic.AtomicReference;
 class TagCommandGroupTest {
 
     private static final UUID WORLD_ID = UUID.randomUUID();
-    private static final MessageContainer MESSAGES = shippedMessages();
+    private static final MessageContainer MESSAGES = ShippedMessages.load();
 
     private final Database database = Mockito.mock(Database.class);
     private final SqlSessionWrapper session = Mockito.mock(SqlSessionWrapper.class);
@@ -75,24 +67,7 @@ class TagCommandGroupTest {
 
     @Test
     void theRefusalIsInTheShippedMessages() {
-        String text = PlainTextComponentSerializer.plainText().serialize(
-                MESSAGES.messageFor(MessageKeys.TAG_ADD_NOT_REGISTERED));
-
-        Assertions.assertFalse(text.isBlank());
-        Assertions.assertFalse(text.contains(MessageKeys.TAG_ADD_NOT_REGISTERED), "missing from messages.yml");
+        ShippedMessages.assertShipped(MESSAGES, MessageKeys.TAG_ADD_NOT_REGISTERED);
     }
 
-    private static MessageContainer shippedMessages() {
-        MessageContainer messages = new MessageContainer();
-        try (InputStream in = TagCommandGroupTest.class.getResourceAsStream("/messages.yml")) {
-            Assertions.assertNotNull(in);
-            messages.load(YamlConfigurationLoader.builder()
-                    .source(() -> new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8)))
-                    .build()
-                    .load());
-        } catch (IOException ex) {
-            throw new UncheckedIOException(ex);
-        }
-        return messages;
-    }
 }

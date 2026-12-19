@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.listener;
 
+import com.google.common.util.concurrent.MoreExecutors;
 import com.sk89q.worldguard.protection.regions.ProtectedRegion;
 import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.ExecutorState;
@@ -26,15 +27,15 @@ import io.github.md5sha256.realty.api.event.RegionRentedEvent;
 import io.github.md5sha256.realty.api.event.SaleProceedsPaidEvent;
 import io.github.md5sha256.realty.api.event.ScheduledSubregionDeletedEvent;
 import io.github.md5sha256.realty.event.RealtyEventDispatch;
-import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
+import io.github.md5sha256.realty.localisation.PlainText;
+import io.github.md5sha256.realty.localisation.ShippedMessages;
 import io.github.md5sha256.realty.notify.PartyRecipients;
 import io.github.md5sha256.realty.settings.AccountManagers;
 import io.github.md5sha256.realty.settings.Settings;
 import io.github.md5sha256.realty.util.PartyNames;
 import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.model.economy.AccountMember;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.milkbowl.vault.permission.Permission;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.Server;
@@ -53,9 +54,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Logger;
 
@@ -96,17 +95,10 @@ class RegionNotificationListenerTest {
         vaultPermission = mock(Permission.class);
         logger = Logger.getAnonymousLogger();
         logger.setUseParentHandlers(false);
-        ExecutorService sameThread = new AbstractExecutorService() {
-            @Override public void shutdown() { }
-            @Override public List<Runnable> shutdownNow() { return List.of(); }
-            @Override public boolean isShutdown() { return false; }
-            @Override public boolean isTerminated() { return false; }
-            @Override public boolean awaitTermination(long timeout, TimeUnit unit) { return true; }
-            @Override public void execute(Runnable command) { command.run(); }
-        };
+        ExecutorService sameThread = MoreExecutors.newDirectExecutorService();
         Settings settings = new Settings(null, null, null, null, new SimpleDateFormat("yyyy"),
                 0, 0, 0, 0, List.of(), null, 0, 0, 0, 0, AccountManagers.MEMBERS);
-        listener = new RegionNotificationListener(events, shippedMessages(),
+        listener = new RegionNotificationListener(events, ShippedMessages.load(),
                 new PartyNames(server, null, Clock.systemUTC()),
                 new PartyRecipients(server, treasury, vaultPermission, new AtomicReference<>(settings)),
                 new ExecutorState(Runnable::run, sameThread, sameThread), new AtomicReference<>(settings), logger);
@@ -206,23 +198,8 @@ class RegionNotificationListenerTest {
         Assertions.assertEquals(List.of(TENANT), captor.getValue().getTargets());
     }
 
-    private static MessageContainer shippedMessages() {
-        MessageContainer messages = new MessageContainer();
-        try (java.io.InputStream in = RegionNotificationListenerTest.class.getResourceAsStream("/messages.yml")) {
-            Assertions.assertNotNull(in);
-            messages.load(org.spongepowered.configurate.yaml.YamlConfigurationLoader.builder()
-                    .source(() -> new java.io.BufferedReader(new java.io.InputStreamReader(in,
-                            java.nio.charset.StandardCharsets.UTF_8)))
-                    .build()
-                    .load());
-        } catch (java.io.IOException ex) {
-            throw new java.io.UncheckedIOException(ex);
-        }
-        return messages;
-    }
-
-    private static String plain(RealtyNotificationEvent notice) {
-        return PlainTextComponentSerializer.plainText().serialize(notice.getMessage());
+    private static String noticeText(RealtyNotificationEvent notice) {
+        return PlainText.plain(notice.getMessage());
     }
 
     private List<RealtyNotificationEvent> notices(int count) {
@@ -327,7 +304,7 @@ class RegionNotificationListenerTest {
 
         RealtyNotificationEvent notice = notices(1).getFirst();
         Assertions.assertEquals(MessageKeys.NOTIFICATION_BID_PAYMENT_EXPIRED_OLD_RULES, notice.getMessageKey());
-        Assertions.assertTrue(plain(notice).contains("went to the seller"), plain(notice));
+        Assertions.assertTrue(noticeText(notice).contains("went to the seller"), noticeText(notice));
     }
 
     @Test
@@ -346,8 +323,8 @@ class RegionNotificationListenerTest {
 
         RealtyNotificationEvent notice = notices(1).getFirst();
         Assertions.assertEquals(MessageKeys.NOTIFICATION_BID_PAYMENT_EXPIRED_NOTHING_PAID, notice.getMessageKey());
-        Assertions.assertTrue(plain(notice).contains("You had paid nothing, so nothing is refunded."), plain(notice));
-        Assertions.assertFalse(plain(notice).contains("seller"), plain(notice));
+        Assertions.assertTrue(noticeText(notice).contains("You had paid nothing, so nothing is refunded."), noticeText(notice));
+        Assertions.assertFalse(noticeText(notice).contains("seller"), noticeText(notice));
     }
 
     @Test
@@ -368,9 +345,9 @@ class RegionNotificationListenerTest {
 
         RealtyNotificationEvent notice = notices(1).getFirst();
         Assertions.assertEquals(MessageKeys.NOTIFICATION_OFFER_ACCEPTED, notice.getMessageKey());
-        Assertions.assertTrue(plain(notice).contains("1,050") || plain(notice).contains("1050"), plain(notice));
-        Assertions.assertTrue(plain(notice).contains("2026"), "the deadline, in the configured format: "
-                + plain(notice));
+        Assertions.assertTrue(noticeText(notice).contains("1,050") || noticeText(notice).contains("1050"), noticeText(notice));
+        Assertions.assertTrue(noticeText(notice).contains("2026"), "the deadline, in the configured format: "
+                + noticeText(notice));
     }
 
     @Test
@@ -380,8 +357,8 @@ class RegionNotificationListenerTest {
 
         RealtyNotificationEvent notice = notices(1).getFirst();
         Assertions.assertEquals(MessageKeys.NOTIFICATION_SALE_PROCEEDS, notice.getMessageKey());
-        Assertions.assertTrue(plain(notice).contains("region-1 sold for"), plain(notice));
-        Assertions.assertTrue(plain(notice).contains("after fees"), plain(notice));
+        Assertions.assertTrue(noticeText(notice).contains("region-1 sold for"), noticeText(notice));
+        Assertions.assertTrue(noticeText(notice).contains("after fees"), noticeText(notice));
     }
 
     @Test
@@ -391,7 +368,7 @@ class RegionNotificationListenerTest {
 
         RealtyNotificationEvent notice = notices(1).getFirst();
         Assertions.assertEquals(MessageKeys.NOTIFICATION_SALE_PROCEEDS_NO_FEES, notice.getMessageKey());
-        Assertions.assertFalse(plain(notice).contains("after fees"), plain(notice));
+        Assertions.assertFalse(noticeText(notice).contains("after fees"), noticeText(notice));
     }
 
     @Test

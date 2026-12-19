@@ -10,9 +10,9 @@ common:
     action-cancelled: That action was blocked.
 party:
     unknown-account: <prefix> <red>No <type> account named <yellow><name></yellow> was found.
-        For a business or system account that is not yours, write <yellow>#<id></yellow>.
+        For a system account that is not yours, write <yellow>sys:#\<id></yellow>.
     account-ambiguous: <prefix> <red>You belong to more than one <type> account named
-        <yellow><name></yellow>. Write <yellow>#<id></yellow> instead.
+        <yellow><name></yellow>. Write <yellow>#\<id></yellow> instead.
     archived-account: <prefix> <red>The account <yellow><name></yellow> is archived.
     type-mismatch: <prefix> <red>The account <yellow><name></yellow> is not a <type> account.
     requires-authorization: <prefix> <red>The account <yellow><name></yellow> requires
@@ -20,13 +20,22 @@ party:
     requires-treasury: <prefix> <red>Accounts and groups as parties require Treasury.
     group-not-mapped: <prefix> <red>The group <yellow><name></yellow> has no account. Run
         <yellow>/realty group map</yellow> first.
-    multiple-type-flags: <prefix> <red>Use only one of --government, --business, --system
-        and --group.
-    type-flag-without-name: '<prefix> <red>A type flag needs the name it describes: write <yellow><usage></yellow>.'
     not-allowed-to-reassign: <prefix> <red>Only an authorizer of <yellow><name></yellow>
         can give this role to someone else.
     not-allowed-to-assign: <prefix> <red>You cannot give this role to <yellow><name></yellow>,
         because you do not act for it.
+    unknown-prefix: '<prefix> <red><yellow><name>:</yellow> is not a type. Use <yellow><types></yellow>, or <yellow>#\<id></yellow> for any account.'
+    name-not-id: '<prefix> <red><yellow><name></yellow> is an account id, but a player or a group is named by its name: write <yellow>plr:\<name></yellow> or <yellow>grp:\<name></yellow>.'
+    unclosed-quote: '<prefix> <red>A quoted name must end with its closing quote: write <yellow>"\<name>"</yellow>.'
+    empty-name: '<prefix> <red>Write a name after <yellow><name></yellow>.'
+    personal-account-id: '<prefix> <red>Account <yellow><name></yellow> is a player''s personal account. Name the player instead.'
+    ambiguous-name: '<prefix> <red><yellow><name></yellow> could mean more than one party: <yellow><choices></yellow>. Write one of them.'
+    not-found: '<prefix> <red>No player, account or group named <yellow><name></yellow> was found.'
+    invalid-id: '<prefix> <red><yellow><name></yellow> is not an account id: write <yellow>#</yellow> and then digits only.'
+    unknown-id: '<prefix> <red>No account has the id <yellow><name></yellow>.'
+    player-not-found: '<prefix> <red>Player <yellow><name></yellow> has never played on this server.'
+    not-accepted: '<prefix> <red><yellow><name></yellow> cannot be used here. Name a party with <yellow><types></yellow>.'
+    console-needs-id: '<prefix> <red>A <type> account is found by its name among your own accounts, and the console has none: write <yellow>#\<id></yellow> instead of <yellow><name></yellow>.'
 group:
     mapped: <prefix> Group <yellow><group></yellow> now uses the account <green><account></green>.
     unmapped: <prefix> Group <yellow><group></yellow> no longer has an account.
@@ -34,7 +43,6 @@ group:
     still-in-use: <prefix> <red>The group <yellow><group></yellow> is still named by <contracts> contracts and <history> history entries. You can change its account with <yellow>/realty group map</yellow>.
     list-entry: <yellow><group></yellow> → <green><account></green> (<contracts> contracts)
     list-empty: <prefix> No group has an account yet.
-    account-flag-required: <prefix> <red>Give the account's type with <yellow>--government</yellow>, <yellow>--business</yellow> or <yellow>--system</yellow>. A player or another group cannot be a group's account.
 accept-offer:
     success: <prefix> You have <green>accepted <player>'s offer</green> for region
         <yellow><region>.</yellow>
@@ -295,7 +303,7 @@ help:
     - <dark_grey>►</dark_grey> <green>/realty help</green> <grey>- Show help categories</grey>
     - <dark_grey>►</dark_grey> <green>/realty info <region></green> <grey>- Display
         region info</grey>
-    - <dark_grey>►</dark_grey> <green>/realty list [owned|authority|landlord|rented] [name] [--page <page>] [--government|--business|--system|--group]</green>
+    - <dark_grey>►</dark_grey> <green>/realty list [owned|authority|landlord|rented] [name] [--page <page>]</green>
         <grey>- List your regions, or those of a player, account or group</grey>
     tenancy:
     - <prefix> Tenancy
@@ -322,7 +330,7 @@ help:
     - <dark_grey>►</dark_grey> <green>/realty help</green> <grey>- Show help categories</grey>
     - <dark_grey>►</dark_grey> <green>/realty info <region></green> <grey>- Display
         region info</grey>
-    - <dark_grey>►</dark_grey> <green>/realty list [owned|authority|landlord|rented] [name] [--page <page>] [--government|--business|--system|--group]</green>
+    - <dark_grey>►</dark_grey> <green>/realty list [owned|authority|landlord|rented] [name] [--page <page>]</green>
         <grey>- List your regions, or those of a player, account or group</grey>
     - <dark_grey>►</dark_grey> <green>/realty buy <region></green> <grey>- Buy a region
         at the listed price</grey>
@@ -369,23 +377,24 @@ help:
     admin:
     - <prefix> Administrative Commands
     - <dark_grey>►</dark_grey> <red>/realty create freehold <name> [--price <price>]
-        [--titleholder <player>] [--authority <name> [type flag]]</red> <grey>- Create a freehold</grey>
+        [--titleholder <player>] [--authority <name>]</red> <grey>- Create a freehold</grey>
     - <dark_grey>►</dark_grey> <red>/realty create leasehold <region> <price> <period> <maxextensions>
-        [--landlord <name> [type flag]]</red> <grey>- Create a leasehold, with extensions
+        [--landlord <name>]</red> <grey>- Create a leasehold, with extensions
         up to your extension cap</grey>
     - <dark_grey>►</dark_grey> <red>/realty delete <region> [includeworldguard]</red>
         <grey>- Delete a region</grey>
     - <dark_grey>►</dark_grey> <red>/realty reload</red> <grey>- Reload configuration</grey>
-    - <dark_grey>►</dark_grey> <red>/realty set authority <name> [region] [type flag]</red>
+    - <dark_grey>►</dark_grey> <red>/realty set authority <name> [region]</red>
         <gray>- Set freehold authority</gray>
-    - <dark_grey>►</dark_grey> <red>/realty group map <group> <account> <type flag></red>
+    - <dark_grey>►</dark_grey> <red>/realty group map <group> <account></red>
         <grey>- Give a permission group an account, so it can be a landlord or authority</grey>
     - <dark_grey>►</dark_grey> <red>/realty group unmap <group></red> <grey>- Remove a group's
         account</grey>
     - <dark_grey>►</dark_grey> <red>/realty group list</red> <grey>- List groups and their
         accounts</grey>
-    - <dark_grey>►</dark_grey> <grey>A type flag, one of --government, --business, --system
-        or --group, makes the name an account or a group instead of a player. It goes last.</grey>
+    - '<dark_grey>►</dark_grey> <grey>A name can be a player, an account or a group. Add plr:, gov:,
+        bus:, sys: or grp: when a name could mean more than one, #\<id> for any account, and quotes
+        for a name with a space.</grey>'
     management:
     - <prefix> Management Commands
     - <blue>/realty set price <price> <region> [--now]</blue> <gray>- Set freehold or lease
@@ -394,7 +403,7 @@ help:
     - <blue>/realty set duration <duration> <region> [--now]</blue> <gray>- Set lease duration</gray>
     - <blue>/realty set maxextensions <count> <region> [--now]</blue> <gray>- Set lease
         extension limit (-1 for unlimited), up to your extension cap</gray>
-    - <blue>/realty set landlord <name> [region] [--now] [type flag]</blue> <gray>- Set lease landlord</gray>
+    - <blue>/realty set landlord <name> [region] [--now]</blue> <gray>- Set lease landlord</gray>
     - <blue>/realty set titleholder <player> <region></blue> <gray>- Set freehold
         title holder</gray>
     - <blue>/realty unset titleholder <region></blue> <gray>- Clear freehold title
@@ -419,7 +428,7 @@ help:
         Set your fee on a sale of the region</gray>
     - <blue>/realty fee remove [region] [--authority]</blue> <gray>- Remove your fee</gray>
     - <blue>/realty fee list [region]</blue> <gray>- List the fees on a sale of the region</gray>
-    - <blue>/realty fee approve|reject <recipient> [region] [type flag]</blue> <gray>- As
+    - <blue>/realty fee approve|reject <recipient> [region]</blue> <gray>- As
         the seller, accept or refuse a fee paid out of your price</gray>
     - <blue>/realty levy set <levy> [region] --authority [--all]</blue> <gray>- Choose
         the levy for a plot, or for every plot of its authority</gray>

@@ -2,6 +2,8 @@ package io.github.md5sha256.realty.economy;
 
 import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.Party;
+import io.github.md5sha256.realty.party.AccountProblem;
+import io.github.md5sha256.realty.party.PartyType;
 import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.model.economy.Account;
 import io.paradaux.treasury.model.economy.AccountType;
@@ -9,7 +11,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
-import java.util.Locale;
+import java.util.Optional;
 
 /**
  * Finds the Treasury account a party pays from and is paid into.
@@ -60,17 +62,15 @@ public final class PartyWallets {
         if (account == null) {
             throw new WalletUnavailable("Account #" + accountId + " no longer exists");
         }
-        if (account.isArchived()) {
-            throw new WalletUnavailable("Account #" + accountId + " is archived");
+        Optional<AccountProblem> problem = AccountProblem.of(account, storedKind);
+        if (problem.isEmpty()) {
+            return account;
         }
-        if (account.getAccountType() != AccountType.valueOf(storedKind.name())) {
-            throw new WalletUnavailable("Account #" + accountId + " is no longer a "
-                    + storedKind.name().toLowerCase(Locale.ROOT) + " account");
-        }
-        if (account.isRequiresAuthorization()) {
-            throw new WalletUnavailable("Account #" + accountId + " requires authorization");
-        }
-        return account;
+        throw new WalletUnavailable("Account #" + accountId + switch (problem.get()) {
+            case WRONG_KIND -> " is no longer a " + PartyType.of(storedKind).typeName() + " account";
+            case ARCHIVED -> " is archived";
+            case REQUIRES_AUTHORIZATION -> " requires authorization";
+        });
     }
 
     /**

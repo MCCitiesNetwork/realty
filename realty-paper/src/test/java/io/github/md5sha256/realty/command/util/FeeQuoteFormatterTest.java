@@ -5,43 +5,22 @@ import io.github.md5sha256.realty.api.FeeQuote;
 import io.github.md5sha256.realty.api.FeeSide;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.localisation.MessageContainer;
+import io.github.md5sha256.realty.localisation.MessageKeys;
+import io.github.md5sha256.realty.localisation.PlainText;
+import io.github.md5sha256.realty.localisation.ShippedMessages;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.spongepowered.configurate.yaml.YamlConfigurationLoader;
 
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The breakdown shown before a bid, offer or buy, rendered from the shipped messages.yml. */
 class FeeQuoteFormatterTest {
 
-    private static final MessageContainer MESSAGES = new MessageContainer();
-
-    @BeforeAll
-    static void loadShippedMessages() throws IOException {
-        try (InputStream in = FeeQuoteFormatterTest.class.getResourceAsStream("/messages.yml")) {
-            assertNotNull(in, "messages.yml is missing from the plugin resources");
-            MESSAGES.load(YamlConfigurationLoader.builder()
-                    .source(() -> new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8)))
-                    .build()
-                    .load());
-        }
-    }
-
-    private static String plain(Component component) {
-        return PlainTextComponentSerializer.plainText().serialize(component);
-    }
+    private static final MessageContainer MESSAGES = ShippedMessages.load();
 
     @Test
     void specExample_rendersPriceLevyTotalAndSellerLine() {
@@ -52,7 +31,7 @@ class FeeQuoteFormatterTest {
                 new FeeLine("agent fee", agent, FeeSide.SELLER, 3, 30)),
                 1050, 970);
 
-        String text = plain(FeeQuoteFormatter.breakdown(quote, 4, MESSAGES,
+        String text = PlainText.plain(FeeQuoteFormatter.breakdown(quote, 4, MESSAGES,
                 party -> party.equals(agent) ? "Servalot" : "Townville"));
 
         assertTrue(text.contains("1,000.00"), text);
@@ -68,7 +47,7 @@ class FeeQuoteFormatterTest {
         FeeQuote quote = new FeeQuote(200, List.of(
                 new FeeLine("agent fee", agent, FeeSide.BUYER, 2.5, 5)), 205, 200);
 
-        String text = plain(FeeQuoteFormatter.breakdown(quote, 1, MESSAGES, party -> "Servalot"));
+        String text = PlainText.plain(FeeQuoteFormatter.breakdown(quote, 1, MESSAGES, party -> "Servalot"));
 
         assertTrue(text.contains("5.00  (2.5%)"), text);
         assertTrue(!text.contains("you hold"), text);
@@ -80,7 +59,7 @@ class FeeQuoteFormatterTest {
         FeeQuote quote = new FeeQuote(100, List.of(
                 new FeeLine("national", Party.personal(UUID.randomUUID()), FeeSide.BUYER, 5, 5)), 105, 100);
 
-        String text = plain(FeeQuoteFormatter.breakdown(quote, 1, MESSAGES, party -> "x"));
+        String text = PlainText.plain(FeeQuoteFormatter.breakdown(quote, 1, MESSAGES, party -> "x"));
 
         assertTrue(text.contains("you hold 1 plot)"), text);
     }
@@ -118,7 +97,7 @@ class FeeQuoteFormatterTest {
 
         assertEquals(1, agentFees.size(), agentFees.toString());
         assertEquals(agent, agentFees.getFirst().recipient());
-        String line = plain(MESSAGES.messageFor(io.github.md5sha256.realty.localisation.MessageKeys.FEES_BREAKDOWN_AGENT_IF_ACCEPTS,
+        String line = PlainText.plain(MESSAGES.messageFor(MessageKeys.FEES_BREAKDOWN_AGENT_IF_ACCEPTS,
                 net.kyori.adventure.text.minimessage.tag.resolver.Placeholder.unparsed("agent", "Servalot"),
                 net.kyori.adventure.text.minimessage.tag.resolver.Placeholder.unparsed("side", "seller"),
                 net.kyori.adventure.text.minimessage.tag.resolver.Placeholder.unparsed("percent", "3%")));

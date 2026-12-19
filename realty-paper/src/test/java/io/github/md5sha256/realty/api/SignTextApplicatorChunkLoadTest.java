@@ -6,8 +6,8 @@ import io.github.md5sha256.realty.database.SqlSessionWrapper;
 import io.github.md5sha256.realty.database.entity.RealtyRegionEntity;
 import io.github.md5sha256.realty.database.entity.RealtySignRegionEntity;
 import io.github.md5sha256.realty.database.mapper.RealtySignMapper;
+import io.github.md5sha256.realty.localisation.PlainText;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
@@ -149,8 +149,8 @@ class SignTextApplicatorChunkLoadTest {
         Mockito.verify(side).line(ArgumentMatchers.eq(0), first.capture());
         Mockito.verify(side).line(ArgumentMatchers.eq(1), second.capture());
         Mockito.verify(side, Mockito.never()).line(ArgumentMatchers.eq(3), ArgumentMatchers.any());
-        Assertions.assertEquals("Plot plot", PlainTextComponentSerializer.plainText().serialize(first.getValue()));
-        Assertions.assertEquals("second", PlainTextComponentSerializer.plainText().serialize(second.getValue()));
+        Assertions.assertEquals("Plot plot", PlainText.plain(first.getValue()));
+        Assertions.assertEquals("second", PlainText.plain(second.getValue()));
         Mockito.verify(sign).update();
         Assertions.assertTrue(dbExec.queue.isEmpty(), "no stale cleanup for a live sign");
     }

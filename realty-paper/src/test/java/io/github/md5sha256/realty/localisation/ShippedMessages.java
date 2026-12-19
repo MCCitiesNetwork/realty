@@ -1,7 +1,5 @@
-package io.github.md5sha256.realty.command;
+package io.github.md5sha256.realty.localisation;
 
-import io.github.md5sha256.realty.localisation.MessageContainer;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.junit.jupiter.api.Assertions;
 import org.spongepowered.configurate.yaml.YamlConfigurationLoader;
 
@@ -13,12 +11,12 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 
 /** The messages.yml the plugin ships, loaded for tests. */
-final class ShippedMessages {
+public final class ShippedMessages {
 
     private ShippedMessages() {
     }
 
-    static MessageContainer load() {
+    public static MessageContainer load() {
         MessageContainer messages = new MessageContainer();
         try (InputStream in = ShippedMessages.class.getResourceAsStream("/messages.yml")) {
             Assertions.assertNotNull(in);
@@ -33,8 +31,8 @@ final class ShippedMessages {
     }
 
     /** Fails when {@code key} has no text in {@code messages}; a missing key renders as the key itself. */
-    static void assertShipped(MessageContainer messages, String key) {
-        String text = PlainTextComponentSerializer.plainText().serialize(messages.messageFor(key));
+    public static void assertShipped(MessageContainer messages, String key) {
+        String text = PlainText.plain(messages.messageFor(key));
         Assertions.assertFalse(text.isBlank(), key);
         Assertions.assertFalse(text.contains(key), key + " is missing from messages.yml");
     }

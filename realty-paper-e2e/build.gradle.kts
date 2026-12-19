@@ -52,6 +52,10 @@ val builtRealtyJar = project(":realty-paper").tasks.named("shadowJar", AbstractA
 // -PrealtyJar=<path> runs the specs against another Realty build, such as one from main, to see
 // which of them fail on it.
 val realtyJarOverride = providers.gradleProperty("realtyJar").map { file(it) }
+// -PeconomyDir=<dir> also installs Treasury, Business, ChestShop and TreasuryAPI from <dir> (such
+// as hibernia-economy's release folder), with configs for the e2e database,
+// for the specs that need a Treasury economy. Without it the server runs on Vault, as before.
+val economyDir = providers.gradleProperty("economyDir").map { file(it) }
 
 tasks.jar {
     archiveFileName.set("RealtyE2E.jar")
@@ -101,6 +105,10 @@ plugwright {
                 url("https://cdn.modrinth.com/data/DKY9btbd/versions/9YdeGXiK/worldguard-bukkit-7.0.20.jar")
                 url("https://cdn.modrinth.com/data/hXiIvTyT/versions/nY6VN1XH/EssentialsX-2.22.0.jar")
                 url("https://mediafilez.forgecdn.net/files/3007/470/Vault.jar")
+                if (economyDir.isPresent) {
+                    // Treasury needs LuckPerms to start.
+                    url("https://download.luckperms.net/1683/bukkit/loader/LuckPerms-Bukkit-5.5.96.jar")
+                }
             }
 
             writeFiles {
@@ -108,6 +116,18 @@ plugwright {
                 file("plugins/RealtyE2E.jar", layout.buildDirectory.file("libs/RealtyE2E.jar").get().asFile)
                 file("plugins/Realty/database.yml", file("src/server/database.yml"))
                 file("plugins/Realty/profiles.yml", file("src/server/profiles.yml"))
+                economyDir.orNull?.let { dir ->
+                    fun jar(prefix: String) = dir.listFiles { f -> f.name.startsWith(prefix) && f.name.endsWith(".jar") }
+                            ?.singleOrNull() ?: error("$dir has no single $prefix*.jar")
+                    // Treasury refuses to start unless all four plugins of its release are installed.
+                    file("plugins/Treasury.jar", jar("treasury-3"))
+                    file("plugins/Business.jar", jar("business-"))
+                    file("plugins/ChestShop.jar", jar("chestshop-"))
+                    file("plugins/TreasuryAPI.jar", jar("treasury-api-plugin-"))
+                    for (plugin in listOf("Treasury", "Business", "TreasuryAPI")) {
+                        file("plugins/$plugin/config.yml", file("src/server/economy/$plugin/config.yml"))
+                    }
+                }
             }
 
             plugins {
