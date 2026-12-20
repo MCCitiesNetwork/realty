@@ -118,6 +118,7 @@ import io.github.md5sha256.realty.notify.PartyRecipients;
 import io.github.md5sha256.realty.party.FirmLookup;
 import io.github.md5sha256.realty.party.FirmStaff;
 import io.github.md5sha256.realty.party.PartyResolver;
+import io.github.md5sha256.realty.party.PartyType;
 import io.github.md5sha256.realty.schematic.CaptureCooldown;
 import io.github.md5sha256.realty.schematic.CaptureRegistry;
 import io.github.md5sha256.realty.schematic.Occlusion;
@@ -195,6 +196,9 @@ import java.util.function.BiConsumer;
 import java.util.logging.Level;
 
 public final class Realty extends JavaPlugin {
+
+    /** How long a property tax cycle waits for closed firms to pass on their plots. */
+    private static final Duration CLOSED_FIRMS_TAX_WAIT = Duration.ofSeconds(60);
 
     private final MessageContainer messageContainer = new MessageContainer();
     private final AtomicReference<Settings> settings = new AtomicReference<>();
@@ -547,7 +551,8 @@ public final class Realty extends JavaPlugin {
         if (treasuryRegistration != null) {
             getServer().getPluginManager().registerEvents(
                     new PropertyTaxListener(this.database, treasuryRegistration.getProvider(),
-                            this.taxSettings, getLogger()), this);
+                            this.taxSettings, this::passOnClosedFirms, CLOSED_FIRMS_TAX_WAIT,
+                            name -> this.partyResolver.resolve(name, PartyType.ALL, null), getLogger()), this);
             getLogger().info("Registered property tax listener (daily cycle)");
         }
     }
