@@ -3,6 +3,7 @@ package io.github.md5sha256.realty.command.util;
 import com.mojang.brigadier.LiteralMessage;
 import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.RealtyBackend;
+import io.github.md5sha256.realty.database.entity.GroupMapping;
 import io.github.md5sha256.realty.party.AccountProblem;
 import io.github.md5sha256.realty.party.FirmLookup;
 import io.github.md5sha256.realty.party.PartyName;
@@ -72,6 +73,7 @@ public final class PartySuggestions {
     private final RealtyBackend backend;
     private final Executor lookupExecutor;
     private final ExpiringReads<UUID, List<Suggestion>> accounts;
+    private final ExpiringReads<UUID, List<Suggestion>> spendable;
     private final ExpiringReads<String, List<String>> groupNames;
 
     /** @param treasury {@code null} without Treasury, when only players can be parties */
@@ -83,6 +85,7 @@ public final class PartySuggestions {
         this.backend = backend;
         this.lookupExecutor = lookupExecutor;
         this.accounts = new ExpiringReads<>(clock, TTL);
+        this.spendable = new ExpiringReads<>(clock, TTL);
         this.groupNames = new ExpiringReads<>(clock, TTL);
     }
 
@@ -104,6 +107,34 @@ public final class PartySuggestions {
         return (ctx, input) -> treasury == null
                 ? CompletableFuture.completedFuture(List.of())
                 : accountsOf(senderId(ctx)).thenApply(accounts -> matching(accounts, input));
+    }
+
+    /**
+     * The accounts and groups the sender may spend for, for {@code --as}: those of whose account they
+     * are an authorizer.
+     */
+    public @NotNull SuggestionProvider<Source> spendable() {
+        return (ctx, input) -> {
+            UUID sender = senderId(ctx);
+            return treasury == null || sender == null
+                    ? CompletableFuture.completedFuture(List.of())
+                    : spendable.get(sender, _ -> read(() -> readSpendable(sender)), List.of())
+                            .thenApply(parties -> matching(parties, input));
+        };
+    }
+
+    private @NotNull List<Suggestion> readSpendable(@NotNull UUID sender) {
+        List<Suggestion> suggestions = new ArrayList<>(readAccounts(sender, true));
+        for (GroupMapping mapping : backend.listGroupMappings()) {
+            if (isAuthorizer(mapping.group().accountId(), sender)) {
+                addBareAndTyped(suggestions, PartyType.GROUP, mapping.group().groupName());
+            }
+        }
+        return List.copyOf(suggestions);
+    }
+
+    private boolean isAuthorizer(int accountId, @NotNull UUID player) {
+        return treasury.getAuthorizers(accountId).stream().anyMatch(row -> player.equals(row.getMemberUuid()));
     }
 
     /**
@@ -140,15 +171,18 @@ public final class PartySuggestions {
     @NotNull CompletableFuture<List<Suggestion>> accountsOf(@Nullable UUID sender) {
         return sender == null
                 ? CompletableFuture.completedFuture(List.of())
-                : accounts.get(sender, _ -> read(() -> readAccounts(sender)), List.of());
+                : accounts.get(sender, _ -> read(() -> readAccounts(sender, false)), List.of());
     }
 
-    private @NotNull List<Suggestion> readAccounts(@NotNull UUID sender) {
+    private @NotNull List<Suggestion> readAccounts(@NotNull UUID sender, boolean spendableOnly) {
         List<Suggestion> suggestions = new ArrayList<>();
         boolean firmsByName = firms.current().isPresent();
         for (Account account : treasury.getAccountsByMember(sender)) {
             Optional<AccountKind> kind = TreasuryAccountKinds.of(account.getAccountType());
             if (kind.isEmpty() || AccountProblem.of(account, kind.get()).isPresent()) {
+                continue;
+            }
+            if (spendableOnly && !isAuthorizer(account.getAccountId(), sender)) {
                 continue;
             }
             PartyType type = PartyType.of(kind.get());

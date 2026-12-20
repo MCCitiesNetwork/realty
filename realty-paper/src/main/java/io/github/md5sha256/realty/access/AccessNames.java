@@ -30,14 +30,22 @@ public final class AccessNames {
     }
 
     private @NotNull String typed(@NotNull Party.Account account, @NotNull String role) {
+        return new PlotAccessName(name(account), role).typed();
+    }
+
+    /** An account as a sender types it, such as {@code bus:Acme}. */
+    public @NotNull String typed(@NotNull Party.Account account) {
+        return name(account).typed();
+    }
+
+    private @NotNull PartyName name(@NotNull Party.Account account) {
         // A firm is named by its own name, as its account's name would find nothing.
         String name = account.kind() == AccountKind.BUSINESS
                 ? this.staff.forAccount(account.accountId()) instanceof FirmStaff.Result.Staff firm ? firm.name() : "#"
                 : this.accountNames.apply(account.accountId());
         PartyType type = PartyType.of(account.kind());
-        PartyName party = name.startsWith("#") ? new PartyName.TypedId(type, account.accountId())
+        return name.startsWith("#") ? new PartyName.TypedId(type, account.accountId())
                 : new PartyName.Typed(type, name);
-        return new PlotAccessName(party, role).typed();
     }
 
     /** The same for who a command acted on. */

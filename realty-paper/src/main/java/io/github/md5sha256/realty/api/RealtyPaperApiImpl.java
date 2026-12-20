@@ -2557,13 +2557,13 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
     @Override
     public @NotNull CompletableFuture<RealtyBackend.AcceptOfferResult> acceptOffer(
             @NotNull String regionId, @NotNull UUID worldId,
-            @NotNull ActorContext ctx, @NotNull UUID offererId) {
+            @NotNull ActorContext ctx, @NotNull Party offerer) {
         UUID accepterId = ctx.requirePlayer();
-        return gatedFire(regionId, worldId, region -> new OfferAcceptEvent(region, accepterId, offererId),
-                () -> realtyApi.acceptOffer(regionId, worldId, ctx, offererId),
+        return gatedFire(regionId, worldId, region -> new OfferAcceptEvent(region, accepterId, offerer),
+                () -> realtyApi.acceptOffer(regionId, worldId, ctx, offerer),
                 (region, result) -> {
                     if (result instanceof RealtyBackend.AcceptOfferResult.Success accepted) {
-                        events.fireSync(new OfferAcceptedEvent(region, accepterId, Party.personal(offererId),
+                        events.fireSync(new OfferAcceptedEvent(region, accepterId, offerer,
                                 accepted.placedBy(), accepted.price(), accepted.totalDue(),
                                 toInstant(accepted.paymentDeadline())));
                     }
@@ -2589,9 +2589,9 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
     @Override
     public @NotNull CompletableFuture<RealtyBackend.RejectOfferResult> rejectOffer(
             @NotNull String regionId, @NotNull UUID worldId,
-            @NotNull ActorContext ctx, @NotNull UUID offererId) {
+            @NotNull ActorContext ctx, @NotNull Party offerer) {
         return thenFire(regionId, worldId,
-                () -> realtyApi.rejectOffer(regionId, worldId, ctx, offererId),
+                () -> realtyApi.rejectOffer(regionId, worldId, ctx, offerer),
                 (region, result) -> {
                     if (result instanceof RealtyBackend.RejectOfferResult.Success success) {
                         events.fireSync(new OfferRejectedEvent(region, ctx.player(), success.offerer().party(),
@@ -2633,11 +2633,11 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
 
     @Override
     public @NotNull CompletableFuture<FeeQuote> previewFees(@NotNull WorldGuardRegion region,
-                                                            @NotNull UUID buyerId, double price) {
+                                                            @NotNull Party buyer, double price) {
         String regionId = region.region().getId();
         UUID worldId = region.world().getUID();
         return CompletableFuture.supplyAsync(
-                () -> realtyApi.previewFees(regionId, worldId, buyerId, price), executorState.dbExec());
+                () -> realtyApi.previewFees(regionId, worldId, buyer, price), executorState.dbExec());
     }
 
     /**
@@ -2804,18 +2804,24 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
 
     @Override
     public @NotNull CompletableFuture<List<OutboundOfferView>> listOutboundOffers(
-            @NotNull UUID offererId) {
+            @NotNull Set<Party> offerers) {
         return CompletableFuture.supplyAsync(
-                () -> realtyApi.listOutboundOffers(offererId),
+                () -> realtyApi.listOutboundOffers(offerers),
                 executorState.dbExec());
     }
 
     @Override
     public @NotNull CompletableFuture<List<InboundOfferView>> listInboundOffers(
-            @NotNull UUID titleHolderId) {
+            @NotNull Set<Party> titleHolders) {
         return CompletableFuture.supplyAsync(
-                () -> realtyApi.listInboundOffers(titleHolderId),
+                () -> realtyApi.listInboundOffers(titleHolders),
                 executorState.dbExec());
+    }
+
+    @Override
+    public @NotNull CompletableFuture<List<RealtyBackend.Placed>> listOfferers(@NotNull String regionId,
+                                                                               @NotNull UUID worldId) {
+        return CompletableFuture.supplyAsync(() -> realtyApi.listOfferers(regionId, worldId), executorState.dbExec());
     }
 
     @Override

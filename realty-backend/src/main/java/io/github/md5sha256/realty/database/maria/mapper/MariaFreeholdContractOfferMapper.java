@@ -161,7 +161,7 @@ public interface MariaFreeholdContractOfferMapper extends FreeholdContractOfferM
 
     @Override
     @Select("""
-            SELECT rr.worldGuardRegionId, rr.worldId, sco.offerPrice, sco.offerTime,
+            SELECT rr.worldGuardRegionId, rr.worldId, sco.offererPartyId, sco.offerPrice, sco.offerTime,
                    scop.currentPayment, scop.paymentDeadline
             FROM FreeholdContractOffer sco
             INNER JOIN RealtyRegion rr ON rr.realtyRegionId = sco.realtyRegionId
@@ -172,6 +172,7 @@ public interface MariaFreeholdContractOfferMapper extends FreeholdContractOfferM
     @ConstructorArgs({
             @Arg(column = "worldGuardRegionId", javaType = String.class),
             @Arg(column = "worldId", javaType = UUID.class),
+            @Arg(column = "offererPartyId", javaType = Party.class, select = PartySql.SELECT_BY_ID),
             @Arg(column = "offerPrice", javaType = double.class),
             @Arg(column = "offerTime", javaType = LocalDateTime.class),
             @Arg(column = "currentPayment", javaType = Double.class),
@@ -181,7 +182,8 @@ public interface MariaFreeholdContractOfferMapper extends FreeholdContractOfferM
 
     @Override
     @Select("""
-            SELECT rr.worldGuardRegionId, rr.worldId, sco.offererPartyId, sco.placedBy, sco.offerPrice, sco.offerTime,
+            SELECT rr.worldGuardRegionId, rr.worldId, fc.titleHolderPartyId, sco.offererPartyId, sco.placedBy,
+                   sco.offerPrice, sco.offerTime,
                    scop.currentPayment, scop.paymentDeadline
             FROM FreeholdContractOffer sco
             INNER JOIN RealtyRegion rr ON rr.realtyRegionId = sco.realtyRegionId
@@ -194,6 +196,7 @@ public interface MariaFreeholdContractOfferMapper extends FreeholdContractOfferM
     @ConstructorArgs({
             @Arg(column = "worldGuardRegionId", javaType = String.class),
             @Arg(column = "worldId", javaType = UUID.class),
+            @Arg(column = "titleHolderPartyId", javaType = Party.class, select = PartySql.SELECT_BY_ID),
             @Arg(column = "offererPartyId", javaType = Party.class, select = PartySql.SELECT_BY_ID),
             @Arg(column = "placedBy", javaType = UUID.class),
             @Arg(column = "offerPrice", javaType = double.class),
@@ -205,16 +208,20 @@ public interface MariaFreeholdContractOfferMapper extends FreeholdContractOfferM
 
     @Override
     @Select("""
-            SELECT rr.worldGuardRegionId, rr.worldId, sco.offererPartyId, sco.placedBy, sco.offerPrice, sco.offerTime,
+            SELECT rr.worldGuardRegionId, rr.worldId, fc.titleHolderPartyId, sco.offererPartyId, sco.placedBy,
+                   sco.offerPrice, sco.offerTime,
                    scop.currentPayment, scop.paymentDeadline
             FROM FreeholdContractOffer sco
             INNER JOIN RealtyRegion rr ON rr.realtyRegionId = sco.realtyRegionId
+            INNER JOIN Contract c ON c.realtyRegionId = sco.realtyRegionId AND c.contractType = 'freehold'
+            INNER JOIN FreeholdContract fc ON fc.freeholdContractId = c.contractId
             LEFT JOIN FreeholdContractOfferPayment scop ON scop.offerId = sco.offerId
             ORDER BY sco.offerTime
             """)
     @ConstructorArgs({
             @Arg(column = "worldGuardRegionId", javaType = String.class),
             @Arg(column = "worldId", javaType = UUID.class),
+            @Arg(column = "titleHolderPartyId", javaType = Party.class, select = PartySql.SELECT_BY_ID),
             @Arg(column = "offererPartyId", javaType = Party.class, select = PartySql.SELECT_BY_ID),
             @Arg(column = "placedBy", javaType = UUID.class),
             @Arg(column = "offerPrice", javaType = double.class),

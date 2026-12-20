@@ -1235,9 +1235,22 @@ public interface RealtyBackend {
 
     // --- Offers ---
 
-    @NotNull List<OutboundOfferView> listOutboundOffers(@NotNull UUID offererId);
+    /** The open offers made by any of {@code offerers}, newest first. */
+    @NotNull List<OutboundOfferView> listOutboundOffers(@NotNull Set<Party> offerers);
 
-    @NotNull List<InboundOfferView> listInboundOffers(@NotNull UUID titleHolderId);
+    default @NotNull List<OutboundOfferView> listOutboundOffers(@NotNull UUID offererId) {
+        return listOutboundOffers(Set.of(Party.personal(offererId)));
+    }
+
+    /** The open offers on the regions held by any of {@code titleHolders}, newest first. */
+    @NotNull List<InboundOfferView> listInboundOffers(@NotNull Set<Party> titleHolders);
+
+    default @NotNull List<InboundOfferView> listInboundOffers(@NotNull UUID titleHolderId) {
+        return listInboundOffers(Set.of(Party.personal(titleHolderId)));
+    }
+
+    /** Who has an open offer on the region. */
+    @NotNull List<Placed> listOfferers(@NotNull String worldGuardRegionId, @NotNull UUID worldId);
 
     sealed interface WithdrawOfferResult {
         /** The actor is not an authorizer of the party named. Nothing was written. */

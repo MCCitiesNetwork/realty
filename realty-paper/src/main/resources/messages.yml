@@ -136,6 +136,9 @@ buy:
 buy-as:
     not-allowed: <prefix> <red>Only an authorizer of</red> <yellow><party></yellow> <red>can
         spend its money.
+    not-another-player: <prefix> <red>You cannot buy as another player.
+    hint: '<prefix> You have none yourself, but <yellow><party></yellow> does. To act
+        for it, add <yellow><example></yellow>.'
 bid:
     no-auction: <prefix> That region is not currently up for auction!
     is-owner: <prefix> You own <region>, or act for its owner, so you cannot bid on
@@ -238,12 +241,16 @@ offers-list:
     header: <prefix> Offers Outbox
     entry: ' <dark_grey>-</dark_grey> <grey>[<status>]</grey> You have offered <green>$<price></green>
         for <yellow><region></yellow> '
+    entry-as: ' <dark_grey>-</dark_grey> <grey>[<status>]</grey> <blue><party></blue>
+        has offered <green>$<price></green> for <yellow><region></yellow> '
     error: '<prefix> Failed to list offers: <error>'
 offers-inbound:
     no-offers: <prefix> You have no inbound offers. <red>:(
     header: <prefix> Offers Inbox
     entry: ' <dark_grey>-</dark_grey> <grey>[<status>]</grey> <blue><player></blue>
         is offering <green>$<price></green> for <yellow><region></yellow> '
+    entry-held-by: ' <dark_grey>-</dark_grey> <grey>[<status>]</grey> <blue><player></blue>
+        is offering <green>$<price></green> for <yellow><region></yellow>, held by <blue><holder></blue> '
     error: '<prefix> Failed to list inbound offers: <error>'
 offer:
     no-holding-account: <prefix> <red>Offers can't be accepted until an admin sets up or fixes the holding account.

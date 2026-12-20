@@ -78,6 +78,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -2524,20 +2525,37 @@ public class RealtyBackendImpl implements RealtyBackend {
     // --- List Outbound Offers ---
 
     @Override
-    public @NotNull List<OutboundOfferView> listOutboundOffers(@NotNull UUID offererId) {
+    public @NotNull List<OutboundOfferView> listOutboundOffers(@NotNull Set<Party> offerers) {
         try (SqlSessionWrapper wrapper = database.openSession()) {
-            Integer partyId = wrapper.partyMapper().findId(Party.personal(offererId));
-            return partyId == null ? List.of() : wrapper.freeholdContractOfferMapper().selectAllByOfferer(partyId);
+            return offerers.stream()
+                    .map(wrapper.partyMapper()::findId)
+                    .filter(Objects::nonNull)
+                    .flatMap(partyId -> wrapper.freeholdContractOfferMapper().selectAllByOfferer(partyId).stream())
+                    .sorted(Comparator.comparing(OutboundOfferView::offerTime).reversed())
+                    .toList();
         }
     }
 
     // --- List Inbound Offers ---
 
     @Override
-    public @NotNull List<InboundOfferView> listInboundOffers(@NotNull UUID titleHolderId) {
+    public @NotNull List<InboundOfferView> listInboundOffers(@NotNull Set<Party> titleHolders) {
         try (SqlSessionWrapper wrapper = database.openSession()) {
-            Integer partyId = wrapper.partyMapper().findId(Party.personal(titleHolderId));
-            return partyId == null ? List.of() : wrapper.freeholdContractOfferMapper().selectAllByTitleHolder(partyId);
+            return titleHolders.stream()
+                    .map(wrapper.partyMapper()::findId)
+                    .filter(Objects::nonNull)
+                    .flatMap(partyId -> wrapper.freeholdContractOfferMapper().selectAllByTitleHolder(partyId).stream())
+                    .sorted(Comparator.comparing(InboundOfferView::offerTime).reversed())
+                    .toList();
+        }
+    }
+
+    @Override
+    public @NotNull List<Placed> listOfferers(@NotNull String worldGuardRegionId, @NotNull UUID worldId) {
+        try (SqlSessionWrapper wrapper = database.openSession()) {
+            return wrapper.freeholdContractOfferMapper().selectByRegion(worldGuardRegionId, worldId).stream()
+                    .map(offer -> new Placed(offer.offerer(), offer.placedBy()))
+                    .toList();
         }
     }
 

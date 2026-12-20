@@ -11,6 +11,8 @@ import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.database.entity.FreeholdContractBidPaymentEntity;
 import io.github.md5sha256.realty.database.entity.FreeholdContractEntity;
+import io.github.md5sha256.realty.database.entity.InboundOfferView;
+import io.github.md5sha256.realty.database.entity.OutboundOfferView;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -204,6 +206,40 @@ class PartyPurchaseTest extends AbstractDatabaseTest {
                 logic.withdrawOffer(REGION, WORLD_ID, spendsFor(COLLEAGUE, FIRM), FIRM));
         Assertions.assertInstanceOf(RealtyBackend.WithdrawOfferResult.NoOffer.class,
                 logic.withdrawOffer(REGION, WORLD_ID, spendsFor(COLLEAGUE, FIRM), FIRM));
+    }
+
+    @Test
+    void offerLists_coverEveryPartyAsked_newestFirst_andNameIt() {
+        Assertions.assertTrue(logic.createFreehold("station", WORLD_ID, 100.0, AUTHORITY, POLICE));
+        openToOffers("station", WORLD_ID);
+        offer(AUTHORIZER, FIRM);
+        offer(RIVAL, Party.personal(RIVAL));
+        Assertions.assertInstanceOf(RealtyBackend.OfferResult.Success.class,
+                logic.placeOffer("station", WORLD_ID, player(AUTHORIZER), 50, false));
+        update("UPDATE FreeholdContractOffer SET offerTime = offerTime - INTERVAL 1 HOUR WHERE offerPrice = 500");
+
+        Assertions.assertEquals(List.of(Party.personal(AUTHORIZER), FIRM),
+                logic.listOutboundOffers(Set.of(FIRM, Party.personal(AUTHORIZER), GOV)).stream()
+                        .map(OutboundOfferView::offerer).toList());
+        Assertions.assertEquals(List.of(POLICE, Party.personal(SELLER), Party.personal(SELLER)),
+                logic.listInboundOffers(Set.of(Party.personal(SELLER), POLICE)).stream()
+                        .map(InboundOfferView::titleHolder).toList());
+        Assertions.assertEquals(List.of(), logic.listInboundOffers(Set.of(FIRM)));
+        Assertions.assertEquals(Set.of(new RealtyBackend.Placed(FIRM, AUTHORIZER),
+                        new RealtyBackend.Placed(Party.personal(RIVAL), RIVAL)),
+                Set.copyOf(logic.listOfferers(REGION, WORLD_ID)));
+    }
+
+    @Test
+    void anOfferOnAPlotNobodyHolds_isListedWithoutATitleHolder() {
+        Assertions.assertTrue(logic.createFreehold("vacant", WORLD_ID, 100.0, AUTHORITY, (Party) null));
+        openToOffers("vacant", WORLD_ID);
+        Assertions.assertInstanceOf(RealtyBackend.OfferResult.Success.class,
+                logic.placeOffer("vacant", WORLD_ID, player(RIVAL), 50, false));
+
+        RealtyBackend.OfferListing listing = logic.listOfferListings().stream()
+                .filter(found -> found.regionId().equals("vacant")).findFirst().orElseThrow();
+        Assertions.assertNull(listing.offers().getFirst().titleHolder());
     }
 
     static List<ActorContext> withoutTheRight() {

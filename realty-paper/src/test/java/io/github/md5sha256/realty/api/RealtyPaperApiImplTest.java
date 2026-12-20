@@ -2309,7 +2309,7 @@ class RealtyPaperApiImplTest {
             Assertions.assertInstanceOf(RealtyBackend.AcceptOfferResult.Cancelled.class,
                     api.acceptOffer(REGION_ID, WORLD_ID, BUYER_CTX, TENANT_ID).join());
 
-            verify(realtyApi, never()).acceptOffer(any(), any(), any(), any(UUID.class));
+            verify(realtyApi, never()).acceptOffer(any(), any(), any(), any(Party.class));
         }
 
         @Test
@@ -3306,7 +3306,7 @@ class RealtyPaperApiImplTest {
         @Test
         void previewAndListFees_delegate() {
             FeeQuote quote = FeeQuote.none(500);
-            when(realtyApi.previewFees(REGION_ID, WORLD_ID, BUYER_ID, 500)).thenReturn(quote);
+            when(realtyApi.previewFees(REGION_ID, WORLD_ID, BUYER, 500)).thenReturn(quote);
             List<RealtyBackend.FeeListing> listings = List.of(
                     new RealtyBackend.FeeListing("agent fee", recipient, FeeSide.SELLER, "3%", true, "agent"));
             when(realtyApi.listFees(REGION_ID, WORLD_ID)).thenReturn(listings);

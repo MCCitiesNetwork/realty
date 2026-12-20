@@ -150,6 +150,8 @@ public final class MessageKeys {
 
     // buy-as
     public static final String BUY_AS_NOT_ALLOWED = "buy-as.not-allowed";
+    public static final String BUY_AS_NOT_ANOTHER_PLAYER = "buy-as.not-another-player";
+    public static final String BUY_AS_HINT = "buy-as.hint";
 
     // cancel-auction
     public static final String CANCEL_AUCTION_NO_AUCTION = "cancel-auction.no-auction";
@@ -295,12 +297,14 @@ public final class MessageKeys {
     public static final String OFFERS_INBOUND_NO_OFFERS = "offers-inbound.no-offers";
     public static final String OFFERS_INBOUND_HEADER = "offers-inbound.header";
     public static final String OFFERS_INBOUND_ENTRY = "offers-inbound.entry";
+    public static final String OFFERS_INBOUND_ENTRY_HELD_BY = "offers-inbound.entry-held-by";
     public static final String OFFERS_INBOUND_ERROR = "offers-inbound.error";
 
     // offers-list
     public static final String OFFERS_LIST_NO_OFFERS = "offers-list.no-offers";
     public static final String OFFERS_LIST_HEADER = "offers-list.header";
     public static final String OFFERS_LIST_ENTRY = "offers-list.entry";
+    public static final String OFFERS_LIST_ENTRY_AS = "offers-list.entry-as";
     public static final String OFFERS_LIST_ERROR = "offers-list.error";
 
     // pay-bid

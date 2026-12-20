@@ -8,6 +8,7 @@ import io.github.md5sha256.realty.economy.TestAccounts;
 import io.github.md5sha256.realty.party.FirmLookup;
 import io.github.md5sha256.realty.util.MutableClock;
 import io.paradaux.treasury.api.TreasuryApi;
+import io.paradaux.treasury.model.economy.AccountMember;
 import io.paradaux.treasury.model.economy.AccountType;
 import org.bukkit.Server;
 import org.bukkit.entity.Player;
@@ -243,6 +244,24 @@ class PartySuggestionsTest {
         clock.advance(Duration.ofMillis(1));
         suggestions.accounts().suggestionsFuture(ctx, CommandInput.empty()).join();
         Mockito.verify(treasury, Mockito.times(2)).getAccountsByMember(senderId);
+    }
+
+    @Test
+    void spendable_areTheAccountsAndGroupsThePlayerIsAnAuthorizerOf() {
+        sentBySteve();
+        Mockito.when(treasury.getAccountsByMember(senderId)).thenReturn(List.of(
+                TestAccounts.account(1, AccountType.GOVERNMENT, "Interior"),
+                TestAccounts.account(2, AccountType.GOVERNMENT, "Police")));
+        Mockito.when(backend.listGroupMappings()).thenReturn(List.of(
+                new GroupMapping(Party.group("mayors", 1, AccountKind.GOVERNMENT), 0),
+                new GroupMapping(Party.group("cadets", 2, AccountKind.GOVERNMENT), 0)));
+        AccountMember authorizer = Mockito.mock(AccountMember.class);
+        Mockito.when(authorizer.getMemberUuid()).thenReturn(senderId);
+        Mockito.when(treasury.getAuthorizers(1)).thenReturn(List.of(authorizer));
+        Mockito.when(treasury.getAuthorizers(2)).thenReturn(List.of());
+
+        Assertions.assertEquals(List.of("Interior", "gov:Interior", "mayors", "grp:mayors"),
+                texts(suggestions.spendable().suggestionsFuture(ctx, CommandInput.empty()).join()));
     }
 
     @Test

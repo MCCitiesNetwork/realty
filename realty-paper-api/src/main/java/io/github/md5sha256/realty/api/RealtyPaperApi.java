@@ -926,7 +926,14 @@ public interface RealtyPaperApi {
      */
     @NotNull CompletableFuture<RealtyBackend.AcceptOfferResult> acceptOffer(
             @NotNull String regionId, @NotNull UUID worldId,
-            @NotNull ActorContext ctx, @NotNull UUID offererId);
+            @NotNull ActorContext ctx, @NotNull Party offerer);
+
+    /** {@link #acceptOffer(String, UUID, ActorContext, Party)} for a player's offer. */
+    default @NotNull CompletableFuture<RealtyBackend.AcceptOfferResult> acceptOffer(
+            @NotNull String regionId, @NotNull UUID worldId,
+            @NotNull ActorContext ctx, @NotNull UUID offererId) {
+        return acceptOffer(regionId, worldId, ctx, Party.personal(offererId));
+    }
 
     /** Withdraws {@code offerer}'s offer. Fires {@link io.github.md5sha256.realty.api.event.OfferWithdrawnEvent}. */
     @NotNull CompletableFuture<RealtyBackend.WithdrawOfferResult> withdrawOffer(
@@ -943,7 +950,14 @@ public interface RealtyPaperApi {
     /** Rejects one offer. Fires {@link io.github.md5sha256.realty.api.event.OfferRejectedEvent}. */
     @NotNull CompletableFuture<RealtyBackend.RejectOfferResult> rejectOffer(
             @NotNull String regionId, @NotNull UUID worldId,
-            @NotNull ActorContext ctx, @NotNull UUID offererId);
+            @NotNull ActorContext ctx, @NotNull Party offerer);
+
+    /** {@link #rejectOffer(String, UUID, ActorContext, Party)} for a player's offer. */
+    default @NotNull CompletableFuture<RealtyBackend.RejectOfferResult> rejectOffer(
+            @NotNull String regionId, @NotNull UUID worldId,
+            @NotNull ActorContext ctx, @NotNull UUID offererId) {
+        return rejectOffer(regionId, worldId, ctx, Party.personal(offererId));
+    }
 
     /** Rejects every open offer. Fires an {@link io.github.md5sha256.realty.api.event.OfferRejectedEvent} for each. */
     @NotNull CompletableFuture<RealtyBackend.RejectAllOffersResult> rejectAllOffers(
@@ -959,19 +973,40 @@ public interface RealtyPaperApi {
             @NotNull String regionId, @NotNull UUID worldId,
             @NotNull ActorContext ctx, boolean accepting);
 
-    @NotNull CompletableFuture<List<OutboundOfferView>> listOutboundOffers(@NotNull UUID offererId);
+    /** The open offers made by any of {@code offerers}, newest first. */
+    @NotNull CompletableFuture<List<OutboundOfferView>> listOutboundOffers(@NotNull Set<Party> offerers);
 
-    @NotNull CompletableFuture<List<InboundOfferView>> listInboundOffers(@NotNull UUID titleHolderId);
+    default @NotNull CompletableFuture<List<OutboundOfferView>> listOutboundOffers(@NotNull UUID offererId) {
+        return listOutboundOffers(Set.of(Party.personal(offererId)));
+    }
+
+    /** The open offers on the regions held by any of {@code titleHolders}, newest first. */
+    @NotNull CompletableFuture<List<InboundOfferView>> listInboundOffers(@NotNull Set<Party> titleHolders);
+
+    default @NotNull CompletableFuture<List<InboundOfferView>> listInboundOffers(@NotNull UUID titleHolderId) {
+        return listInboundOffers(Set.of(Party.personal(titleHolderId)));
+    }
+
+    /** Who has an open offer on the region. */
+    @NotNull CompletableFuture<List<RealtyBackend.Placed>> listOfferers(@NotNull String regionId,
+                                                                        @NotNull UUID worldId);
 
     // --- Sale fees ---
 
     /**
-     * The fees a sale of the freehold to {@code buyerId} at {@code price} would carry now. Nothing
+     * The fees a sale of the freehold to {@code buyer} at {@code price} would carry now. Nothing
      * is saved. {@link FeeQuote#none(double)} when the region has no freehold.
      */
     @NotNull CompletableFuture<FeeQuote> previewFees(@NotNull WorldGuardRegion region,
-                                                     @NotNull UUID buyerId,
+                                                     @NotNull Party buyer,
                                                      double price);
+
+    /** {@link #previewFees(WorldGuardRegion, Party, double)} for a player. */
+    default @NotNull CompletableFuture<FeeQuote> previewFees(@NotNull WorldGuardRegion region,
+                                                             @NotNull UUID buyerId,
+                                                             double price) {
+        return previewFees(region, Party.personal(buyerId), price);
+    }
 
     /**
      * Sets the actor's fee on the freehold, or with {@code asAuthority} the authority's. Fires
