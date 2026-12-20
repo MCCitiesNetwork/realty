@@ -98,9 +98,8 @@ public record BuyCommand(
     static @NotNull RegionBoughtEvent boughtEvent(@NotNull WorldGuardRegion region,
                                                   @NotNull java.util.UUID buyerId,
                                                   @NotNull RealtyPaperApi.BuyResult.Success success) {
-        return new RegionBoughtEvent(region, buyerId,
-                Party.playerUuidOf(success.previousTitleHolder()).orElse(null), success.price(),
-                success.fees());
+        return new RegionBoughtEvent(region, Party.personal(buyerId), buyerId, success.previousTitleHolder(),
+                success.price(), success.fees());
     }
 
     private void execute(@NotNull CommandContext<Source> ctx) {

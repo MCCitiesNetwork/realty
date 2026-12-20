@@ -404,8 +404,8 @@ public record SetCommandGroup(
                         sender.sendMessage(messages.messageFor(MessageKeys.SET_TITLEHOLDER_SUCCESS,
                                 Placeholder.unparsed("titleholder", partyNames.display(titleHolderId)),
                                 Placeholder.unparsed("region", success.regionId())));
-                        events.fireSync(new TitleTransferredEvent(region, titleHolderId,
-                                Party.playerUuidOf(success.previousTitleHolder()).orElse(null)));
+                        events.fireSync(new TitleTransferredEvent(region, Party.personal(titleHolderId),
+                                success.previousTitleHolder()));
                     }
                     case RealtyPaperApi.SetTitleHolderResult.NoFreeholdContract noContract ->
                             sender.sendMessage(messages.messageFor(

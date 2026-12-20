@@ -11,7 +11,8 @@ import java.util.UUID;
  * whose refund could not be paid.
  *
  * @param pendingRefundId PK
- * @param buyerId         the player owed the refund
+ * @param buyerPartyId    FK to {@code Party.partyId}; the party owed the refund
+ * @param placedBy        the player who bought for it
  * @param amount          the amount owed (&gt; 0)
  * @param regionName      the WorldGuard region id the money was paid towards
  * @param worldId         the region's world, if known
@@ -23,7 +24,8 @@ import java.util.UUID;
  */
 public record PendingRefundEntity(
         int pendingRefundId,
-        @NotNull UUID buyerId,
+        int buyerPartyId,
+        @NotNull UUID placedBy,
         double amount,
         @NotNull String regionName,
         @Nullable UUID worldId,

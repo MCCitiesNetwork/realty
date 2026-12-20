@@ -19,7 +19,7 @@ public interface MariaStatisticsMapper extends StatisticsMapper {
             SELECT
                 (SELECT COUNT(*) FROM RealtyRegion) AS regions,
                 (SELECT COUNT(*) FROM FreeholdContract) AS freeholdContracts,
-                (SELECT COUNT(*) FROM FreeholdContract WHERE titleHolderId IS NOT NULL) AS occupiedFreeholds,
+                (SELECT COUNT(*) FROM FreeholdContract WHERE titleHolderPartyId IS NOT NULL) AS occupiedFreeholds,
                 (SELECT COALESCE(AVG(price), 0) FROM FreeholdContract WHERE price IS NOT NULL) AS averageFreeholdPrice,
                 (SELECT COUNT(*) FROM LeaseholdContract) AS leaseholdContracts,
                 (SELECT COUNT(*) FROM LeaseholdContract WHERE tenantId IS NOT NULL) AS occupiedLeaseholds,

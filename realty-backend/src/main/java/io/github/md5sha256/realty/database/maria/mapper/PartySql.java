@@ -1,8 +1,8 @@
 package io.github.md5sha256.realty.database.maria.mapper;
 
 /**
- * SQL fragments shared by every mapper that joins the party kind tables for a contract's landlord or
- * authority. The column lists let a joining mapper select a party's own columns under a
+ * SQL fragments shared by every mapper that joins the party kind tables for a contract's landlord,
+ * authority or titleholder, or a sale's buyer. The column lists let a joining mapper select a party's own columns under a
  * table-alias-specific prefix, which {@link MariaPartyMapper}'s {@code party} result map (see
  * {@link #RESULT_MAP}) then reassembles into a {@link io.github.md5sha256.realty.api.Party} via
  * {@code @Arg(resultMap = PartySql.RESULT_MAP, columnPrefix = "...")}.
@@ -18,13 +18,15 @@ final class PartySql {
     /**
      * Statement id of {@link MariaPartyMapper#selectById}, for a nested
      * {@code @Arg(column = "...PartyId", select = PartySql.SELECT_BY_ID)} where joining the
-     * kind tables into the statement is unwanted, such as in a locking read.
+     * kind tables into the statement is unwanted, such as in a locking read, and for any party that
+     * may be absent: a joined party whose columns are all {@code NULL} fails instead of giving
+     * {@code null}.
      */
     static final String SELECT_BY_ID = "io.github.md5sha256.realty.database.maria.mapper.MariaPartyMapper.selectById";
 
     // The three kind tables left-joined on a party id, plus the account behind a group. Exactly one
-    // of pp, ap, gp matches; the base table is not joined. The prefix letter (l or a) keeps the
-    // landlord's and the authority's aliases apart in one statement. Written out four times rather
+    // of pp, ap, gp matches; the base table is not joined. The prefix letter (l, a or t) keeps the
+    // aliases of the parties in one statement apart. Written out each time rather
     // than built by a method: an annotation value must be a compile-time constant.
 
     static final String LANDLORD_JOINS_CONTRACT =
@@ -50,6 +52,23 @@ final class PartySql {
                     + " LEFT JOIN AccountParty aap ON aap.partyId = fh.authorityPartyId"
                     + " LEFT JOIN GroupParty agp ON agp.partyId = fh.authorityPartyId"
                     + " LEFT JOIN AccountParty aga ON aga.partyId = agp.accountPartyId ";
+
+    static final String TITLE_HOLDER_JOINS_CONTRACT =
+            " LEFT JOIN PersonalParty tpp ON tpp.partyId = fc.titleHolderPartyId"
+                    + " LEFT JOIN AccountParty tap ON tap.partyId = fc.titleHolderPartyId"
+                    + " LEFT JOIN GroupParty tgp ON tgp.partyId = fc.titleHolderPartyId"
+                    + " LEFT JOIN AccountParty tga ON tga.partyId = tgp.accountPartyId ";
+
+    /** Only the player behind a sale's buyer; an account or group gives no row. */
+    static final String BUYER_PLAYER_JOIN_HISTORY =
+            " LEFT JOIN PersonalParty bpp ON bpp.partyId = fh.buyerPartyId ";
+
+    /** The party columns of the joins with prefix letter {@code t}, aliased under {@code titleHolder_}. */
+    static final String TITLE_HOLDER_COLUMNS =
+            " COALESCE(tpp.kind, tap.kind, tgp.kind) AS titleHolder_kind, tpp.playerUuid AS titleHolder_playerUuid,"
+                    + " tap.accountId AS titleHolder_accountId, tap.accountKind AS titleHolder_accountKind,"
+                    + " tgp.groupName AS titleHolder_groupName,"
+                    + " tga.accountId AS titleHolder_groupAccountId, tga.accountKind AS titleHolder_groupAccountKind ";
 
     /** The party columns of the joins with prefix letter {@code l}, aliased under {@code landlord_}. */
     static final String LANDLORD_COLUMNS =

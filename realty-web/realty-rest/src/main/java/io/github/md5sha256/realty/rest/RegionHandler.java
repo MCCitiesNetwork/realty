@@ -53,7 +53,7 @@ final class RegionHandler {
      */
     static @Nullable RegionState stateOf(@NotNull RealtyBackend.RegionInfo info) {
         if (info.freehold() != null) {
-            return info.freehold().titleHolderId() != null ? RegionState.SOLD : RegionState.FOR_SALE;
+            return info.freehold().titleHolder().isPresent() ? RegionState.SOLD : RegionState.FOR_SALE;
         }
         if (info.leasehold() != null) {
             return info.leasehold().tenantId() != null ? RegionState.LEASED : RegionState.FOR_LEASE;
@@ -94,7 +94,7 @@ final class RegionHandler {
             parties.add(Party.personal(info.auction().auctioneerId()));
         }
         if (info.highestBid() != null) {
-            parties.add(Party.personal(info.highestBid().bidderId()));
+            parties.add(info.highestBid().bidder());
         }
         // The module calls are independent, and each carries the same timeout budget.
         // Run them concurrently so a wedged module costs one timeout, not two.
@@ -122,7 +122,7 @@ final class RegionHandler {
         if (freehold == null) {
             return null;
         }
-        PartyRef titleHolder = names.ref(freehold.titleHolderId());
+        PartyRef titleHolder = names.ref(freehold.titleHolder().orElse(null));
         PartyRef authority = Objects.requireNonNull(names.ref(freehold.authority()));
         return new RegionResponse.Freehold(titleHolder, authority, freehold.price(), lastSoldPrice,
                 freehold.acceptingOffers());
@@ -159,7 +159,7 @@ final class RegionHandler {
         LocalDateTime endDate = lastActivity.plusSeconds(auction.biddingDurationSeconds());
         RegionResponse.Bid bid = highestBid == null
                 ? null
-                : new RegionResponse.Bid(Objects.requireNonNull(names.ref(highestBid.bidderId())), highestBid.bidAmount());
+                : new RegionResponse.Bid(Objects.requireNonNull(names.ref(highestBid.bidder())), highestBid.bidAmount());
         return new RegionResponse.Auction(
                 IsoDates.format(endDate),
                 bid,

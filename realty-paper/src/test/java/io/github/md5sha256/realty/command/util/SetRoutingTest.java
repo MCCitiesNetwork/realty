@@ -40,7 +40,7 @@ class SetRoutingTest {
         return lease(Party.personal(LANDLORD), tenant, termination);
     }
 
-    private static FreeholdContractEntity freehold(UUID titleHolder) {
+    private static FreeholdContractEntity freehold(Party titleHolder) {
         return new FreeholdContractEntity(1, AUTHORITY, titleHolder, null, false);
     }
 
@@ -124,7 +124,7 @@ class SetRoutingTest {
 
     @Test
     void tenureOfFreehold() {
-        Assertions.assertEquals(Tenure.FREEHOLD, SetRouting.tenureOf(freehold(TITLE_HOLDER), null));
+        Assertions.assertEquals(Tenure.FREEHOLD, SetRouting.tenureOf(freehold(Party.personal(TITLE_HOLDER)), null));
     }
 
     @Test
@@ -135,13 +135,19 @@ class SetRoutingTest {
     @Test
     void holderOfLeaseIsItsLandlord() {
         Assertions.assertEquals(Party.personal(LANDLORD),
-                SetRouting.holderOf(freehold(TITLE_HOLDER), lease(TENANT, null)));
+                SetRouting.holderOf(freehold(Party.personal(TITLE_HOLDER)), lease(TENANT, null)));
     }
 
     @Test
     void holderOfSoldFreeholdIsItsTitleHolder() {
         Assertions.assertEquals(Party.personal(TITLE_HOLDER),
-                SetRouting.holderOf(freehold(TITLE_HOLDER), null));
+                SetRouting.holderOf(freehold(Party.personal(TITLE_HOLDER)), null));
+    }
+
+    @Test
+    void holderOfAFreeholdSoldToAnAccountIsThatAccount() {
+        Party firm = Party.account(42, AccountKind.BUSINESS);
+        Assertions.assertEquals(firm, SetRouting.holderOf(freehold(firm), null));
     }
 
     @Test

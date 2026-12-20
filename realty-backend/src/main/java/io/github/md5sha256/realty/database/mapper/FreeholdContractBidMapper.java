@@ -13,8 +13,10 @@ public interface FreeholdContractBidMapper {
 
     @Nullable FreeholdContractBid selectById(int bidId);
 
-    @NotNull List<UUID> selectDistinctBidders(@NotNull String worldGuardRegionId, @NotNull UUID worldId);
+    /** The highest bid of each party that bid on the region's running auction, in the order they first bid that high. */
+    @NotNull List<FreeholdContractBid> selectDistinctBidders(@NotNull String worldGuardRegionId, @NotNull UUID worldId);
 
-    int performContractBid(@NotNull FreeholdContractBid bid);
+    /** @param bidderPartyId the party id of {@code bid.bidder()} */
+    int performContractBid(@NotNull FreeholdContractBid bid, int bidderPartyId);
 
 }

@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.database.maria.mapper;
 
+import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.database.entity.FreeholdContractOfferEntity;
 import io.github.md5sha256.realty.database.entity.InboundOfferView;
 import io.github.md5sha256.realty.database.entity.OutboundOfferView;
@@ -26,7 +27,7 @@ public interface MariaFreeholdContractOfferMapper extends FreeholdContractOfferM
 
     @Override
     @Select("""
-            SELECT sco.offerId, sco.realtyRegionId, sco.offererId, sco.offerPrice, sco.offerTime
+            SELECT sco.offerId, sco.realtyRegionId, sco.offererPartyId, sco.placedBy, sco.offerPrice, sco.offerTime
             FROM FreeholdContractOffer sco
             INNER JOIN RealtyRegion rr ON rr.realtyRegionId = sco.realtyRegionId
             WHERE rr.worldGuardRegionId = #{worldGuardRegionId}
@@ -35,7 +36,8 @@ public interface MariaFreeholdContractOfferMapper extends FreeholdContractOfferM
     @ConstructorArgs({
             @Arg(column = "offerId", javaType = int.class),
             @Arg(column = "realtyRegionId", javaType = int.class),
-            @Arg(column = "offererId", javaType = UUID.class),
+            @Arg(column = "offererPartyId", javaType = Party.class, select = PartySql.SELECT_BY_ID),
+            @Arg(column = "placedBy", javaType = UUID.class),
             @Arg(column = "offerPrice", javaType = double.class),
             @Arg(column = "offerTime", javaType = LocalDateTime.class)
     })
@@ -48,29 +50,31 @@ public interface MariaFreeholdContractOfferMapper extends FreeholdContractOfferM
     // here would fail the rollback it is part of, and leave a buyer who did not pay
     // holding the title.
     @Insert("""
-            INSERT IGNORE INTO FreeholdContractOffer (realtyRegionId, offererId, offerPrice, offerTime)
-            SELECT rr.realtyRegionId, #{offererId}, #{offerPrice}, #{offerTime}
+            INSERT IGNORE INTO FreeholdContractOffer (realtyRegionId, offererPartyId, placedBy, offerPrice, offerTime)
+            SELECT rr.realtyRegionId, #{offererPartyId}, #{placedBy}, #{offerPrice}, #{offerTime}
             FROM RealtyRegion rr
             WHERE rr.worldGuardRegionId = #{worldGuardRegionId}
             AND rr.worldId = #{worldId}
             """)
     int restoreOffer(@Param("worldGuardRegionId") @NotNull String worldGuardRegionId,
                      @Param("worldId") @NotNull UUID worldId,
-                     @Param("offererId") @NotNull UUID offererId,
+                     @Param("offererPartyId") int offererPartyId,
+                     @Param("placedBy") @NotNull UUID placedBy,
                      @Param("offerPrice") double offerPrice,
                      @Param("offerTime") @NotNull LocalDateTime offerTime);
 
     @Override
     @Insert("""
-            INSERT INTO FreeholdContractOffer (realtyRegionId, offererId, offerPrice)
-            SELECT rr.realtyRegionId, #{offererId}, #{offerPrice}
+            INSERT INTO FreeholdContractOffer (realtyRegionId, offererPartyId, placedBy, offerPrice)
+            SELECT rr.realtyRegionId, #{offererPartyId}, #{placedBy}, #{offerPrice}
             FROM RealtyRegion rr
             WHERE rr.worldGuardRegionId = #{worldGuardRegionId}
             AND rr.worldId = #{worldId}
             """)
     int insertOffer(@Param("worldGuardRegionId") @NotNull String worldGuardRegionId,
                     @Param("worldId") @NotNull UUID worldId,
-                    @Param("offererId") @NotNull UUID offererId,
+                    @Param("offererPartyId") int offererPartyId,
+                    @Param("placedBy") @NotNull UUID placedBy,
                     @Param("offerPrice") double offerPrice);
 
     @Override
@@ -91,11 +95,11 @@ public interface MariaFreeholdContractOfferMapper extends FreeholdContractOfferM
             INNER JOIN RealtyRegion rr ON rr.realtyRegionId = sco.realtyRegionId
             WHERE rr.worldGuardRegionId = #{worldGuardRegionId}
             AND rr.worldId = #{worldId}
-            AND sco.offererId = #{offererId}
+            AND sco.offererPartyId = #{offererPartyId}
             """)
     int deleteOfferByOfferer(@Param("worldGuardRegionId") @NotNull String worldGuardRegionId,
                              @Param("worldId") @NotNull UUID worldId,
-                             @Param("offererId") @NotNull UUID offererId);
+                             @Param("offererPartyId") int offererPartyId);
 
     @Override
     @Delete("""
@@ -104,11 +108,11 @@ public interface MariaFreeholdContractOfferMapper extends FreeholdContractOfferM
             INNER JOIN RealtyRegion rr ON rr.realtyRegionId = sco.realtyRegionId
             WHERE rr.worldGuardRegionId = #{worldGuardRegionId}
             AND rr.worldId = #{worldId}
-            AND sco.offererId != #{excludedOffererId}
+            AND sco.offererPartyId != #{excludedOffererPartyId}
             """)
     int deleteOtherOffers(@Param("worldGuardRegionId") @NotNull String worldGuardRegionId,
                           @Param("worldId") @NotNull UUID worldId,
-                          @Param("excludedOffererId") @NotNull UUID excludedOffererId);
+                          @Param("excludedOffererPartyId") int excludedOffererPartyId);
 
     @Override
     @Select("""
@@ -128,31 +132,32 @@ public interface MariaFreeholdContractOfferMapper extends FreeholdContractOfferM
             INNER JOIN RealtyRegion rr ON rr.realtyRegionId = sco.realtyRegionId
             WHERE rr.worldGuardRegionId = #{worldGuardRegionId}
             AND rr.worldId = #{worldId}
-            AND sco.offererId = #{offererId}
+            AND sco.offererPartyId = #{offererPartyId}
             """)
     boolean existsByOfferer(@Param("worldGuardRegionId") @NotNull String worldGuardRegionId,
                             @Param("worldId") @NotNull UUID worldId,
-                            @Param("offererId") @NotNull UUID offererId);
+                            @Param("offererPartyId") int offererPartyId);
 
     @Override
     @Select("""
-            SELECT sco.offerId, sco.realtyRegionId, sco.offererId, sco.offerPrice, sco.offerTime
+            SELECT sco.offerId, sco.realtyRegionId, sco.offererPartyId, sco.placedBy, sco.offerPrice, sco.offerTime
             FROM FreeholdContractOffer sco
             INNER JOIN RealtyRegion rr ON rr.realtyRegionId = sco.realtyRegionId
             WHERE rr.worldGuardRegionId = #{worldGuardRegionId}
             AND rr.worldId = #{worldId}
-            AND sco.offererId = #{offererId}
+            AND sco.offererPartyId = #{offererPartyId}
             """)
     @ConstructorArgs({
             @Arg(column = "offerId", javaType = int.class),
             @Arg(column = "realtyRegionId", javaType = int.class),
-            @Arg(column = "offererId", javaType = UUID.class),
+            @Arg(column = "offererPartyId", javaType = Party.class, select = PartySql.SELECT_BY_ID),
+            @Arg(column = "placedBy", javaType = UUID.class),
             @Arg(column = "offerPrice", javaType = double.class),
             @Arg(column = "offerTime", javaType = LocalDateTime.class)
     })
     @Nullable FreeholdContractOfferEntity selectByOfferer(@Param("worldGuardRegionId") @NotNull String worldGuardRegionId,
                                                       @Param("worldId") @NotNull UUID worldId,
-                                                      @Param("offererId") @NotNull UUID offererId);
+                                                      @Param("offererPartyId") int offererPartyId);
 
     @Override
     @Select("""
@@ -161,7 +166,7 @@ public interface MariaFreeholdContractOfferMapper extends FreeholdContractOfferM
             FROM FreeholdContractOffer sco
             INNER JOIN RealtyRegion rr ON rr.realtyRegionId = sco.realtyRegionId
             LEFT JOIN FreeholdContractOfferPayment scop ON scop.offerId = sco.offerId
-            WHERE sco.offererId = #{offererId}
+            WHERE sco.offererPartyId = #{offererPartyId}
             ORDER BY sco.offerTime DESC
             """)
     @ConstructorArgs({
@@ -172,34 +177,35 @@ public interface MariaFreeholdContractOfferMapper extends FreeholdContractOfferM
             @Arg(column = "currentPayment", javaType = Double.class),
             @Arg(column = "paymentDeadline", javaType = LocalDateTime.class)
     })
-    @NotNull List<OutboundOfferView> selectAllByOfferer(@Param("offererId") @NotNull UUID offererId);
+    @NotNull List<OutboundOfferView> selectAllByOfferer(@Param("offererPartyId") int offererPartyId);
 
     @Override
     @Select("""
-            SELECT rr.worldGuardRegionId, rr.worldId, sco.offererId, sco.offerPrice, sco.offerTime,
+            SELECT rr.worldGuardRegionId, rr.worldId, sco.offererPartyId, sco.placedBy, sco.offerPrice, sco.offerTime,
                    scop.currentPayment, scop.paymentDeadline
             FROM FreeholdContractOffer sco
             INNER JOIN RealtyRegion rr ON rr.realtyRegionId = sco.realtyRegionId
             INNER JOIN Contract c ON c.realtyRegionId = sco.realtyRegionId AND c.contractType = 'freehold'
             INNER JOIN FreeholdContract fc ON fc.freeholdContractId = c.contractId
             LEFT JOIN FreeholdContractOfferPayment scop ON scop.offerId = sco.offerId
-            WHERE fc.titleHolderId = #{titleHolderId}
+            WHERE fc.titleHolderPartyId = #{titleHolderPartyId}
             ORDER BY sco.offerTime DESC
             """)
     @ConstructorArgs({
             @Arg(column = "worldGuardRegionId", javaType = String.class),
             @Arg(column = "worldId", javaType = UUID.class),
-            @Arg(column = "offererId", javaType = UUID.class),
+            @Arg(column = "offererPartyId", javaType = Party.class, select = PartySql.SELECT_BY_ID),
+            @Arg(column = "placedBy", javaType = UUID.class),
             @Arg(column = "offerPrice", javaType = double.class),
             @Arg(column = "offerTime", javaType = LocalDateTime.class),
             @Arg(column = "currentPayment", javaType = Double.class),
             @Arg(column = "paymentDeadline", javaType = LocalDateTime.class)
     })
-    @NotNull List<InboundOfferView> selectAllByTitleHolder(@Param("titleHolderId") @NotNull UUID titleHolderId);
+    @NotNull List<InboundOfferView> selectAllByTitleHolder(@Param("titleHolderPartyId") int titleHolderPartyId);
 
     @Override
     @Select("""
-            SELECT rr.worldGuardRegionId, rr.worldId, sco.offererId, sco.offerPrice, sco.offerTime,
+            SELECT rr.worldGuardRegionId, rr.worldId, sco.offererPartyId, sco.placedBy, sco.offerPrice, sco.offerTime,
                    scop.currentPayment, scop.paymentDeadline
             FROM FreeholdContractOffer sco
             INNER JOIN RealtyRegion rr ON rr.realtyRegionId = sco.realtyRegionId
@@ -209,7 +215,8 @@ public interface MariaFreeholdContractOfferMapper extends FreeholdContractOfferM
     @ConstructorArgs({
             @Arg(column = "worldGuardRegionId", javaType = String.class),
             @Arg(column = "worldId", javaType = UUID.class),
-            @Arg(column = "offererId", javaType = UUID.class),
+            @Arg(column = "offererPartyId", javaType = Party.class, select = PartySql.SELECT_BY_ID),
+            @Arg(column = "placedBy", javaType = UUID.class),
             @Arg(column = "offerPrice", javaType = double.class),
             @Arg(column = "offerTime", javaType = LocalDateTime.class),
             @Arg(column = "currentPayment", javaType = Double.class),

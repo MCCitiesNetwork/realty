@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.api.event;
 
+import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.WorldGuardRegion;
 import org.bukkit.event.HandlerList;
 import org.jetbrains.annotations.NotNull;
@@ -17,15 +18,14 @@ public class OfferAcceptedEvent extends RealtyRegionEvent {
     private static final HandlerList HANDLERS = new HandlerList();
 
     private final UUID accepterId;
-    private final UUID offererId;
+    private final Party offerer;
+    private final UUID placedBy;
     private final double price;
     private final double totalDue;
     private final @Nullable Instant paymentDeadline;
 
     /**
-     * @param price           the offer's price
-     * @param totalDue        what the offerer owes: the price plus the buyer's fees, as locked on acceptance
-     * @param paymentDeadline when the offerer must have paid by
+     * Creates the event for an offerer who is a player acting for themselves.
      */
     public OfferAcceptedEvent(@NotNull WorldGuardRegion region,
                               @NotNull UUID accepterId,
@@ -33,9 +33,26 @@ public class OfferAcceptedEvent extends RealtyRegionEvent {
                               double price,
                               double totalDue,
                               @NotNull Instant paymentDeadline) {
+        this(region, accepterId, Party.personal(offererId), offererId, price, totalDue, paymentDeadline);
+    }
+
+    /**
+     * @param placedBy        the player who made the offer
+     * @param price           the offer's price
+     * @param totalDue        what the offerer owes: the price plus the buyer's fees, as locked on acceptance
+     * @param paymentDeadline when the offerer must have paid by
+     */
+    public OfferAcceptedEvent(@NotNull WorldGuardRegion region,
+                              @NotNull UUID accepterId,
+                              @NotNull Party offerer,
+                              @NotNull UUID placedBy,
+                              double price,
+                              double totalDue,
+                              @NotNull Instant paymentDeadline) {
         super(region);
         this.accepterId = accepterId;
-        this.offererId = offererId;
+        this.offerer = offerer;
+        this.placedBy = placedBy;
         this.price = price;
         this.totalDue = totalDue;
         this.paymentDeadline = paymentDeadline;
@@ -50,7 +67,8 @@ public class OfferAcceptedEvent extends RealtyRegionEvent {
                               @NotNull UUID offererId) {
         super(region);
         this.accepterId = accepterId;
-        this.offererId = offererId;
+        this.offerer = Party.personal(offererId);
+        this.placedBy = offererId;
         this.price = 0;
         this.totalDue = 0;
         this.paymentDeadline = null;
@@ -64,10 +82,28 @@ public class OfferAcceptedEvent extends RealtyRegionEvent {
     }
 
     /**
+     * The party that made the offer.
+     */
+    public @NotNull Party getOfferer() {
+        return this.offerer;
+    }
+
+    /**
+     * The party that made the offer.
+     *
+     * @deprecated use {@link #getOfferer()}; {@code null} when the offerer is not a player.
+     * Removed in 3.0.0.
+     */
+    @Deprecated(forRemoval = true)
+    public @Nullable UUID getOffererId() {
+        return Party.playerUuidOf(this.offerer).orElse(null);
+    }
+
+    /**
      * The player who made the offer.
      */
-    public @NotNull UUID getOffererId() {
-        return this.offererId;
+    public @NotNull UUID getPlacedBy() {
+        return this.placedBy;
     }
 
     /**

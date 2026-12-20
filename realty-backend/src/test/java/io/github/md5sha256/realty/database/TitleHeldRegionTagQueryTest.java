@@ -40,7 +40,7 @@ class TitleHeldRegionTagQueryTest extends AbstractDatabaseTest {
         Map<String, Set<String>> tagsByRegion = new HashMap<>();
         try (SqlSessionWrapper session = database.openSession(true)) {
             for (TitleHeldRegionTag row : session.freeholdContractMapper().selectTitleHeldRegionTags()) {
-                Assertions.assertEquals(owner, row.titleHolderId());
+                Assertions.assertEquals(Party.personal(owner), row.titleHolder());
                 Set<String> tags = tagsByRegion.computeIfAbsent(row.worldGuardRegionId(), k -> new HashSet<>());
                 if (row.tagId() != null) {
                     tags.add(row.tagId());
@@ -62,7 +62,7 @@ class TitleHeldRegionTagQueryTest extends AbstractDatabaseTest {
         String region = uniqueRegion("unowned");
 
         // Freehold with a null title holder (for sale, not owned) must not be taxed.
-        Assertions.assertTrue(logic.createFreehold(region, world, 100.0, Party.personal(authority), null));
+        Assertions.assertTrue(logic.createFreehold(region, world, 100.0, Party.personal(authority), (Party) null));
 
         try (SqlSessionWrapper session = database.openSession(true)) {
             boolean present = session.freeholdContractMapper().selectTitleHeldRegionTags().stream()

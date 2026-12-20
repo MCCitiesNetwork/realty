@@ -164,7 +164,8 @@ public record HistoryCommand(@NotNull Server server,
                                         messages.messageFor(messageKey,
                                                 Placeholder.unparsed("time", DateFormatter.format(settings.get().dateFormat(), freehold.eventTime())),
                                                 Placeholder.unparsed("buyer",
-                                                        personName(freehold.buyerId(), partyNames)),
+                                                        freehold.buyer() != null ? partyNames.display(freehold.buyer())
+                                                                : "N/A"),
                                                 Placeholder.unparsed("authority", partyNames.display(freehold.authority())),
                                                 Placeholder.unparsed("price", CurrencyFormatter.format(freehold.price()))));
                             }
@@ -261,7 +262,7 @@ public record HistoryCommand(@NotNull Server server,
         return LEASEHOLD_EVENT_MESSAGE_KEYS.getOrDefault(eventType, resolveEventMessageKey(eventType));
     }
 
-    /** The name of a history entry's tenant or buyer, or "N/A" when the entry has none. */
+    /** The name of a history entry's tenant, or "N/A" when the entry has none. */
     static @NotNull String personName(@Nullable UUID person, @NotNull PartyNames partyNames) {
         return person != null ? partyNames.display(person) : "N/A";
     }

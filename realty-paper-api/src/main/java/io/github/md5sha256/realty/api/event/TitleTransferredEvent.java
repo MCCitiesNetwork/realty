@@ -15,49 +15,61 @@ public class TitleTransferredEvent extends RealtyRegionEvent {
 
     private static final HandlerList HANDLERS = new HandlerList();
 
-    private final UUID newTitleHolderId;
-    private final UUID previousTitleHolderId;
+    private final Party newTitleHolder;
+    private final Party previousTitleHolder;
 
+    /**
+     * Creates the event for title holders who are players, or for none.
+     */
     public TitleTransferredEvent(@NotNull WorldGuardRegion region,
                                  @Nullable UUID newTitleHolderId,
                                  @Nullable UUID previousTitleHolderId) {
+        this(region, newTitleHolderId == null ? null : Party.personal(newTitleHolderId),
+                previousTitleHolderId == null ? null : Party.personal(previousTitleHolderId));
+    }
+
+    public TitleTransferredEvent(@NotNull WorldGuardRegion region,
+                                 @Nullable Party newTitleHolder,
+                                 @Nullable Party previousTitleHolder) {
         super(region);
-        this.newTitleHolderId = newTitleHolderId;
-        this.previousTitleHolderId = previousTitleHolderId;
+        this.newTitleHolder = newTitleHolder;
+        this.previousTitleHolder = previousTitleHolder;
     }
 
     /**
      * The new title holder, or {@code null} if the title was cleared.
      */
     public @Nullable Party getNewTitleHolder() {
-        return this.newTitleHolderId == null ? null : Party.personal(this.newTitleHolderId);
+        return this.newTitleHolder;
     }
 
     /**
      * The previous title holder, or {@code null} if there was none.
      */
     public @Nullable Party getPreviousTitleHolder() {
-        return this.previousTitleHolderId == null ? null : Party.personal(this.previousTitleHolderId);
+        return this.previousTitleHolder;
     }
 
     /**
      * The new title holder, or {@code null} if the title was cleared.
      *
-     * @deprecated use {@link #getNewTitleHolder()}. Removed in 3.0.0.
+     * @deprecated use {@link #getNewTitleHolder()}; {@code null} when the title holder is not a player.
+     * Removed in 3.0.0.
      */
     @Deprecated(forRemoval = true)
     public @Nullable UUID getNewTitleHolderId() {
-        return this.newTitleHolderId;
+        return Party.playerUuidOf(this.newTitleHolder).orElse(null);
     }
 
     /**
      * The previous title holder, or {@code null} if there was none.
      *
-     * @deprecated use {@link #getPreviousTitleHolder()}. Removed in 3.0.0.
+     * @deprecated use {@link #getPreviousTitleHolder()}; {@code null} when the title holder is not a player.
+     * Removed in 3.0.0.
      */
     @Deprecated(forRemoval = true)
     public @Nullable UUID getPreviousTitleHolderId() {
-        return this.previousTitleHolderId;
+        return Party.playerUuidOf(this.previousTitleHolder).orElse(null);
     }
 
     @Override

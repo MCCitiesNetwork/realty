@@ -52,7 +52,7 @@ final class OwnersLeaderboardHandler {
 
         List<Party> owners = new ArrayList<>(rows.size());
         for (PlotOwnerCount row : rows) {
-            owners.add(Party.personal(row.titleHolderId()));
+            owners.add(row.titleHolder());
         }
         // One module call for the whole page, so a full page costs the same hop as a
         // single row; an unreachable module leaves every name null rather than failing.
@@ -61,7 +61,7 @@ final class OwnersLeaderboardHandler {
         List<OwnersLeaderboardResponse.Entry> entries = new ArrayList<>(rows.size());
         int rank = offset + 1;
         for (PlotOwnerCount row : rows) {
-            PartyRef player = Objects.requireNonNull(names.ref(row.titleHolderId()));
+            PartyRef player = Objects.requireNonNull(names.ref(row.titleHolder()));
             entries.add(new OwnersLeaderboardResponse.Entry(rank++, player, row.plotCount()));
         }
 

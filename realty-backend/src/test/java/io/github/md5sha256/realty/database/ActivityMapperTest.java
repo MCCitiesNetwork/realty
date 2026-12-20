@@ -33,12 +33,12 @@ class ActivityMapperTest extends AbstractDatabaseTest {
     void seed() {
         try (SqlSessionWrapper session = database.openSession(true)) {
             int bobPartyId = session.partyMapper().findOrInsert(Party.personal(BOB));
-            session.freeholdHistoryMapper().insert("plot_a", WORLD_ID, "BUY", ALICE, bobPartyId, 21500.0);
+            session.freeholdHistoryMapper().insert("plot_a", WORLD_ID, "BUY", partyId(session, ALICE), bobPartyId, 21500.0);
             session.leaseholdHistoryMapper().insert("plot_b", WORLD_ID, "RENT", ALICE, bobPartyId,
                     800.0, 604800L, 3);
             session.agentHistoryMapper().insert("plot_c", WORLD_ID, "AGENT_ADD", ALICE, BOB);
-            session.freeholdHistoryMapper().insert("plot_d", WORLD_ID, "SET_PRICE", ALICE, bobPartyId, 100.0);
-            session.freeholdHistoryMapper().insert("plot_e", OTHER_WORLD, "BUY", ALICE, bobPartyId, 50.0);
+            session.freeholdHistoryMapper().insert("plot_d", WORLD_ID, "SET_PRICE", partyId(session, ALICE), bobPartyId, 100.0);
+            session.freeholdHistoryMapper().insert("plot_e", OTHER_WORLD, "BUY", partyId(session, ALICE), bobPartyId, 50.0);
         }
     }
 
@@ -186,7 +186,7 @@ class ActivityMapperTest extends AbstractDatabaseTest {
         try (SqlSessionWrapper session = database.openSession(true)) {
             int authorityPartyId = session.partyMapper().findOrInsert(Party.personal(BOB));
             for (int i = 0; i < 2; i++) {
-                session.freeholdHistoryMapper().insert("plot_sold_twice", WORLD_ID, "BUY", ALICE,
+                session.freeholdHistoryMapper().insert("plot_sold_twice", WORLD_ID, "BUY", partyId(session, ALICE),
                         authorityPartyId, 900.0);
             }
         }

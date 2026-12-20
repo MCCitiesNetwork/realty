@@ -286,7 +286,7 @@ class SaleOpenFeeTest extends AbstractDatabaseTest {
         Assertions.assertEquals(520.0, payment.totalDue(), 0.001);
 
         Assertions.assertInstanceOf(PayBidResult.FullyPaid.class, payBidConfirmed(regionId, WORLD_ID, BUYER, 520.0));
-        Assertions.assertTrue(logic.finalizeBidPurchase(regionId, WORLD_ID, BUYER));
+        Assertions.assertTrue(logic.finalizeBidPurchase(regionId, WORLD_ID, Party.personal(BUYER)));
 
         Assertions.assertInstanceOf(SetFeeResult.Success.class,
                 logic.setFee(regionId, WORLD_ID, player(BUYER), 4, FeeSide.BUYER, false));
@@ -309,7 +309,7 @@ class SaleOpenFeeTest extends AbstractDatabaseTest {
         expireBidPayment(regionId);
         Assertions.assertEquals(1, logic.clearExpiredBidPayments().size());
         FreeholdContractBidPaymentEntity handedOver = bidPayment(regionId);
-        Assertions.assertEquals(RUNNER_UP, handedOver.bidderId());
+        Assertions.assertEquals(Party.personal(RUNNER_UP), handedOver.bidder());
         Assertions.assertEquals(416.0, handedOver.totalDue(), 0.001);
 
         Assertions.assertInstanceOf(SetFeeResult.SaleOpen.class, titleholderFee(regionId, 5, FeeSide.BUYER));
@@ -418,7 +418,7 @@ class SaleOpenFeeTest extends AbstractDatabaseTest {
         Assertions.assertEquals("national-levy", logic.chosenLevy(regionId, WORLD_ID));
 
         Assertions.assertInstanceOf(PayBidResult.FullyPaid.class, payBidConfirmed(regionId, WORLD_ID, BUYER, 510.0));
-        Assertions.assertTrue(logic.finalizeBidPurchase(regionId, WORLD_ID, BUYER));
+        Assertions.assertTrue(logic.finalizeBidPurchase(regionId, WORLD_ID, Party.personal(BUYER)));
 
         Assertions.assertEquals(new SetLevyResult.Success("national-levy"),
                 logic.clearRegionLevy(regionId, WORLD_ID, MANAGER));

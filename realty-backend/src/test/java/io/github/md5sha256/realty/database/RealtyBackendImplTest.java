@@ -71,7 +71,7 @@ class RealtyBackendImplTest extends AbstractDatabaseTest {
              SqlSession session = wrapper.session()) {
             // Owes the bid's price, as a payment with no fees does.
             double price = wrapper.freeholdContractBidMapper().selectHighestBid(regionId, worldId).bidAmount();
-            wrapper.freeholdContractBidPaymentMapper().insertPayment(regionId, worldId, bidderId, 0, deadline, price);
+            wrapper.freeholdContractBidPaymentMapper().insertPayment(regionId, worldId, partyId(wrapper, bidderId), 0, deadline, price);
             session.commit();
         }
     }
@@ -95,7 +95,7 @@ class RealtyBackendImplTest extends AbstractDatabaseTest {
     private static void applyPartialBidPayment(String regionId, UUID worldId, UUID bidderId, double amount) {
         try (SqlSessionWrapper wrapper = database.openSession();
              SqlSession session = wrapper.session()) {
-            wrapper.freeholdContractBidPaymentMapper().updatePayment(regionId, worldId, bidderId, amount);
+            wrapper.freeholdContractBidPaymentMapper().updatePayment(regionId, worldId, partyId(wrapper, bidderId), amount);
             session.commit();
         }
     }
@@ -105,8 +105,8 @@ class RealtyBackendImplTest extends AbstractDatabaseTest {
         try (SqlSessionWrapper wrapper = database.openSession();
              SqlSession session = wrapper.session()) {
             // Owes the offer's price, as a payment with no fees does.
-            double price = wrapper.freeholdContractOfferMapper().selectByOfferer(regionId, worldId, offererId).offerPrice();
-            wrapper.freeholdContractOfferPaymentMapper().insertPayment(regionId, worldId, offererId, 0, deadline,
+            double price = wrapper.freeholdContractOfferMapper().selectByOfferer(regionId, worldId, partyId(wrapper, offererId)).offerPrice();
+            wrapper.freeholdContractOfferPaymentMapper().insertPayment(regionId, worldId, partyId(wrapper, offererId), 0, deadline,
                     price, null);
             session.commit();
         }
@@ -115,7 +115,7 @@ class RealtyBackendImplTest extends AbstractDatabaseTest {
     private static void applyPartialOfferPayment(String regionId, UUID worldId, UUID offererId, double amount) {
         try (SqlSessionWrapper wrapper = database.openSession();
              SqlSession session = wrapper.session()) {
-            wrapper.freeholdContractOfferPaymentMapper().updatePayment(regionId, worldId, offererId, amount);
+            wrapper.freeholdContractOfferPaymentMapper().updatePayment(regionId, worldId, partyId(wrapper, offererId), amount);
             session.commit();
         }
     }
@@ -158,7 +158,7 @@ class RealtyBackendImplTest extends AbstractDatabaseTest {
         @DisplayName("succeeds with null titleholder (for freehold)")
         void succeedsWithNullTitleHolder() {
             String regionId = uniqueRegionId();
-            boolean result = logic.createFreehold(regionId, WORLD_ID, 500.0, Party.personal(AUTHORITY), null);
+            boolean result = logic.createFreehold(regionId, WORLD_ID, 500.0, Party.personal(AUTHORITY), (Party) null);
             Assertions.assertTrue(result);
 
             RegionInfo info = logic.getRegionInfo(regionId, WORLD_ID);
@@ -1213,7 +1213,7 @@ class RealtyBackendImplTest extends AbstractDatabaseTest {
             payOfferConfirmed(regionId, WORLD_ID, PLAYER_B, 500.0);
             // Ownership transfer is deferred to finalizeOfferPurchase, which the
             // paper layer invokes only after the economy payment clears.
-            logic.finalizeOfferPurchase(regionId, WORLD_ID, PLAYER_B);
+            logic.finalizeOfferPurchase(regionId, WORLD_ID, Party.personal(PLAYER_B));
 
             RegionInfo info = logic.getRegionInfo(regionId, WORLD_ID);
             Assertions.assertNotNull(info.freehold());
@@ -1229,7 +1229,7 @@ class RealtyBackendImplTest extends AbstractDatabaseTest {
 
             payOfferConfirmed(regionId, WORLD_ID, PLAYER_B, 500.0);
             // The payment record is cleared by finalizeOfferPurchase, not by payOffer.
-            logic.finalizeOfferPurchase(regionId, WORLD_ID, PLAYER_B);
+            logic.finalizeOfferPurchase(regionId, WORLD_ID, Party.personal(PLAYER_B));
 
             PayOfferResult result = payOfferConfirmed(regionId, WORLD_ID, PLAYER_B, 1.0);
             Assertions.assertInstanceOf(PayOfferResult.NoPaymentRecord.class, result);
@@ -1244,7 +1244,7 @@ class RealtyBackendImplTest extends AbstractDatabaseTest {
 
             payOfferConfirmed(regionId, WORLD_ID, PLAYER_B, 500.0);
             // The accepted offer is removed by finalizeOfferPurchase, not by payOffer.
-            logic.finalizeOfferPurchase(regionId, WORLD_ID, PLAYER_B);
+            logic.finalizeOfferPurchase(regionId, WORLD_ID, Party.personal(PLAYER_B));
 
             RealtyBackend.WithdrawOfferResult withdrawn = logic.withdrawOffer(regionId, WORLD_ID, PLAYER_B);
             Assertions.assertInstanceOf(RealtyBackend.WithdrawOfferResult.NoOffer.class, withdrawn);
@@ -1288,7 +1288,7 @@ class RealtyBackendImplTest extends AbstractDatabaseTest {
 
             List<ExpiredBidPayment> refunds = logic.clearExpiredBidPayments();
             Assertions.assertEquals(1, refunds.size());
-            Assertions.assertEquals(PLAYER_B, refunds.getFirst().bidderId());
+            Assertions.assertEquals(Party.personal(PLAYER_B), refunds.getFirst().bidder().party());
             Assertions.assertEquals(0.0, refunds.getFirst().refundAmount());
         }
 
@@ -1309,15 +1309,15 @@ class RealtyBackendImplTest extends AbstractDatabaseTest {
                         .selectByRegion(regionId, WORLD_ID);
                 Assertions.assertNotNull(payment);
                 wrapper.freeholdContractBidPaymentMapper().deleteByBidId(payment.bidId());
-                wrapper.freeholdContractBidPaymentMapper().insertPayment(regionId, WORLD_ID, PLAYER_B, 0,
+                wrapper.freeholdContractBidPaymentMapper().insertPayment(regionId, WORLD_ID, partyId(wrapper, PLAYER_B), 0,
                         LocalDateTime.now().minusDays(1), payment.totalDue());
-                wrapper.freeholdContractBidPaymentMapper().updatePayment(regionId, WORLD_ID, PLAYER_B, 75.0);
+                wrapper.freeholdContractBidPaymentMapper().updatePayment(regionId, WORLD_ID, partyId(wrapper, PLAYER_B), 75.0);
                 session.commit();
             }
 
             List<ExpiredBidPayment> refunds = logic.clearExpiredBidPayments();
             Assertions.assertEquals(1, refunds.size());
-            Assertions.assertEquals(PLAYER_B, refunds.getFirst().bidderId());
+            Assertions.assertEquals(Party.personal(PLAYER_B), refunds.getFirst().bidder().party());
             Assertions.assertEquals(75.0, refunds.getFirst().refundAmount());
         }
 
@@ -1354,7 +1354,7 @@ class RealtyBackendImplTest extends AbstractDatabaseTest {
                 FreeholdContractBidPaymentEntity nextPayment = wrapper.freeholdContractBidPaymentMapper()
                         .selectByRegion(regionId, WORLD_ID);
                 Assertions.assertNotNull(nextPayment, "Next highest bidder should have a payment record");
-                Assertions.assertEquals(PLAYER_C, nextPayment.bidderId());
+                Assertions.assertEquals(Party.personal(PLAYER_C), nextPayment.bidder());
                 Assertions.assertEquals(150.0, nextPayment.bidPrice());
                 Assertions.assertEquals(0.0, nextPayment.currentPayment());
                 Assertions.assertTrue(nextPayment.paymentDeadline().isAfter(LocalDateTime.now()));
@@ -1381,7 +1381,7 @@ class RealtyBackendImplTest extends AbstractDatabaseTest {
                 FreeholdContractBidPaymentEntity nextPayment = wrapper.freeholdContractBidPaymentMapper()
                         .selectByRegion(regionId, WORLD_ID);
                 Assertions.assertNotNull(nextPayment, "The third bidder should have a payment record");
-                Assertions.assertEquals(third, nextPayment.bidderId());
+                Assertions.assertEquals(Party.personal(third), nextPayment.bidder());
                 Assertions.assertEquals(120.0, nextPayment.bidPrice());
             }
         }
@@ -1479,7 +1479,7 @@ class RealtyBackendImplTest extends AbstractDatabaseTest {
 
             List<ExpiredOfferPayment> refunds = logic.clearExpiredOfferPayments();
             Assertions.assertEquals(1, refunds.size());
-            Assertions.assertEquals(PLAYER_B, refunds.getFirst().offererId());
+            Assertions.assertEquals(Party.personal(PLAYER_B), refunds.getFirst().offerer().party());
             Assertions.assertEquals(0.0, refunds.getFirst().refundAmount());
         }
 
@@ -1499,15 +1499,15 @@ class RealtyBackendImplTest extends AbstractDatabaseTest {
                         .selectByRegion(regionId, WORLD_ID);
                 Assertions.assertNotNull(payment);
                 wrapper.freeholdContractOfferPaymentMapper().deleteByOfferId(payment.offerId());
-                wrapper.freeholdContractOfferPaymentMapper().insertPayment(regionId, WORLD_ID, PLAYER_B, 0,
+                wrapper.freeholdContractOfferPaymentMapper().insertPayment(regionId, WORLD_ID, partyId(wrapper, PLAYER_B), 0,
                         LocalDateTime.now().minusDays(1), payment.totalDue(), payment.acceptedBy());
-                wrapper.freeholdContractOfferPaymentMapper().updatePayment(regionId, WORLD_ID, PLAYER_B, 150.0);
+                wrapper.freeholdContractOfferPaymentMapper().updatePayment(regionId, WORLD_ID, partyId(wrapper, PLAYER_B), 150.0);
                 session.commit();
             }
 
             List<ExpiredOfferPayment> refunds = logic.clearExpiredOfferPayments();
             Assertions.assertEquals(1, refunds.size());
-            Assertions.assertEquals(PLAYER_B, refunds.getFirst().offererId());
+            Assertions.assertEquals(Party.personal(PLAYER_B), refunds.getFirst().offerer().party());
             Assertions.assertEquals(150.0, refunds.getFirst().refundAmount());
         }
 
@@ -1656,7 +1656,7 @@ class RealtyBackendImplTest extends AbstractDatabaseTest {
 
             RealtyBackend.ActiveAuction auction = listed(regionId);
             Assertions.assertEquals(RealtyBackend.ActiveAuction.Phase.BIDDING, auction.phase());
-            Assertions.assertEquals(PLAYER_B, auction.highestBid().bidderId());
+            Assertions.assertEquals(Party.personal(PLAYER_B), auction.highestBid().bidder());
             Assertions.assertNotNull(auction.biddingEndsAt());
             Assertions.assertNull(auction.paymentDeadline());
         }
@@ -1691,7 +1691,7 @@ class RealtyBackendImplTest extends AbstractDatabaseTest {
 
             RealtyBackend.ActiveAuction auction = listed(regionId);
             Assertions.assertEquals(RealtyBackend.ActiveAuction.Phase.AWAITING_PAYMENT, auction.phase());
-            Assertions.assertEquals(PLAYER_C, auction.highestBid().bidderId());
+            Assertions.assertEquals(Party.personal(PLAYER_C), auction.highestBid().bidder());
             Assertions.assertEquals(150.0, auction.highestBid().bidAmount());
         }
     }
@@ -1715,8 +1715,8 @@ class RealtyBackendImplTest extends AbstractDatabaseTest {
 
             RealtyBackend.OfferListing listing = listed(regionId).orElseThrow();
             Assertions.assertEquals(Party.personal(PLAYER_A), listing.titleHolder());
-            Assertions.assertEquals(List.of(PLAYER_B),
-                    listing.offers().stream().map(InboundOfferView::offererId).toList());
+            Assertions.assertEquals(List.of(Party.personal(PLAYER_B)),
+                    listing.offers().stream().map(InboundOfferView::offerer).toList());
         }
 
         @Test
@@ -1812,7 +1812,7 @@ class RealtyBackendImplTest extends AbstractDatabaseTest {
         @DisplayName("a player authority is found by its player id")
         void playerAuthority_isFoundByPlayerId() {
             String regionId = uniqueRegionId();
-            Assertions.assertTrue(logic.createFreehold(regionId, WORLD_ID, 1000.0, Party.personal(PLAYER_A), null));
+            Assertions.assertTrue(logic.createFreehold(regionId, WORLD_ID, 1000.0, Party.personal(PLAYER_A), (Party) null));
             logic.setPrice(regionId, WORLD_ID, 1200.0);
 
             List<HistoryEntry> found = searchByPlayer(regionId, PLAYER_A);
@@ -1820,7 +1820,7 @@ class RealtyBackendImplTest extends AbstractDatabaseTest {
             HistoryEntry.Freehold entry = Assertions.assertInstanceOf(HistoryEntry.Freehold.class, found.getFirst());
             Assertions.assertEquals("SET_PRICE", entry.eventType());
             Assertions.assertEquals(Party.personal(PLAYER_A), entry.authority());
-            Assertions.assertNull(entry.buyerId());
+            Assertions.assertNull(entry.buyer());
             Assertions.assertEquals(List.of(), searchByPlayer(regionId, PLAYER_B));
         }
 
@@ -1836,7 +1836,7 @@ class RealtyBackendImplTest extends AbstractDatabaseTest {
             Assertions.assertEquals(1, found.size());
             HistoryEntry.Freehold entry = Assertions.assertInstanceOf(HistoryEntry.Freehold.class, found.getFirst());
             Assertions.assertEquals(GOV, entry.authority());
-            Assertions.assertEquals(PLAYER_B, entry.buyerId());
+            Assertions.assertEquals(Party.personal(PLAYER_B), entry.buyer());
         }
     }
 

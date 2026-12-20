@@ -125,7 +125,7 @@ public record AuctionCommandGroup(
                         Placeholder.unparsed("region", regionId)));
                 FreeholdContractBid highestBid = regionInfo.highestBid();
                 String highestBidAmount = highestBid != null ? CurrencyFormatter.format(highestBid.bidAmount()) : "N/A";
-                String highestBidPlayer = highestBid != null ? partyNames.display(highestBid.bidderId()) : "N/A";
+                String highestBidPlayer = highestBid != null ? partyNames.display(highestBid.bidder()) : "N/A";
                 LocalDateTime lastActivity = highestBid != null ? highestBid.bidTime() : auction.startDate();
                 LocalDateTime biddingEndDate = lastActivity.plusSeconds(auction.biddingDurationSeconds());
 

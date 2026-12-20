@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.api.event;
 
+import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.WorldGuardRegion;
 import org.bukkit.event.HandlerList;
 import org.jetbrains.annotations.NotNull;
@@ -14,8 +15,12 @@ public class AuctionPaymentExpiredEvent extends PaymentExpiredEvent {
 
     private static final HandlerList HANDLERS = new HandlerList();
 
-    private final UUID bidderId;
+    private final Party bidder;
+    private final UUID placedBy;
 
+    /**
+     * Creates the event for a bidder who is a player acting for themselves.
+     */
     public AuctionPaymentExpiredEvent(@NotNull String regionId,
                                       @Nullable UUID worldId,
                                       @Nullable WorldGuardRegion region,
@@ -23,8 +28,20 @@ public class AuctionPaymentExpiredEvent extends PaymentExpiredEvent {
                                       double refundAmount,
                                       boolean refundPaid,
                                       boolean oldRules) {
+        this(regionId, worldId, region, Party.personal(bidderId), bidderId, refundAmount, refundPaid, oldRules);
+    }
+
+    public AuctionPaymentExpiredEvent(@NotNull String regionId,
+                                      @Nullable UUID worldId,
+                                      @Nullable WorldGuardRegion region,
+                                      @NotNull Party bidder,
+                                      @NotNull UUID placedBy,
+                                      double refundAmount,
+                                      boolean refundPaid,
+                                      boolean oldRules) {
         super(regionId, worldId, region, refundAmount, refundPaid, oldRules);
-        this.bidderId = bidderId;
+        this.bidder = bidder;
+        this.placedBy = placedBy;
     }
 
     /**
@@ -40,10 +57,28 @@ public class AuctionPaymentExpiredEvent extends PaymentExpiredEvent {
     }
 
     /**
-     * The player who missed the deadline.
+     * The party that missed the deadline.
      */
-    public @NotNull UUID getBidderId() {
-        return this.bidderId;
+    public @NotNull Party getBidder() {
+        return this.bidder;
+    }
+
+    /**
+     * The party that missed the deadline.
+     *
+     * @deprecated use {@link #getBidder()}; {@code null} when the bidder is not a player.
+     * Removed in 3.0.0.
+     */
+    @Deprecated(forRemoval = true)
+    public @Nullable UUID getBidderId() {
+        return Party.playerUuidOf(this.bidder).orElse(null);
+    }
+
+    /**
+     * The player who made the bid.
+     */
+    public @NotNull UUID getPlacedBy() {
+        return this.placedBy;
     }
 
     @Override

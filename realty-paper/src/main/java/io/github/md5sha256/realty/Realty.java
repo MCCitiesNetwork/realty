@@ -601,9 +601,10 @@ public final class Realty extends JavaPlugin {
                 scheduler.runTask(this, () -> {
                     for (RealtyBackend.ExpiredBiddingAuction auction : endedAuctions) {
                         WorldGuardRegion wgRegion = WorldGuardRegionResolver.resolve(getServer(), auction.worldId(), auction.worldGuardRegionId());
-                        if (auction.winnerId() != null) {
+                        RealtyBackend.Placed winner = auction.winner();
+                        if (winner != null) {
                             this.eventDispatch.fireSync(new RealtyNotificationEvent(
-                                    List.of(auction.winnerId()),
+                                    List.of(winner.placedBy()),
                                     MessageKeys.NOTIFICATION_AUCTION_WON,
                                     this.messageContainer.messageFor(MessageKeys.NOTIFICATION_AUCTION_WON,
                                             Placeholder.unparsed("region", auction.worldGuardRegionId()),
@@ -622,7 +623,8 @@ public final class Realty extends JavaPlugin {
                         }
                         if (wgRegion != null) {
                             this.eventDispatch.fireSync(new AuctionEndedEvent(
-                                    wgRegion, auction.winnerId(), auction.auctioneerId()));
+                                    wgRegion, winner == null ? null : winner.party(),
+                                    winner == null ? null : winner.placedBy(), auction.auctioneerId()));
                         }
                         // Bidding has closed, which flags and signs can show.
                         this.paperApi.redrawFromStore(auction.worldGuardRegionId(), auction.worldId());
@@ -632,22 +634,24 @@ public final class Realty extends JavaPlugin {
             // Each expiry recorded its refund with the expiry itself. It is tried here at once, off
             // the main thread, and its event fired there; a failure is retried like any refund.
             for (RealtyBackend.ExpiredBidPayment payment : this.logic.clearExpiredBidPayments()) {
-                SaleSettlement.ExpiryRefund refund = settleExpiry(payment.refundId(), payment.bidderId(),
+                SaleSettlement.ExpiryRefund refund = settleExpiry(payment.refundId(), payment.bidder(),
                         payment.refundAmount(), payment.regionId(), payment.worldId(), "bid-expired");
                 scheduler.runTask(this, () -> this.eventDispatch.fireSync(new AuctionPaymentExpiredEvent(
                         payment.regionId(), payment.worldId(),
                         WorldGuardRegionResolver.resolve(getServer(), payment.worldId(), payment.regionId()),
-                        payment.bidderId(), refund.amount(), refund.paid(), payment.oldRules())));
+                        payment.bidder().party(), payment.bidder().placedBy(), refund.amount(), refund.paid(),
+                        payment.oldRules())));
                 // With no runner-up left the auction has ended, which flags and signs can show.
                 this.paperApi.redrawFromStore(payment.regionId(), payment.worldId());
             }
             for (RealtyBackend.ExpiredOfferPayment payment : this.logic.clearExpiredOfferPayments()) {
-                SaleSettlement.ExpiryRefund refund = settleExpiry(payment.refundId(), payment.offererId(),
+                SaleSettlement.ExpiryRefund refund = settleExpiry(payment.refundId(), payment.offerer(),
                         payment.refundAmount(), payment.regionId(), payment.worldId(), "offer-expired");
                 scheduler.runTask(this, () -> this.eventDispatch.fireSync(new OfferPaymentExpiredEvent(
                         payment.regionId(), payment.worldId(),
                         WorldGuardRegionResolver.resolve(getServer(), payment.worldId(), payment.regionId()),
-                        payment.offererId(), refund.amount(), refund.paid(), payment.oldRules())));
+                        payment.offerer().party(), payment.offerer().placedBy(), refund.amount(), refund.paid(),
+                        payment.oldRules())));
             }
             // Sales paid in full whose finalize failed or never ran, then the payouts of completed
             // sales and refunds that failed before. Each is cheap when nothing is due.
@@ -793,16 +797,17 @@ public final class Realty extends JavaPlugin {
      * Tries an expiry's refund at once. A failure here, even an unexpected one, leaves the refund
      * row pending for the next run, and the event says it was not paid.
      */
-    private @NotNull SaleSettlement.ExpiryRefund settleExpiry(@Nullable Integer refundId, @NotNull UUID buyerId,
+    private @NotNull SaleSettlement.ExpiryRefund settleExpiry(@Nullable Integer refundId,
+                                                              @NotNull RealtyBackend.Placed buyer,
                                                               double amount, @NotNull String regionName,
                                                               @Nullable UUID worldId, @NotNull String reason) {
         try {
-            return this.settlement.settleExpiry(refundId, buyerId, amount, regionName, worldId, reason);
+            return this.settlement.settleExpiry(refundId, buyer, amount, regionName, worldId, reason);
         } catch (RuntimeException ex) {
             // The refund row was written with the expiry. If the failure came before its claim, it is
             // still pending and is retried; after it, the row stays claimed and is never retried.
             getLogger().log(Level.SEVERE, "Settling refund #" + refundId + " of " + CurrencyFormatter.format(amount)
-                    + " to " + buyerId + " for " + regionName + " failed. If it was already claimed it is stuck"
+                    + " to " + buyer.party() + " for " + regionName + " failed. If it was already claimed it is stuck"
                     + " as 'paying' and needs an admin (it is listed at the next startup); otherwise it is tried"
                     + " again.", ex);
             return new SaleSettlement.ExpiryRefund(refundId == null ? 0 : amount, false);

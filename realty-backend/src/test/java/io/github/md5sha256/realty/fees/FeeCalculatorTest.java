@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FeeCalculatorTest {
 
-    private static final UUID BUYER = UUID.randomUUID();
+    private static final Party BUYER = Party.personal(UUID.randomUUID());
     private static final Party STATE = Party.account(1, AccountKind.GOVERNMENT);
 
     private static FeeCalculator.LevyInput levy(double percent) {
@@ -57,7 +57,7 @@ class FeeCalculatorTest {
     @Test
     void feeToTheBuyerIsSkipped() {
         FeeQuote quote = FeeCalculator.quote(1000, BUYER, null, Set.of(), 0,
-                List.of(new FeeCalculator.PlayerFeeInput("agent fee", Party.personal(BUYER), FeeSide.SELLER, 3)));
+                List.of(new FeeCalculator.PlayerFeeInput("agent fee", BUYER, FeeSide.SELLER, 3)));
         assertTrue(quote.lines().isEmpty());
     }
 
@@ -91,7 +91,7 @@ class FeeCalculatorTest {
 
     @Test
     void levyPaidToTheBuyerIsSkipped() {
-        FeeCalculator.LevyInput toBuyer = new FeeCalculator.LevyInput(levy(5).levy(), Party.personal(BUYER));
+        FeeCalculator.LevyInput toBuyer = new FeeCalculator.LevyInput(levy(5).levy(), BUYER);
         FeeQuote quote = FeeCalculator.quote(1000, BUYER, toBuyer, Set.of(), 0, List.of());
         assertTrue(quote.lines().isEmpty());
         assertEquals(1000, quote.buyerTotal());

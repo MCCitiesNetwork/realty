@@ -535,7 +535,7 @@ class ConcurrencyTest extends AbstractDatabaseTest {
             // Delete existing payment and re-insert with a far-future deadline
             wrapper.freeholdContractBidPaymentMapper().deleteByRegion(regionId, worldId);
             wrapper.freeholdContractBidPaymentMapper().insertPayment(
-                    regionId, worldId, bidderId, bidAmount,
+                    regionId, worldId, partyId(wrapper, bidderId), bidAmount,
                     java.time.LocalDateTime.now().plusDays(7), bidAmount);
             session.commit();
         }

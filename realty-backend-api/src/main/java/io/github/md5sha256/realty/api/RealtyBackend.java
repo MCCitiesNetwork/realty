@@ -123,7 +123,11 @@ public interface RealtyBackend {
                                                double minBid,
                                                double minBidStep);
 
-    record CancelAuctionResult(int deleted, @NotNull List<UUID> bidderIds) {}
+    /** A party that bid or made an offer, and the player who did it for them. */
+    record Placed(@NotNull Party party, @NotNull UUID placedBy) {}
+
+    /** @param bidders every party that bid, each with who placed its highest bid */
+    record CancelAuctionResult(int deleted, @NotNull List<Placed> bidders) {}
 
     @NotNull CancelAuctionResult cancelAuction(@NotNull String worldGuardRegionId, @NotNull UUID worldId);
 
@@ -161,7 +165,7 @@ public interface RealtyBackend {
     // --- Bid ---
 
     sealed interface BidResult {
-        record Success(@Nullable UUID previousBidderId) implements BidResult {}
+        record Success(@Nullable Placed previousBidder) implements BidResult {}
         record NoAuction() implements BidResult {}
         record IsOwner() implements BidResult {}
         record BidTooLowMinimum(double minBid) implements BidResult {}
@@ -371,7 +375,7 @@ public interface RealtyBackend {
     // --- Set Title Holder ---
 
     sealed interface SetTitleHolderResult {
-        record Success(@Nullable UUID previousTitleHolder) implements SetTitleHolderResult {}
+        record Success(@Nullable Party previousTitleHolder) implements SetTitleHolderResult {}
         record NoFreeholdContract() implements SetTitleHolderResult {}
         record UpdateFailed() implements SetTitleHolderResult {}
         record NotAuthorized() implements SetTitleHolderResult {}
@@ -391,8 +395,15 @@ public interface RealtyBackend {
     /** Sets the title holder with no check of who is acting. */
     default @NotNull SetTitleHolderResult setTitleHolder(@NotNull String worldGuardRegionId,
                                                          @NotNull UUID worldId,
+                                                         @Nullable Party titleHolder) {
+        return setTitleHolder(worldGuardRegionId, worldId, titleHolder, ActorContext.console());
+    }
+
+    /** {@link #setTitleHolder(String, UUID, Party)} for a player. */
+    default @NotNull SetTitleHolderResult setTitleHolder(@NotNull String worldGuardRegionId,
+                                                         @NotNull UUID worldId,
                                                          @Nullable UUID titleHolderId) {
-        return setTitleHolder(worldGuardRegionId, worldId, titleHolderId, ActorContext.console());
+        return setTitleHolder(worldGuardRegionId, worldId, personalOrNull(titleHolderId));
     }
 
     /**
@@ -404,14 +415,33 @@ public interface RealtyBackend {
      */
     @NotNull SetTitleHolderResult setTitleHolder(@NotNull String worldGuardRegionId,
                                                  @NotNull UUID worldId,
-                                                 @Nullable UUID titleHolderId,
+                                                 @Nullable Party titleHolder,
                                                  @NotNull ActorContext ctx);
+
+    /** {@link #setTitleHolder(String, UUID, Party, ActorContext)} for a player. */
+    default @NotNull SetTitleHolderResult setTitleHolder(@NotNull String worldGuardRegionId,
+                                                         @NotNull UUID worldId,
+                                                         @Nullable UUID titleHolderId,
+                                                         @NotNull ActorContext ctx) {
+        return setTitleHolder(worldGuardRegionId, worldId, personalOrNull(titleHolderId), ctx);
+    }
+
+    private static @Nullable Party personalOrNull(@Nullable UUID playerId) {
+        return playerId == null ? null : Party.personal(playerId);
+    }
 
     // --- Transfer Title Holder (sets title holder and clears price) ---
 
     @NotNull SetTitleHolderResult transferTitleHolder(@NotNull String worldGuardRegionId,
                                                       @NotNull UUID worldId,
-                                                      @Nullable UUID titleHolderId);
+                                                      @Nullable Party titleHolder);
+
+    /** {@link #transferTitleHolder(String, UUID, Party)} for a player. */
+    default @NotNull SetTitleHolderResult transferTitleHolder(@NotNull String worldGuardRegionId,
+                                                              @NotNull UUID worldId,
+                                                              @Nullable UUID titleHolderId) {
+        return transferTitleHolder(worldGuardRegionId, worldId, personalOrNull(titleHolderId));
+    }
 
     // --- Update Subregion Landlords ---
 
@@ -459,7 +489,7 @@ public interface RealtyBackend {
          * @param fees the fees on the sale, worked out under the reservation; nothing is saved
          *             for them until {@link #recordBuyFees} runs
          */
-        record Success(double price, @NotNull Party authority, @Nullable UUID titleHolderId,
+        record Success(double price, @NotNull Party authority, @Nullable Party titleHolder,
                        @NotNull BuyUndo undo, @NotNull FeeQuote fees) implements BuyResult {}
         record NoFreeholdContract() implements BuyResult {}
         record NotForFreehold() implements BuyResult {}
@@ -480,7 +510,7 @@ public interface RealtyBackend {
                    @NotNull List<UUID> auctioneers) {}
 
     /** An offer as it stood when a reservation withdrew it. */
-    record WithdrawnOffer(@NotNull UUID offererId, double offerPrice, @NotNull LocalDateTime offerTime) {}
+    record WithdrawnOffer(@NotNull Party offerer, @NotNull UUID placedBy, double offerPrice, @NotNull LocalDateTime offerTime) {}
 
     /**
      * Reserves the region for the buyer, ahead of payment. In one transaction: the title
@@ -519,7 +549,7 @@ public interface RealtyBackend {
      */
     void rollbackBuy(@NotNull String worldGuardRegionId,
                      @NotNull UUID worldId,
-                     @NotNull UUID buyerId,
+                     @NotNull Party buyer,
                      @NotNull BuyResult.Success reserved);
 
     /**
@@ -527,17 +557,19 @@ public interface RealtyBackend {
      * proceeds, all already paid. In the same transaction the change of titleholder clears the
      * fees it leaves without their basis: the region's agent fees and the previous titleholder's.
      *
+     * @param placedBy the player who bought for {@code buyer}
      * @param seller who sold the region: its previous titleholder, or its authority
      * @param quote  the fees {@link BuyResult.Success#fees()} reported
      */
     void recordBuyFees(@NotNull String worldGuardRegionId,
                        @NotNull UUID worldId,
-                       @NotNull UUID buyerId,
+                       @NotNull Party buyer,
+                       @NotNull UUID placedBy,
                        @NotNull Party seller,
                        @NotNull FeeQuote quote);
 
     /**
-     * The fees a sale of the freehold to {@code buyerId} at {@code price} would carry now, worked
+     * The fees a sale of the freehold to {@code buyer} at {@code price} would carry now, worked
      * out as a sale would lock them. While an auction runs, its auctioneer is the agent running the
      * sale, so their agent fee applies; otherwise no agent runs it. Nothing is saved.
      *
@@ -545,8 +577,16 @@ public interface RealtyBackend {
      */
     @NotNull FeeQuote previewFees(@NotNull String worldGuardRegionId,
                                   @NotNull UUID worldId,
-                                  @NotNull UUID buyerId,
+                                  @NotNull Party buyer,
                                   double price);
+
+    /** {@link #previewFees(String, UUID, Party, double)} for a player. */
+    default @NotNull FeeQuote previewFees(@NotNull String worldGuardRegionId,
+                                          @NotNull UUID worldId,
+                                          @NotNull UUID buyerId,
+                                          double price) {
+        return previewFees(worldGuardRegionId, worldId, Party.personal(buyerId), price);
+    }
 
     // --- Create Freehold ---
 
@@ -554,7 +594,16 @@ public interface RealtyBackend {
                            @NotNull UUID worldId,
                            @Nullable Double price,
                            @NotNull Party authority,
-                           @Nullable UUID titleHolder);
+                           @Nullable Party titleHolder);
+
+    /** {@link #createFreehold(String, UUID, Double, Party, Party)} for a player. */
+    default boolean createFreehold(@NotNull String worldGuardRegionId,
+                                   @NotNull UUID worldId,
+                                   @Nullable Double price,
+                                   @NotNull Party authority,
+                                   @Nullable UUID titleHolderId) {
+        return createFreehold(worldGuardRegionId, worldId, price, authority, personalOrNull(titleHolderId));
+    }
 
     // --- Create Leasehold ---
 
@@ -1124,7 +1173,7 @@ public interface RealtyBackend {
     @NotNull List<InboundOfferView> listInboundOffers(@NotNull UUID titleHolderId);
 
     sealed interface WithdrawOfferResult {
-        record Success(@Nullable UUID titleHolderId) implements WithdrawOfferResult {}
+        record Success(@Nullable Party titleHolder) implements WithdrawOfferResult {}
         record NoOffer() implements WithdrawOfferResult {}
         record OfferAccepted() implements WithdrawOfferResult {}
     }
@@ -1134,7 +1183,7 @@ public interface RealtyBackend {
                                                @NotNull UUID offererId);
 
     sealed interface RejectOfferResult {
-        record Success(@NotNull UUID offererId) implements RejectOfferResult {}
+        record Success(@NotNull Placed offerer) implements RejectOfferResult {}
         record NotSanctioned() implements RejectOfferResult {}
         record NoOffer() implements RejectOfferResult {}
         record OfferAccepted() implements RejectOfferResult {}
@@ -1143,10 +1192,18 @@ public interface RealtyBackend {
     @NotNull RejectOfferResult rejectOffer(@NotNull String worldGuardRegionId,
                                            @NotNull UUID worldId,
                                            @NotNull ActorContext ctx,
-                                           @NotNull UUID offererId);
+                                           @NotNull Party offerer);
+
+    /** {@link #rejectOffer(String, UUID, ActorContext, Party)} for a player's offer. */
+    default @NotNull RejectOfferResult rejectOffer(@NotNull String worldGuardRegionId,
+                                                   @NotNull UUID worldId,
+                                                   @NotNull ActorContext ctx,
+                                                   @NotNull UUID offererId) {
+        return rejectOffer(worldGuardRegionId, worldId, ctx, Party.personal(offererId));
+    }
 
     sealed interface RejectAllOffersResult {
-        record Success(@NotNull List<UUID> offererIds) implements RejectAllOffersResult {}
+        record Success(@NotNull List<Placed> offerers) implements RejectAllOffersResult {}
         record NotSanctioned() implements RejectAllOffersResult {}
         record NoFreeholdContract() implements RejectAllOffersResult {}
         record OfferAccepted() implements RejectAllOffersResult {}
@@ -1157,7 +1214,7 @@ public interface RealtyBackend {
                                                    @NotNull ActorContext ctx);
 
     sealed interface OfferResult {
-        record Success(@Nullable UUID titleHolderId) implements OfferResult {}
+        record Success(@Nullable Party titleHolder) implements OfferResult {}
         record NoFreeholdContract() implements OfferResult {}
         record NotAcceptingOffers() implements OfferResult {}
         record IsOwner() implements OfferResult {}
@@ -1217,12 +1274,13 @@ public interface RealtyBackend {
 
     sealed interface AcceptOfferResult {
         /**
+         * @param placedBy        the player who made the offer
          * @param price           the offer's price
          * @param totalDue        what the offerer now owes: the price plus the buyer's fees, as locked
          * @param paymentDeadline when the offerer must have paid by
          */
-        record Success(double price, double totalDue, @NotNull LocalDateTime paymentDeadline)
-                implements AcceptOfferResult {}
+        record Success(@NotNull UUID placedBy, double price, double totalDue,
+                       @NotNull LocalDateTime paymentDeadline) implements AcceptOfferResult {}
         record NotSanctioned() implements AcceptOfferResult {}
         record NoOffer() implements AcceptOfferResult {}
         record AuctionExists() implements AcceptOfferResult {}
@@ -1241,7 +1299,15 @@ public interface RealtyBackend {
     @NotNull AcceptOfferResult acceptOffer(@NotNull String worldGuardRegionId,
                                            @NotNull UUID worldId,
                                            @NotNull ActorContext ctx,
-                                           @NotNull UUID offererId);
+                                           @NotNull Party offerer);
+
+    /** {@link #acceptOffer(String, UUID, ActorContext, Party)} for a player's offer. */
+    default @NotNull AcceptOfferResult acceptOffer(@NotNull String worldGuardRegionId,
+                                                   @NotNull UUID worldId,
+                                                   @NotNull ActorContext ctx,
+                                                   @NotNull UUID offererId) {
+        return acceptOffer(worldGuardRegionId, worldId, ctx, Party.personal(offererId));
+    }
 
     // --- Pay Offer ---
 
@@ -1252,13 +1318,13 @@ public interface RealtyBackend {
      */
     sealed interface PayOfferResult {
         record Success(double newTotal, double remaining,
-                       @NotNull Party authority, @Nullable UUID titleHolderId,
+                       @NotNull Party authority, @Nullable Party titleHolder,
                        boolean oldRules) implements PayOfferResult {}
         /**
          * @param fees    the fees locked for the sale; {@link FeeQuote#none(double)} under the old rules
          * @param saleRef the {@code offerId} the fee lines are kept under
          */
-        record FullyPaid(@NotNull Party authority, @Nullable UUID titleHolderId,
+        record FullyPaid(@NotNull Party authority, @Nullable Party titleHolder,
                          @NotNull FeeQuote fees, boolean oldRules, int saleRef) implements PayOfferResult {}
         record NoPaymentRecord() implements PayOfferResult {}
         record PaymentExpired() implements PayOfferResult {}
@@ -1279,6 +1345,7 @@ public interface RealtyBackend {
      * the holding account (or, under the old rules, to the seller). Only confirmed money counts
      * towards a refund or a finalize.
      *
+     * @param paidBy   the player who paid the instalment for {@code offerer}, kept on a refund
      * @param oldRules whether the payment follows the old rules, as {@link #payOffer} reported: its
      *                 instalment went to the seller, not the holding account. The caller passes it
      *                 because the payment may be gone by now.
@@ -1286,13 +1353,13 @@ public interface RealtyBackend {
      *         moved; under the new rules the amount is then recorded as a refund owed to the buyer,
      *         under the old rules it is only logged, because the holding account never received it
      */
-    boolean confirmPayOffer(@NotNull String worldGuardRegionId, @NotNull UUID worldId, @NotNull UUID offererId,
-                            double amount, boolean oldRules);
+    boolean confirmPayOffer(@NotNull String worldGuardRegionId, @NotNull UUID worldId, @NotNull Party offerer,
+                            @NotNull UUID paidBy, double amount, boolean oldRules);
 
     /** Drops an instalment {@link #payOffer} counted as pending whose money did not move. */
     void rollbackPayOffer(@NotNull String worldGuardRegionId,
                           @NotNull UUID worldId,
-                          @NotNull UUID offererId,
+                          @NotNull Party offerer,
                           double amount);
 
     /**
@@ -1304,7 +1371,7 @@ public interface RealtyBackend {
      */
     boolean finalizeOfferPurchase(@NotNull String worldGuardRegionId,
                                @NotNull UUID worldId,
-                               @NotNull UUID offererId);
+                               @NotNull Party offerer);
 
     // --- Pay Bid ---
 
@@ -1315,13 +1382,13 @@ public interface RealtyBackend {
      */
     sealed interface PayBidResult {
         record Success(double newTotal, double remaining,
-                       @NotNull Party authority, @Nullable UUID titleHolderId,
+                       @NotNull Party authority, @Nullable Party titleHolder,
                        boolean oldRules) implements PayBidResult {}
         /**
          * @param fees    the fees locked for the sale; {@link FeeQuote#none(double)} under the old rules
          * @param saleRef the {@code bidId} the fee lines are kept under
          */
-        record FullyPaid(@NotNull Party authority, @Nullable UUID titleHolderId,
+        record FullyPaid(@NotNull Party authority, @Nullable Party titleHolder,
                          @NotNull FeeQuote fees, boolean oldRules, int saleRef) implements PayBidResult {}
         record NoPaymentRecord() implements PayBidResult {}
         record PaymentExpired() implements PayBidResult {}
@@ -1338,13 +1405,13 @@ public interface RealtyBackend {
                                  double amount);
 
     /** As {@link #confirmPayOffer}, for an auction payment. */
-    boolean confirmPayBid(@NotNull String worldGuardRegionId, @NotNull UUID worldId, @NotNull UUID bidderId,
-                          double amount, boolean oldRules);
+    boolean confirmPayBid(@NotNull String worldGuardRegionId, @NotNull UUID worldId, @NotNull Party bidder,
+                          @NotNull UUID paidBy, double amount, boolean oldRules);
 
     /** Drops an instalment {@link #payBid} counted as pending whose money did not move. */
     void rollbackPayBid(@NotNull String worldGuardRegionId,
                         @NotNull UUID worldId,
-                        @NotNull UUID bidderId,
+                        @NotNull Party bidder,
                         double amount);
 
     /**
@@ -1356,14 +1423,14 @@ public interface RealtyBackend {
      */
     boolean finalizeBidPurchase(@NotNull String worldGuardRegionId,
                              @NotNull UUID worldId,
-                             @NotNull UUID bidderId);
+                             @NotNull Party bidder);
 
     // --- Expired Bidding Auctions ---
 
     /**
      * An auction whose bidding has closed.
      *
-     * @param winnerId        the highest bidder, now asked to pay, or null when nobody bid
+     * @param winner          the highest bidder, now asked to pay, or null when nobody bid
      * @param price           the winning bid, or 0 when nobody bid
      * @param totalDue        what the winner owes: the price plus the buyer's fees, as locked; 0 when nobody bid
      * @param paymentDeadline when the winner must have paid by, or null when nobody bid
@@ -1371,7 +1438,7 @@ public interface RealtyBackend {
     record ExpiredBiddingAuction(
             @NotNull String worldGuardRegionId,
             @NotNull UUID worldId,
-            @Nullable UUID winnerId,
+            @Nullable Placed winner,
             @NotNull UUID auctioneerId,
             double price,
             double totalDue,
@@ -1389,7 +1456,7 @@ public interface RealtyBackend {
      * @param refundId     the {@link DueRefund} recorded for what was paid, in the transaction that
      *                     expired the payment; null when nothing is owed back
      */
-    record ExpiredBidPayment(@NotNull UUID bidderId, double refundAmount, @NotNull String regionId,
+    record ExpiredBidPayment(@NotNull Placed bidder, double refundAmount, @NotNull String regionId,
                               @Nullable UUID worldId, boolean oldRules, @Nullable Integer refundId) {}
 
     @NotNull List<ExpiredBidPayment> clearExpiredBidPayments();
@@ -1403,7 +1470,7 @@ public interface RealtyBackend {
      * @param refundId     the {@link DueRefund} recorded for what was paid, in the transaction that
      *                     expired the payment; null when nothing is owed back
      */
-    record ExpiredOfferPayment(@NotNull UUID offererId, double refundAmount, @NotNull String regionId,
+    record ExpiredOfferPayment(@NotNull Placed offerer, double refundAmount, @NotNull String regionId,
                                 @Nullable UUID worldId, boolean oldRules, @Nullable Integer refundId) {}
 
     @NotNull List<ExpiredOfferPayment> clearExpiredOfferPayments();
@@ -1432,8 +1499,8 @@ public interface RealtyBackend {
      * @param auction   whether the region was sold at auction
      */
     record DuePayout(int id, @NotNull String lineKind, @NotNull String source, @NotNull Party recipient,
-                     double amount, @NotNull String regionName, @Nullable UUID worldId, @NotNull UUID buyerId,
-                     int attempts, double salePrice, boolean auction) {}
+                     double amount, @NotNull String regionName, @Nullable UUID worldId, @NotNull Party buyer,
+                     @NotNull UUID placedBy, int attempts, double salePrice, boolean auction) {}
 
     /**
      * A refund owed to a buyer from the holding account.
@@ -1441,7 +1508,7 @@ public interface RealtyBackend {
      * @param reason   why it is owed, such as {@code bid-expired} or {@code region-deleted}
      * @param attempts the failed payout attempts so far
      */
-    record DueRefund(int id, @NotNull UUID buyerId, double amount, @NotNull String regionName,
+    record DueRefund(int id, @NotNull Party buyer, @NotNull UUID placedBy, double amount, @NotNull String regionName,
                      @Nullable UUID worldId, @NotNull String reason, int attempts) {}
 
     /**
@@ -1503,14 +1570,14 @@ public interface RealtyBackend {
      * account; under the old rules it went to the seller, and only the title is left to pass.
      *
      * @param kind          an auction or an accepted offer
-     * @param titleHolderId the titleholder selling, or null when the authority sells
+     * @param titleHolder   the titleholder selling, or null when the authority sells
      * @param price         the sale's price
      * @param fees          the fees locked for the sale; {@link FeeQuote#none(double)} under the old rules
      * @param oldRules      whether the payment began before sale fees, so nothing is paid out
      */
     record PendingFinalize(@NotNull Kind kind, @NotNull String regionId, @NotNull UUID worldId,
-                           @NotNull UUID buyerId, @Nullable UUID titleHolderId, double price,
-                           @NotNull FeeQuote fees, boolean oldRules) {
+                           @NotNull Party buyer, @NotNull UUID placedBy, @Nullable Party titleHolder,
+                           double price, @NotNull FeeQuote fees, boolean oldRules) {
 
         public enum Kind { BID, OFFER }
     }
@@ -1527,7 +1594,7 @@ public interface RealtyBackend {
      * @param saleId the bidId or offerId
      */
     record StuckInstalment(@NotNull PendingFinalize.Kind kind, int saleId, @NotNull String regionId,
-                           @NotNull UUID worldId, @NotNull UUID buyerId, double amount,
+                           @NotNull UUID worldId, @NotNull Party buyer, @NotNull UUID placedBy, double amount,
                            @NotNull LocalDateTime pendingSince) {}
 
     /** The instalments pending for longer than {@code minutes} by the database clock. */
@@ -1608,7 +1675,12 @@ public interface RealtyBackend {
 
     @NotNull List<String> listRegionNamesByLandlord(@NotNull Party landlord);
 
-    int countRegionsByTitleHolder(@NotNull UUID playerId);
+    int countRegionsByTitleHolder(@NotNull Party titleHolder);
+
+    /** {@link #countRegionsByTitleHolder(Party)} for a player. */
+    default int countRegionsByTitleHolder(@NotNull UUID playerId) {
+        return countRegionsByTitleHolder(Party.personal(playerId));
+    }
 
     int countRegionsByLandlord(@NotNull Party landlord);
 

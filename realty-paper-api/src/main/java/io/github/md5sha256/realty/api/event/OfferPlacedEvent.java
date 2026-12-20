@@ -15,23 +15,54 @@ public class OfferPlacedEvent extends RealtyRegionEvent {
 
     private static final HandlerList HANDLERS = new HandlerList();
 
-    private final UUID offererId;
-    private final UUID titleHolderId;
+    private final Party offerer;
+    private final UUID placedBy;
+    private final Party titleHolder;
     private final double price;
 
-    public OfferPlacedEvent(@NotNull WorldGuardRegion region, @NotNull UUID offererId,
-                            @Nullable UUID titleHolderId, double price) {
+    /**
+     * Creates the event for an offerer and a title holder who are players.
+     */
+    public OfferPlacedEvent(@NotNull WorldGuardRegion region,
+                            @NotNull UUID offererId,
+                            @Nullable UUID titleHolderId,
+                            double price) {
+        this(region, Party.personal(offererId), offererId,
+                titleHolderId == null ? null : Party.personal(titleHolderId), price);
+    }
+
+    public OfferPlacedEvent(@NotNull WorldGuardRegion region, @NotNull Party offerer,
+                            @NotNull UUID placedBy, @Nullable Party titleHolder, double price) {
         super(region);
-        this.offererId = offererId;
-        this.titleHolderId = titleHolderId;
+        this.offerer = offerer;
+        this.placedBy = placedBy;
+        this.titleHolder = titleHolder;
         this.price = price;
+    }
+
+    /**
+     * The party that made the offer.
+     */
+    public @NotNull Party getOfferer() {
+        return this.offerer;
+    }
+
+    /**
+     * The party that made the offer.
+     *
+     * @deprecated use {@link #getOfferer()}; {@code null} when the offerer is not a player.
+     * Removed in 3.0.0.
+     */
+    @Deprecated(forRemoval = true)
+    public @Nullable UUID getOffererId() {
+        return Party.playerUuidOf(this.offerer).orElse(null);
     }
 
     /**
      * The player who made the offer.
      */
-    public @NotNull UUID getOffererId() {
-        return this.offererId;
+    public @NotNull UUID getPlacedBy() {
+        return this.placedBy;
     }
 
     /**
@@ -39,18 +70,19 @@ public class OfferPlacedEvent extends RealtyRegionEvent {
      * region is held only by an authority.
      */
     public @Nullable Party getTitleHolder() {
-        return this.titleHolderId == null ? null : Party.personal(this.titleHolderId);
+        return this.titleHolder;
     }
 
     /**
      * The current title holder who received the offer, or {@code null} if the
      * region is held only by an authority.
      *
-     * @deprecated use {@link #getTitleHolder()}. Removed in 3.0.0.
+     * @deprecated use {@link #getTitleHolder()}; {@code null} when the title holder is not a player.
+     * Removed in 3.0.0.
      */
     @Deprecated(forRemoval = true)
     public @Nullable UUID getTitleHolderId() {
-        return this.titleHolderId;
+        return Party.playerUuidOf(this.titleHolder).orElse(null);
     }
 
     /**

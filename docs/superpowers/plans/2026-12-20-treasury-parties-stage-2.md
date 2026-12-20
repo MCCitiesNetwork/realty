@@ -770,10 +770,10 @@ boolean createFreehold(String region, UUID world, @Nullable Double price, Party 
 FeeQuote previewFees(String region, UUID world, Party buyer, double price);
 void rollbackBuy(String region, UUID world, Party buyer, BuyResult.Success reserved);
 void recordBuyFees(String region, UUID world, Party buyer, UUID placedBy, Party seller, FeeQuote quote);
-boolean confirmPayBid(String region, UUID world, Party bidder, double amount, boolean oldRules);
+boolean confirmPayBid(String region, UUID world, Party bidder, UUID paidBy, double amount, boolean oldRules);
 void rollbackPayBid(String region, UUID world, Party bidder, double amount);
 boolean finalizeBidPurchase(String region, UUID world, Party bidder);
-boolean confirmPayOffer(String region, UUID world, Party offerer, double amount, boolean oldRules);
+boolean confirmPayOffer(String region, UUID world, Party offerer, UUID paidBy, double amount, boolean oldRules);
 void rollbackPayOffer(String region, UUID world, Party offerer, double amount);
 boolean finalizeOfferPurchase(String region, UUID world, Party offerer);
 AcceptOfferResult acceptOffer(String region, UUID world, ActorContext ctx, Party offerer);
@@ -784,6 +784,8 @@ int countRegionsByTitleHolder(Party titleHolder);
 `payBid`, `payOffer` and `withdrawOffer` keep their UUID signatures here. Task 20 adds the party forms together with the spending check, so there is never a public way to pay as a party unchecked.
 
 Keep a `default` method with the old UUID signature where a plugin could call it (`setTitleHolder`, `transferTitleHolder`, `createFreehold`, `previewFees`, `acceptOffer`, `rejectOffer`, `countRegionsByTitleHolder`), passing `Party.personal(id)`. A call with a literal `null` titleholder becomes ambiguous; cast it to `(Party) null`.
+
+`paidBy` on the two confirms is who paid the instalment: when the payment is gone by then, the refund row still needs a player.
 
 Rules for the rewrite:
 

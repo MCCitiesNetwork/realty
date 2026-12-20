@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.database.entity;
 
+import io.github.md5sha256.realty.api.Party;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -12,7 +13,8 @@ import java.util.UUID;
  * @param bidId                 PK and FK to {@code FreeholdContractBid.bidId}
  * @param freeholdContractAuctionId FK to {@code FreeholdContractAuction.freeholdContractAuctionId}
  * @param realtyRegionId        FK to {@code RealtyRegion.realtyRegionId}
- * @param bidderId              UUID of the player who placed the winning bid
+ * @param bidder                Party that placed the winning bid
+ * @param placedBy              Player who did so for it
  * @param bidPrice              The winning bid's price (must be &gt; 0)
  * @param paymentDeadline       Deadline by which full payment must be made
  * @param currentPayment        Amount paid so far (0 &le; currentPayment &le; totalDue)
@@ -25,7 +27,8 @@ public record FreeholdContractBidPaymentEntity(
         int bidId,
         int freeholdContractAuctionId,
         int realtyRegionId,
-        @NotNull UUID bidderId,
+        @NotNull Party bidder,
+        @NotNull UUID placedBy,
         double bidPrice,
         @NotNull LocalDateTime paymentDeadline,
         double currentPayment,

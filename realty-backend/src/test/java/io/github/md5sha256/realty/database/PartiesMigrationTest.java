@@ -92,8 +92,9 @@ class PartiesMigrationTest extends AbstractDatabaseTest {
                     """.formatted(WORLD_ID, HISTORY_TENANT, LANDLORD_AND_AUTHORITY));
         }
 
-        MariaSchemaMigrator.migrate(freshUrl, "root", ROOT_PASSWORD,
-                Path.of("sql/migrations"), all, Logger.getLogger("test"));
+        // Not past 24: migration 25 turns the history's buyerId, which is read below, into a party.
+        MariaSchemaMigrator.migrate(freshUrl, "root", ROOT_PASSWORD, Path.of("sql/migrations"),
+                all.stream().filter(step -> step.version() <= 24).toList(), Logger.getLogger("test"));
     }
 
     private static int insertRegion(Statement statement, String worldGuardRegionId) throws SQLException {

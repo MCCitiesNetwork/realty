@@ -13,7 +13,7 @@ public interface FreeholdHistoryMapper {
     int insert(@NotNull String worldGuardRegionId,
                @NotNull UUID worldId,
                @NotNull String eventType,
-               @Nullable UUID buyerId,
+               @Nullable Integer buyerPartyId,
                int authorityPartyId,
                double price);
 
@@ -24,7 +24,7 @@ public interface FreeholdHistoryMapper {
     int insertReturningId(@NotNull String worldGuardRegionId,
                           @NotNull UUID worldId,
                           @NotNull String eventType,
-                          @Nullable UUID buyerId,
+                          @Nullable Integer buyerPartyId,
                           int authorityPartyId,
                           double price);
 

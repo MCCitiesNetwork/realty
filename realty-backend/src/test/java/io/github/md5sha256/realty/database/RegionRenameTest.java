@@ -81,7 +81,7 @@ class RegionRenameTest extends AbstractDatabaseTest {
     private static void writeHistory(String regionId, UUID worldId) {
         try (SqlSessionWrapper wrapper = database.openSession(true)) {
             int landlord = landlordPartyId(wrapper);
-            wrapper.freeholdHistoryMapper().insert(regionId, worldId, "BUY", TENANT, landlord, 1000.0);
+            wrapper.freeholdHistoryMapper().insert(regionId, worldId, "BUY", partyId(wrapper, TENANT), landlord, 1000.0);
             wrapper.leaseholdHistoryMapper().insert(regionId, worldId, "RENT", TENANT, landlord, 200.0, 3600L, 5);
             wrapper.agentHistoryMapper().insert(regionId, worldId, "AGENT_ADD", TENANT, LANDLORD);
         }
@@ -115,7 +115,7 @@ class RegionRenameTest extends AbstractDatabaseTest {
 
     private static SaleFeeEntity saleFeeLine(String regionId, int saleRef) {
         try (SqlSessionWrapper wrapper = database.openSession()) {
-            return new SaleFeeEntity(0, "bid", saleRef, realtyRegionId(regionId), regionId, WORLD_ID, TENANT,
+            return new SaleFeeEntity(0, "bid", saleRef, realtyRegionId(regionId), regionId, WORLD_ID, partyId(TENANT), TENANT,
                     "fee", "levy:stamp-duty", landlordPartyId(wrapper), FeeSide.BUYER, 5.0, 50.0,
                     "locked", null, 0, null, null);
         }

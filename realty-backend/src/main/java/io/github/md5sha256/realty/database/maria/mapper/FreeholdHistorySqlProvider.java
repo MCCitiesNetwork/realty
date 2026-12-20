@@ -8,11 +8,11 @@ public class FreeholdHistorySqlProvider {
 
     /** A player is on a record as its buyer, or as its authority when the authority is that player. */
     private static final String PLAYER_FILTER =
-            "(fh.buyerId = #{playerId} OR " + PartySql.AUTHORITY_IS_PLAYER + ")";
+            "(bpp.playerUuid = #{playerId} OR " + PartySql.AUTHORITY_IS_PLAYER + ")";
 
     public String searchHistory(Map<String, Object> params) {
         return new SQL() {{
-            SELECT("fh.historyId, fh.worldGuardRegionId, fh.worldId, fh.eventType, fh.buyerId,"
+            SELECT("fh.historyId, fh.worldGuardRegionId, fh.worldId, fh.eventType, fh.buyerPartyId,"
                     + PartySql.AUTHORITY_COLUMNS
                     + ", fh.price, fh.eventTime");
             FROM("FreeholdHistory fh");
@@ -20,6 +20,7 @@ public class FreeholdHistorySqlProvider {
             LEFT_OUTER_JOIN("AccountParty aap ON aap.partyId = fh.authorityPartyId");
             LEFT_OUTER_JOIN("GroupParty agp ON agp.partyId = fh.authorityPartyId");
             LEFT_OUTER_JOIN("AccountParty aga ON aga.partyId = agp.accountPartyId");
+            LEFT_OUTER_JOIN("PersonalParty bpp ON bpp.partyId = fh.buyerPartyId");
             WHERE("fh.worldGuardRegionId = #{worldGuardRegionId}");
             WHERE("fh.worldId = #{worldId}");
             if (params.get("eventType") != null) {
@@ -45,6 +46,7 @@ public class FreeholdHistorySqlProvider {
             LEFT_OUTER_JOIN("AccountParty aap ON aap.partyId = fh.authorityPartyId");
             LEFT_OUTER_JOIN("GroupParty agp ON agp.partyId = fh.authorityPartyId");
             LEFT_OUTER_JOIN("AccountParty aga ON aga.partyId = agp.accountPartyId");
+            LEFT_OUTER_JOIN("PersonalParty bpp ON bpp.partyId = fh.buyerPartyId");
             WHERE("fh.worldGuardRegionId = #{worldGuardRegionId}");
             WHERE("fh.worldId = #{worldId}");
             if (params.get("eventType") != null) {

@@ -17,7 +17,8 @@ import java.util.UUID;
  * @param realtyRegionId   FK to {@code RealtyRegion.realtyRegionId}; null once the region is deleted
  * @param regionName       the WorldGuard region id, kept for when the region is gone
  * @param worldId          the region's world
- * @param buyerId          the buying player
+ * @param buyerPartyId     FK to {@code Party.partyId}; the buying party
+ * @param placedBy         the player who bought for it
  * @param lineKind         {@code fee} or {@code proceeds}
  * @param source           what the line is for, such as a levy's name or a fee's role
  * @param recipientPartyId FK to {@code Party.partyId}; the party the line is paid to
@@ -37,7 +38,8 @@ public record SaleFeeEntity(
         @Nullable Integer realtyRegionId,
         @NotNull String regionName,
         @NotNull UUID worldId,
-        @NotNull UUID buyerId,
+        int buyerPartyId,
+        @NotNull UUID placedBy,
         @NotNull String lineKind,
         @NotNull String source,
         int recipientPartyId,

@@ -263,7 +263,8 @@ public interface MariaFreeholdContractAuctionMapper extends FreeholdContractAuct
             SELECT rr.worldGuardRegionId, rr.worldId, sca.auctioneerId, sca.startDate,
                    sca.biddingDurationSeconds, sca.paymentDurationSeconds,
                    sca.minBid, sca.minStep,
-                   (SELECT b.bidderId FROM FreeholdContractBid b
+                   (SELECT pp.playerUuid FROM FreeholdContractBid b
+                     LEFT JOIN PersonalParty pp ON pp.partyId = b.bidderPartyId
                      WHERE b.freeholdContractAuctionId = sca.freeholdContractAuctionId
                      ORDER BY b.bidPrice DESC, b.bidTime DESC LIMIT 1) AS highestBidderId,
                    (SELECT b.bidPrice FROM FreeholdContractBid b
@@ -272,7 +273,7 @@ public interface MariaFreeholdContractAuctionMapper extends FreeholdContractAuct
                    (SELECT b.bidTime FROM FreeholdContractBid b
                      WHERE b.freeholdContractAuctionId = sca.freeholdContractAuctionId
                      ORDER BY b.bidPrice DESC, b.bidTime DESC LIMIT 1) AS highestBidTime,
-                   (SELECT COUNT(DISTINCT b.bidderId) FROM FreeholdContractBid b
+                   (SELECT COUNT(DISTINCT b.bidderPartyId) FROM FreeholdContractBid b
                      WHERE b.freeholdContractAuctionId = sca.freeholdContractAuctionId) AS bidderCount,
                    DATE_ADD(COALESCE((SELECT b.bidTime FROM FreeholdContractBid b
                                        WHERE b.freeholdContractAuctionId = sca.freeholdContractAuctionId

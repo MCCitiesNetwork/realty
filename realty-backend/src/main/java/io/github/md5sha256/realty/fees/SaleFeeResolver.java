@@ -52,7 +52,7 @@ public final class SaleFeeResolver {
     }
 
     /**
-     * The fees on a sale of {@code region} to {@code buyerId} at {@code price}, as they stand now.
+     * The fees on a sale of {@code region} to {@code buyer} at {@code price}, as they stand now.
      *
      * @param ranBy the agent who ran the sale; an agent's fee applies only to a sale it ran, so
      *              {@code null} applies no agent fee
@@ -60,14 +60,16 @@ public final class SaleFeeResolver {
     public @NotNull FeeQuote resolve(@NotNull SqlSessionWrapper wrapper,
                                      @NotNull RealtyRegionEntity region,
                                      @NotNull FreeholdContractEntity freehold,
-                                     @NotNull UUID buyerId,
+                                     @NotNull Party buyer,
                                      double price,
                                      @Nullable UUID ranBy) {
         Set<String> tags = new HashSet<>();
         for (String tag : wrapper.regionTagMapper().selectTagIdsByRegionId(region.worldGuardRegionId(), region.worldId())) {
             tags.add(tag.toLowerCase(Locale.ROOT));
         }
-        int buyerPlots = wrapper.realtyRegionMapper().countRegionsByTitleHolder(buyerId);
+        Integer buyerPartyId = wrapper.partyMapper().findId(buyer);
+        int buyerPlots = buyerPartyId == null ? 0
+                : wrapper.realtyRegionMapper().countRegionsByTitleHolder(buyerPartyId);
 
         Party authority = freehold.authority();
         FeeCalculator.LevyInput levyInput = null;
@@ -87,7 +89,7 @@ public final class SaleFeeResolver {
             }
             playerFees.add(new FeeCalculator.PlayerFeeInput(FeeLine.playerFeeSource(fee.role()), recipient, fee.side(), fee.percent()));
         }
-        return FeeCalculator.quote(price, buyerId, levyInput, tags, buyerPlots, playerFees);
+        return FeeCalculator.quote(price, buyer, levyInput, tags, buyerPlots, playerFees);
     }
 
     /**
@@ -96,16 +98,18 @@ public final class SaleFeeResolver {
      *
      * @param saleKind {@code bid} or {@code offer}
      * @param saleRef  the bidId or offerId
+     * @param placedBy the player who bought for {@code buyer}
      */
     public void lockFees(@NotNull SqlSessionWrapper wrapper,
                          @NotNull String saleKind,
                          @Nullable Integer saleRef,
                          @NotNull RealtyRegionEntity region,
-                         @NotNull UUID buyerId,
+                         @NotNull Party buyer,
+                         @NotNull UUID placedBy,
                          @NotNull Party seller,
                          @NotNull FeeQuote quote) {
         insertLines(wrapper, saleKind, saleRef, region.realtyRegionId(), region.worldGuardRegionId(), region.worldId(),
-                buyerId, seller, quote, STATUS_LOCKED, null);
+                buyer, placedBy, seller, quote, STATUS_LOCKED, null);
     }
 
     /**
@@ -118,10 +122,11 @@ public final class SaleFeeResolver {
                                @Nullable Integer realtyRegionId,
                                @NotNull String regionName,
                                @NotNull UUID worldId,
-                               @NotNull UUID buyerId,
+                               @NotNull Party buyer,
+                               @NotNull UUID placedBy,
                                @NotNull Party seller,
                                @NotNull FeeQuote quote) {
-        insertLines(wrapper, saleKind, null, realtyRegionId, regionName, worldId, buyerId, seller, quote,
+        insertLines(wrapper, saleKind, null, realtyRegionId, regionName, worldId, buyer, placedBy, seller, quote,
                 STATUS_PAID, LocalDateTime.now());
     }
 
@@ -131,17 +136,19 @@ public final class SaleFeeResolver {
                                     @Nullable Integer realtyRegionId,
                                     @NotNull String regionName,
                                     @NotNull UUID worldId,
-                                    @NotNull UUID buyerId,
+                                    @NotNull Party buyer,
+                                    @NotNull UUID placedBy,
                                     @NotNull Party seller,
                                     @NotNull FeeQuote quote,
                                     @NotNull String status,
                                     @Nullable LocalDateTime completedAt) {
         // The party rows are made here, in the sale's transaction. That is safe: the sale's own
         // row lock already serializes the region.
+        int buyerPartyId = wrapper.partyMapper().findOrInsert(buyer);
         for (FeeLine line : quote.lines()) {
             int recipientPartyId = wrapper.partyMapper().findOrInsert(line.recipient());
             wrapper.saleFeeMapper().insert(new SaleFeeEntity(0, saleKind, saleRef, realtyRegionId, regionName,
-                    worldId, buyerId, LINE_FEE, line.source(), recipientPartyId, line.side(), line.percent(),
+                    worldId, buyerPartyId, placedBy, LINE_FEE, line.source(), recipientPartyId, line.side(), line.percent(),
                     line.amount(), status, completedAt, 0, null, null));
         }
         if (quote.sellerReceives() > 0) {
@@ -151,7 +158,7 @@ public final class SaleFeeResolver {
                             .divide(BigDecimal.valueOf(quote.price()), 4, RoundingMode.HALF_UP).doubleValue()
                     : 0;
             wrapper.saleFeeMapper().insert(new SaleFeeEntity(0, saleKind, saleRef, realtyRegionId, regionName,
-                    worldId, buyerId, LINE_PROCEEDS, LINE_PROCEEDS, sellerPartyId, FeeSide.SELLER, percent,
+                    worldId, buyerPartyId, placedBy, LINE_PROCEEDS, LINE_PROCEEDS, sellerPartyId, FeeSide.SELLER, percent,
                     quote.sellerReceives(), status, completedAt, 0, null, null));
         }
     }

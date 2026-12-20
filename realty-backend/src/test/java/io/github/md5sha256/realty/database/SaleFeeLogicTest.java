@@ -271,7 +271,7 @@ class SaleFeeLogicTest extends AbstractDatabaseTest {
         logic.setFee(regionId, WORLD_ID, player(TITLE_HOLDER), 3, FeeSide.SELLER, false);
 
         Assertions.assertInstanceOf(SetTitleHolderResult.Success.class,
-                logic.transferTitleHolder(regionId, WORLD_ID, null));
+                logic.transferTitleHolder(regionId, WORLD_ID, (Party) null));
 
         List<FeeListing> fees = logic.listFees(regionId, WORLD_ID);
         Assertions.assertEquals(1, fees.size());
@@ -381,7 +381,7 @@ class SaleFeeLogicTest extends AbstractDatabaseTest {
                 logic.acceptOffer(regionId, WORLD_ID, player(TITLE_HOLDER), BUYER));
         Assertions.assertInstanceOf(PayOfferResult.FullyPaid.class, payOfferConfirmed(regionId, WORLD_ID, BUYER, 500.0));
 
-        logic.finalizeOfferPurchase(regionId, WORLD_ID, BUYER);
+        logic.finalizeOfferPurchase(regionId, WORLD_ID, Party.personal(BUYER));
 
         Assertions.assertEquals(BUYER, logic.getFreeholdContract(regionId, WORLD_ID).titleHolderId());
         assertSaleCleanedUp(regionId);
@@ -395,13 +395,13 @@ class SaleFeeLogicTest extends AbstractDatabaseTest {
         Assertions.assertInstanceOf(BidResult.Success.class,
                 logic.performBid(regionId, WORLD_ID, player(BUYER), 500.0, false));
         try (SqlSessionWrapper wrapper = database.openSession()) {
-            wrapper.freeholdContractBidPaymentMapper().insertPayment(regionId, WORLD_ID, BUYER, 500.0,
+            wrapper.freeholdContractBidPaymentMapper().insertPayment(regionId, WORLD_ID, partyId(wrapper, BUYER), 500.0,
                     LocalDateTime.now().plusDays(1), 500.0);
             wrapper.session().commit();
         }
         Assertions.assertInstanceOf(PayBidResult.FullyPaid.class, payBidConfirmed(regionId, WORLD_ID, BUYER, 500.0));
 
-        logic.finalizeBidPurchase(regionId, WORLD_ID, BUYER);
+        logic.finalizeBidPurchase(regionId, WORLD_ID, Party.personal(BUYER));
 
         Assertions.assertEquals(BUYER, logic.getFreeholdContract(regionId, WORLD_ID).titleHolderId());
         assertSaleCleanedUp(regionId);

@@ -114,7 +114,7 @@ final class RegionHistoryHandler {
     private static void collectParties(@NotNull HistoryEntry entry, @NotNull List<Party> parties) {
         switch (entry) {
             case HistoryEntry.Freehold freehold -> {
-                parties.add(personal(freehold.buyerId()));
+                parties.add(freehold.buyer());
                 parties.add(freehold.authority());
             }
             case HistoryEntry.Leasehold leasehold -> {
@@ -138,7 +138,7 @@ final class RegionHistoryHandler {
         return switch (entry) {
             case HistoryEntry.Freehold freehold -> HistoryResponse.Entry.freehold(
                     freehold.eventType(), eventTime,
-                    names.ref(freehold.buyerId()), Objects.requireNonNull(names.ref(freehold.authority())),
+                    names.ref(freehold.buyer()), Objects.requireNonNull(names.ref(freehold.authority())),
                     freehold.price());
             case HistoryEntry.Leasehold leasehold -> HistoryResponse.Entry.leasehold(
                     leasehold.eventType(), eventTime,

@@ -55,12 +55,12 @@ public interface MariaActivityMapper extends ActivityMapper {
             <bind name="window" value="limit + offset" />
             SELECT * FROM (
                 (SELECT 'freehold' AS kind, fh.historyId, fh.worldGuardRegionId, fh.worldId, fh.eventType,
-                        fh.eventTime, fh.buyerId AS firstPlayerId,
+                        fh.eventTime, bpp.playerUuid AS firstPlayerId,
                         fh.price, CAST(NULL AS SIGNED) AS durationSeconds,
                         CAST(NULL AS SIGNED) AS extensionsRemaining,
                  """ + PartySql.AUTHORITY_AS_SECOND_COLUMNS + """
                  FROM FreeholdHistory fh
-                 """ + PartySql.AUTHORITY_JOINS_HISTORY + """
+                 """ + PartySql.AUTHORITY_JOINS_HISTORY + PartySql.BUYER_PLAYER_JOIN_HISTORY + """
                  WHERE fh.eventType IN
                  <foreach item="t" collection="eventTypes" open="(" separator="," close=")">#{t}</foreach>
                  <if test="worldId != null">AND fh.worldId = #{worldId}</if>

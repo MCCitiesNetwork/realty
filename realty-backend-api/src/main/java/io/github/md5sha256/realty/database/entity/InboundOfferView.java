@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.database.entity;
 
+import io.github.md5sha256.realty.api.Party;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -11,7 +12,8 @@ import java.util.UUID;
  *
  * @param worldGuardRegionId WG region ID (from RealtyRegion)
  * @param worldId            World UUID (from RealtyRegion)
- * @param offererId          UUID of the player who placed the offer
+ * @param offerer            Party that made the offer
+ * @param placedBy           Player who placed it for that party
  * @param offerPrice         Offered price
  * @param offerTime          When the offer was placed
  * @param currentPayment     Amount paid so far (null if not yet accepted)
@@ -20,7 +22,8 @@ import java.util.UUID;
 public record InboundOfferView(
         @NotNull String worldGuardRegionId,
         @NotNull UUID worldId,
-        @NotNull UUID offererId,
+        @NotNull Party offerer,
+        @NotNull UUID placedBy,
         double offerPrice,
         @NotNull LocalDateTime offerTime,
         @Nullable Double currentPayment,
