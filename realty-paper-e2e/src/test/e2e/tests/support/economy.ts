@@ -110,3 +110,20 @@ export async function spacedFirm(server: ServerWrapper, player: PlayerWrapper, n
 export async function group(server: ServerWrapper, name: string): Promise<void> {
     console.log(`lp creategroup ${name}: ${(await server.execute(`lp creategroup ${name}`)).trim()}`);
 }
+
+/** The ids of a firm and of its first account, once Business has stored them. */
+export async function firmOf(name: string): Promise<{ firmId: number; accountId: number }> {
+    const db = await treasury();
+    try {
+        let row: any;
+        await waitUntil(async () => {
+            const [rows] = await db.query<any[]>(
+                'SELECT firm_id, default_account_id FROM firm WHERE display_name = ?', [name]);
+            row = rows[0];
+            return row?.default_account_id != null;
+        }, { timeout: 10000, interval: 250, message: `Business never stored the firm ${name}` });
+        return { firmId: row.firm_id, accountId: row.default_account_id };
+    } finally {
+        await db.end();
+    }
+}

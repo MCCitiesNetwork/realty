@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { test, expect, waitUntil } from '@plugwright/runner';
-import mysql from 'mysql2/promise';
+import { test, expect } from '@plugwright/runner';
+import { firmOf } from './support/economy.js';
 import { realtyReady, rte, settled } from './support/realty.js';
 
 /*
@@ -11,23 +11,6 @@ import { realtyReady, rte, settled } from './support/realty.js';
  */
 
 const RUN = Date.now().toString(36).slice(-5);
-
-async function firmOf(name: string): Promise<{ firmId: number; accountId: number }> {
-    const db = await mysql.createConnection(
-        { host: '127.0.0.1', port: 3317, user: 'root', password: 'root', database: 'treasury' });
-    try {
-        let row: any;
-        await waitUntil(async () => {
-            const [rows] = await db.query<any[]>(
-                'SELECT firm_id, default_account_id FROM firm WHERE display_name = ?', [name]);
-            row = rows[0];
-            return row?.default_account_id != null;
-        }, { timeout: 10000, interval: 250, message: `Business never stored the firm ${name}` });
-        return { firmId: row.firm_id, accountId: row.default_account_id };
-    } finally {
-        await db.end();
-    }
-}
 
 test('Realty reads a firm\'s proprietor and staff from Business', async ({ server, player }) => {
     await realtyReady(server);

@@ -7,7 +7,10 @@ import com.minecraftcitiesnetwork.pluginInfrastructure.modules.ModuleLoader;
 import com.minecraftcitiesnetwork.pluginInfrastructure.util.DateFormatter;
 import com.sk89q.worldguard.WorldGuard;
 import com.sk89q.worldguard.protection.regions.RegionContainer;
+import io.github.md5sha256.realty.access.AccessNames;
 import io.github.md5sha256.realty.access.AccessSources;
+import io.github.md5sha256.realty.access.PlotAccessEditor;
+import io.github.md5sha256.realty.access.PlotAccessResolver;
 import io.github.md5sha256.realty.access.PlotAccessSync;
 import io.github.md5sha256.realty.access.TitleOwners;
 import io.github.md5sha256.realty.api.ChunkSignBatcher;
@@ -35,7 +38,6 @@ import io.github.md5sha256.realty.api.event.OfferPaymentExpiredEvent;
 import io.github.md5sha256.realty.api.event.RealtyNotificationEvent;
 import io.github.md5sha256.realty.auth.ActorContexts;
 import io.github.md5sha256.realty.auth.RegionRights;
-import io.github.md5sha256.realty.command.AddCommand;
 import io.github.md5sha256.realty.command.AgentInviteAcceptCommand;
 import io.github.md5sha256.realty.command.AgentInviteCommand;
 import io.github.md5sha256.realty.command.AgentInviteRejectCommand;
@@ -58,11 +60,11 @@ import io.github.md5sha256.realty.command.ListCommand;
 import io.github.md5sha256.realty.command.ModifyCommandGroup;
 import io.github.md5sha256.realty.command.ModuleCommandGroup;
 import io.github.md5sha256.realty.command.OfferCommandGroup;
+import io.github.md5sha256.realty.command.PlotAccessCommandGroup;
 import io.github.md5sha256.realty.command.RedefineCommand;
 import io.github.md5sha256.realty.command.RedefineReplies;
 import io.github.md5sha256.realty.command.RegisterCommand;
 import io.github.md5sha256.realty.command.ReloadCommand;
-import io.github.md5sha256.realty.command.RemoveCommand;
 import io.github.md5sha256.realty.command.RenameCommand;
 import io.github.md5sha256.realty.command.RentCommand;
 import io.github.md5sha256.realty.command.RentableCommand;
@@ -1196,9 +1198,15 @@ public final class Realty extends JavaPlugin {
         SuggestionProvider<Source> partySuggestions = partyNameSuggestions.parties();
         SetRouter setRouter = new SetRouter(paperApi, this.actorContexts, messageContainer, executorState,
                 getLogger());
+        AccessNames accessNames = new AccessNames(this.firmStaff, this.partyNames::accountName);
         List<CustomCommandBean> commands = List.of(
                 new VersionCommand(version),
-                new AddCommand(getServer(), regionRights, executorState, messageContainer),
+                new PlotAccessCommandGroup(regionRights,
+                        new PlotAccessResolver(this.partyResolver, this.firmLookup, this.firmStaff),
+                        new PlotAccessEditor(this.logic, this.plotAccessSync,
+                                () -> new AccessSources(this.titleOwners, this.firmStaff), this.paperApi,
+                                executorState.dbExec(), executorState.mainThreadExec()),
+                        accessNames, partySuggestions, executorState, messageContainer),
                 new AgentInviteCommand(getServer(), paperApi, this.actorContexts, regionRights, executorState, messageContainer,
                         this.eventDispatch, this.partyNames),
                 new AgentInviteAcceptCommand(paperApi, this.actorContexts, executorState, messageContainer,
@@ -1236,6 +1244,8 @@ public final class Realty extends JavaPlugin {
                         this.realtyTags,
                         messageContainer,
                         this.partyNames,
+                        this.logic,
+                        accessNames,
                         getLogger()),
                 new ListCommand(paperApi, this.partyResolver, partySuggestions, executorState,
                         messageContainer, this.partyNames),
@@ -1280,7 +1290,6 @@ public final class Realty extends JavaPlugin {
                     performReload();
                     return null;
                 }, messageContainer),
-                new RemoveCommand(getServer(), regionRights, executorState, messageContainer),
                 new SignCommand(getServer(), paperApi, this.actorContexts, executorState, messageContainer),
                 new TeleportCommand(getServer(), getLogger(), paperApi, this.settings, messageContainer, safeLocationFinder),
                 new SubregionCommandGroup(subregionWand, subregionWandManager, subregionDialog,

@@ -66,6 +66,12 @@ add:
     check-permissions-error: 'Failed to check permissions: <error>'
     no-permission: <prefix> You do not have permission to add players to this region.
     success: <prefix> You have added <green><target></green> to region <yellow><region>.</yellow>
+    success-staff: '<prefix> Added all staff of <green><firm></green> to <yellow><region></yellow>.'
+    success-role: '<prefix> Added <green><firm></green>''s <green><role></green> role to <yellow><region></yellow>.'
+    success-government: '<prefix> Added everyone on the <green><account></green> account to <yellow><region></yellow>.'
+    success-group: '<prefix> Added the permission group <green><group></green> to <yellow><region></yellow>.'
+    already-added: '<prefix> <yellow><target></yellow> already has access to <yellow><region></yellow>.'
+    not-registered: '<prefix> <red>Only players and groups can be added here: <yellow><region></yellow> is not registered with Realty.'
 agent-invite:
     success: <prefix> You have <green>successfully invited <player></green> as an
         agent for region <yellow><region>.</yellow>
@@ -334,10 +340,10 @@ help:
     - <prefix> Ownership
     - <dark_grey>►</dark_grey> <green>/realty buy <region></green> <grey>- Buy a region
         at the listed price</grey>
-    - <dark_grey>►</dark_grey> <green>/realty add <player> <region> [--group]</green> <grey>-
-        Add a player, or with --group a permission group, to a region</grey>
-    - <dark_grey>►</dark_grey> <green>/realty remove <player> <region> [--group]</green> <grey>-
-        Remove a player, or with --group a permission group, from a region</grey>
+    - <dark_grey>►</dark_grey> <green>/realty add <name> <region></green> <grey>-
+        Let a player, firm (bus:Acme), role (bus:Acme/Architect) or group (grp:name) build on a region</grey>
+    - <dark_grey>►</dark_grey> <green>/realty remove <name> <region></green> <grey>-
+        Remove a player, firm, role or group from a region</grey>
     basics:
     - <prefix> Basic Commands
     - <dark_grey>►</dark_grey> <green>/realty help</green> <grey>- Show help categories</grey>
@@ -357,10 +363,10 @@ help:
         a lease to end after notice</grey>
     - <dark_grey>►</dark_grey> <green>/realty terminate cancel <region></green> <grey>-
         Cancel a scheduled termination</grey>
-    - <dark_grey>►</dark_grey> <green>/realty add <player> <region> [--group]</green> <grey>-
-        Add a player, or with --group a permission group, to a region</grey>
-    - <dark_grey>►</dark_grey> <green>/realty remove <player> <region> [--group]</green> <grey>-
-        Remove a player, or with --group a permission group, from a region</grey>
+    - <dark_grey>►</dark_grey> <green>/realty add <name> <region></green> <grey>-
+        Let a player, firm (bus:Acme), role (bus:Acme/Architect) or group (grp:name) build on a region</grey>
+    - <dark_grey>►</dark_grey> <green>/realty remove <name> <region></green> <grey>-
+        Remove a player, firm, role or group from a region</grey>
     offers:
     - <prefix> Offer Commands
     - <dark_grey>►</dark_grey> <yellow>/realty offer send <price> <region></yellow>
@@ -576,6 +582,12 @@ remove:
     no-permission: <prefix> You do not have permission to remove players from this
         region!
     success: <prefix> You have <red>removed <target></red> from region <yellow><region>!</yellow>
+    success-staff: '<prefix> Removed all staff of <red><firm></red> from <yellow><region></yellow>.'
+    success-role: '<prefix> Removed <red><firm></red>''s <red><role></red> role from <yellow><region></yellow>.'
+    success-government: '<prefix> Removed everyone on the <red><account></red> account from <yellow><region></yellow>.'
+    success-group: '<prefix> Removed the permission group <red><group></red> from <yellow><region></yellow>.'
+    not-found: '<prefix> <red><yellow><target></yellow> has no access to <yellow><region></yellow> to remove.'
+    held-through-entry: '<prefix> <red><yellow><player></yellow> has access through <yellow><entry></yellow>. Remove that entry, or change their role in the firm.'
 set-authority:
     success: <prefix> Authority for region <yellow><region></yellow> set to <green><authority>.</green>
     no-freehold-contract: <prefix> Region <yellow><region></yellow> does not have

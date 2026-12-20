@@ -150,7 +150,8 @@ public final class RealtyE2EPlugin extends JavaPlugin implements Listener {
                         Integer.parseInt(args[4]));
                 case "delete" -> deleteRegion(args[1]);
                 case "firm" -> createFirm(UUID.fromString(args[1]), String.join(" ", List.of(args).subList(2, args.length)));
-                case "hire" -> hire(Integer.parseInt(args[1]), UUID.fromString(args[2]), UUID.fromString(args[3]));
+                case "hire" -> changeStaff("hire", "hired", args);
+                case "fire" -> changeStaff("fire", "fired", args);
                 case "firmstaff" -> firmStaff(Integer.parseInt(args[1]));
                 case "await" -> {
                     CompletableFuture<String> work = pending.get(args[1]);
@@ -166,6 +167,8 @@ public final class RealtyE2EPlugin extends JavaPlugin implements Listener {
                 case "chunkloads" -> "chunkloads=" + chunkLoads + " ticks=" + ticksWithLoads;
                 case "people" -> people(args[1]);
                 case "world" -> "world=" + world().getUID();
+                case "block" -> "block=" + world().getBlockAt(Integer.parseInt(args[1]), Integer.parseInt(args[2]),
+                        Integer.parseInt(args[3])).getType();
                 case "floor" -> floor(Integer.parseInt(args[1]), Integer.parseInt(args[2]), Integer.parseInt(args[3]));
                 default -> "unknown subcommand " + args[0];
             };
@@ -218,9 +221,15 @@ public final class RealtyE2EPlugin extends JavaPlugin implements Listener {
             }));
         }
 
-        /** Hires through Business's API, by reflection as {@link #createFirm} does, and off the main thread. */
-        private @NotNull String hire(int firmId, @NotNull UUID player, @NotNull UUID actor) {
-            return track("hire:" + player, CompletableFuture.supplyAsync(() -> {
+        /**
+         * Calls Business's {@code hire} or {@code fire} with the firm, the player and who does it, by
+         * reflection as {@link #createFirm} does, and off the main thread.
+         */
+        private @NotNull String changeStaff(@NotNull String method, @NotNull String done, @NotNull String[] args) {
+            int firmId = Integer.parseInt(args[1]);
+            UUID player = UUID.fromString(args[2]);
+            UUID actor = UUID.fromString(args[3]);
+            return track(method + ":" + player, CompletableFuture.supplyAsync(() -> {
                 try {
                     Class<?> apiType = getServer().getServicesManager().getKnownServices().stream()
                             .filter(type -> type.getName().equals("io.paradaux.business.api.BusinessApi"))
@@ -228,9 +237,9 @@ public final class RealtyE2EPlugin extends JavaPlugin implements Listener {
                             .orElseThrow(() -> new IllegalStateException("Business is not installed"));
                     Object api = getServer().getServicesManager().load(apiType);
                     Method staff = apiType.getMethod("staff");
-                    staff.getReturnType().getMethod("hire", int.class, UUID.class, UUID.class)
+                    staff.getReturnType().getMethod(method, int.class, UUID.class, UUID.class)
                             .invoke(staff.invoke(api), firmId, player, actor);
-                    return "hired";
+                    return done;
                 } catch (InvocationTargetException ex) {
                     return "failed: " + ex.getCause();
                 } catch (ReflectiveOperationException ex) {

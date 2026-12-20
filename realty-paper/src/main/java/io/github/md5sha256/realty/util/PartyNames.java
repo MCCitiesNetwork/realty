@@ -57,8 +57,8 @@ public final class PartyNames {
         return groupName + " (" + PartyType.GROUP.typeName() + ")";
     }
 
-    private @NotNull String accountName(int accountId) {
-        // An account Treasury no longer knows, or one without a display name, is shown by its id.
+    /** An account's name in Treasury, or {@code #<id>} when Treasury no longer knows it or it has none. */
+    public @NotNull String accountName(int accountId) {
         String name = accountNames.get(accountId, this::lookUp);
         return name != null && !name.isBlank() ? name : "#" + accountId;
     }

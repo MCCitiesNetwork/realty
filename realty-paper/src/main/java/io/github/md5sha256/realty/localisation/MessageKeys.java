@@ -68,6 +68,12 @@ public final class MessageKeys {
     public static final String ADD_CHECK_PERMISSIONS_ERROR = "add.check-permissions-error";
     public static final String ADD_NO_PERMISSION = "add.no-permission";
     public static final String ADD_SUCCESS = "add.success";
+    public static final String ADD_SUCCESS_STAFF = "add.success-staff";
+    public static final String ADD_SUCCESS_ROLE = "add.success-role";
+    public static final String ADD_SUCCESS_GOVERNMENT = "add.success-government";
+    public static final String ADD_SUCCESS_GROUP = "add.success-group";
+    public static final String ADD_ALREADY_ADDED = "add.already-added";
+    public static final String ADD_NOT_REGISTERED = "add.not-registered";
 
     // agent-invite
     public static final String AGENT_INVITE_SUCCESS = "agent-invite.success";
@@ -355,6 +361,12 @@ public final class MessageKeys {
     public static final String REMOVE_CHECK_PERMISSIONS_ERROR = "remove.check-permissions-error";
     public static final String REMOVE_NO_PERMISSION = "remove.no-permission";
     public static final String REMOVE_SUCCESS = "remove.success";
+    public static final String REMOVE_SUCCESS_STAFF = "remove.success-staff";
+    public static final String REMOVE_SUCCESS_ROLE = "remove.success-role";
+    public static final String REMOVE_SUCCESS_GOVERNMENT = "remove.success-government";
+    public static final String REMOVE_SUCCESS_GROUP = "remove.success-group";
+    public static final String REMOVE_NOT_FOUND = "remove.not-found";
+    public static final String REMOVE_HELD_THROUGH_ENTRY = "remove.held-through-entry";
 
     // extend
     public static final String EXTEND_SUCCESS = "extend.success";
