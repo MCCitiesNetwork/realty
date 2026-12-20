@@ -747,9 +747,17 @@ public interface RealtyPaperApi {
 
     // --- Agent ---
 
+    /** @param inviter who invites: the titleholder, or an authorizer of the account or group that is */
     @NotNull CompletableFuture<RealtyBackend.InviteAgentResult> inviteAgent(
             @NotNull String regionId, @NotNull UUID worldId,
-            @NotNull UUID inviterId, @NotNull ActorContext invitee, boolean bypassConflict);
+            @NotNull ActorContext inviter, @NotNull ActorContext invitee, boolean bypassConflict);
+
+    /** {@link #inviteAgent(String, UUID, ActorContext, ActorContext, boolean)} by a player acting for themselves. */
+    default @NotNull CompletableFuture<RealtyBackend.InviteAgentResult> inviteAgent(
+            @NotNull String regionId, @NotNull UUID worldId,
+            @NotNull UUID inviterId, @NotNull ActorContext invitee, boolean bypassConflict) {
+        return inviteAgent(regionId, worldId, ActorContext.player(inviterId, false), invitee, bypassConflict);
+    }
 
     @NotNull CompletableFuture<RealtyBackend.AcceptAgentInviteResult> acceptAgentInvite(
             @NotNull String regionId, @NotNull UUID worldId,
@@ -786,11 +794,19 @@ public interface RealtyPaperApi {
     @Deprecated
     default @NotNull CompletableFuture<RealtyBackend.CancelAuctionResult> cancelAuction(
             @NotNull String regionId, @NotNull UUID worldId) {
-        return cancelAuction(regionId, worldId, null);
+        return cancelAuction(regionId, worldId, (UUID) null);
     }
 
     /**
-     * Cancels the region's auction and refunds its bidders. Fires
+     * Cancels the region's auction if the actor runs the freehold's sales, and refunds its bidders:
+     * see {@link RealtyBackend#cancelAuction(String, UUID, ActorContext)}. Fires
+     * {@link io.github.md5sha256.realty.api.event.AuctionCancelledEvent} when it was cancelled.
+     */
+    @NotNull CompletableFuture<RealtyBackend.CancelAuctionResult> cancelAuction(
+            @NotNull String regionId, @NotNull UUID worldId, @NotNull ActorContext ctx);
+
+    /**
+     * Cancels the region's auction and refunds its bidders, checking nobody's right to. Fires
      * {@link io.github.md5sha256.realty.api.event.AuctionCancelledEvent} when there was one.
      *
      * @param actorId the player who cancelled it, or null for the console or a plugin

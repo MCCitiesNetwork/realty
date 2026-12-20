@@ -135,6 +135,7 @@ public final class MessageKeys {
 
     // cancel-auction
     public static final String CANCEL_AUCTION_NO_AUCTION = "cancel-auction.no-auction";
+    public static final String CANCEL_AUCTION_NO_PERMISSION = "cancel-auction.no-permission";
     public static final String CANCEL_AUCTION_SUCCESS = "cancel-auction.success";
     public static final String CANCEL_AUCTION_ERROR = "cancel-auction.error";
 

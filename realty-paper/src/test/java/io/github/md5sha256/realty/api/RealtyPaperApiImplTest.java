@@ -2058,7 +2058,7 @@ class RealtyPaperApiImplTest {
         @DisplayName("cancelling an auction rewrites the flags and updates signs")
         void cancelShowsTheRegionWithoutTheAuction() {
             when(realtyApi.cancelAuction(REGION_ID, WORLD_ID))
-                    .thenReturn(new RealtyBackend.CancelAuctionResult(1, List.of()));
+                    .thenReturn(new RealtyBackend.CancelAuctionResult(1, List.of(), false));
             storedStateIs(RegionState.SOLD, STORED);
 
             api.cancelAuction(REGION_ID, WORLD_ID, BUYER_ID).join();
@@ -2149,9 +2149,9 @@ class RealtyPaperApiImplTest {
             UUID bidderId = UUID.randomUUID();
             RealtyBackend.Placed bidder = new RealtyBackend.Placed(Party.personal(bidderId), bidderId);
             when(realtyApi.cancelAuction(REGION_ID, WORLD_ID))
-                    .thenReturn(new RealtyBackend.CancelAuctionResult(1, List.of(bidder)));
+                    .thenReturn(new RealtyBackend.CancelAuctionResult(1, List.of(bidder), false));
 
-            api.cancelAuction(REGION_ID, WORLD_ID, null).join();
+            api.cancelAuction(REGION_ID, WORLD_ID, (UUID) null).join();
 
             AuctionCancelledEvent cancelled = fired(AuctionCancelledEvent.class);
             Assertions.assertTrue(cancelled.getActorId().isEmpty());
@@ -2161,7 +2161,7 @@ class RealtyPaperApiImplTest {
         @Test
         void cancelWithNoAuctionFiresNothing() {
             when(realtyApi.cancelAuction(REGION_ID, WORLD_ID))
-                    .thenReturn(new RealtyBackend.CancelAuctionResult(0, List.of()));
+                    .thenReturn(new RealtyBackend.CancelAuctionResult(0, List.of(), false));
 
             api.cancelAuction(REGION_ID, WORLD_ID, BUYER_ID).join();
 

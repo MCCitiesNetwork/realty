@@ -2244,9 +2244,9 @@ public class RealtyPaperApiImpl implements RealtyPaperApi {
     @Override
     public @NotNull CompletableFuture<RealtyBackend.InviteAgentResult> inviteAgent(
             @NotNull String regionId, @NotNull UUID worldId,
-            @NotNull UUID inviterId, @NotNull ActorContext invitee, boolean bypassConflict) {
+            @NotNull ActorContext inviter, @NotNull ActorContext invitee, boolean bypassConflict) {
         return CompletableFuture.supplyAsync(
-                () -> realtyApi.inviteAgent(regionId, worldId, inviterId, invitee, bypassConflict),
+                () -> realtyApi.inviteAgent(regionId, worldId, inviter, invitee, bypassConflict),
                 executorState.dbExec());
     }
 
@@ -2365,9 +2365,22 @@ public class RealtyPaperApiImpl implements RealtyPaperApi {
     @Override
     public @NotNull CompletableFuture<RealtyBackend.CancelAuctionResult> cancelAuction(
             @NotNull String regionId, @NotNull UUID worldId, @Nullable UUID actorId) {
+        return cancelAuction(regionId, worldId, actorId, () -> realtyApi.cancelAuction(regionId, worldId));
+    }
+
+    @Override
+    public @NotNull CompletableFuture<RealtyBackend.CancelAuctionResult> cancelAuction(
+            @NotNull String regionId, @NotNull UUID worldId, @NotNull ActorContext ctx) {
+        return cancelAuction(regionId, worldId, ctx.player(),
+                () -> realtyApi.cancelAuction(regionId, worldId, ctx));
+    }
+
+    private @NotNull CompletableFuture<RealtyBackend.CancelAuctionResult> cancelAuction(
+            @NotNull String regionId, @NotNull UUID worldId, @Nullable UUID actorId,
+            @NotNull Supplier<RealtyBackend.CancelAuctionResult> cancel) {
         return thenFire(regionId, worldId,
                 () -> {
-                    RealtyBackend.CancelAuctionResult result = realtyApi.cancelAuction(regionId, worldId);
+                    RealtyBackend.CancelAuctionResult result = cancel.get();
                     return shown(result, result.deleted() > 0, regionId, worldId);
                 },
                 (region, shown) -> {

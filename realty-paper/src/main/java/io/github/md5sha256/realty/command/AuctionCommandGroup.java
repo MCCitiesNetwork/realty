@@ -1,6 +1,7 @@
 package io.github.md5sha256.realty.command;
 
 import com.minecraftcitiesnetwork.pluginInfrastructure.util.DateFormatter;
+import io.github.md5sha256.realty.api.ActorContext;
 import io.github.md5sha256.realty.api.CurrencyFormatter;
 import io.github.md5sha256.realty.api.DurationFormatter;
 import io.github.md5sha256.realty.api.ExecutorState;
@@ -214,8 +215,21 @@ public record AuctionCommandGroup(
             return;
         }
         String regionId = region.region().getId();
-        UUID cancellerId = sender instanceof Player player ? player.getUniqueId() : null;
-        api.cancelAuction(regionId, region.world().getUID(), cancellerId).thenAccept(result -> {
+        CompletableFuture<ActorContext> canceller;
+        if (sender instanceof Player player) {
+            boolean bypass = player.hasPermission("realty.command.auction.cancel.others");
+            canceller = CompletableFuture.supplyAsync(() -> actors.forRegion(player, bypass, region),
+                    executorState.dbExec());
+        } else {
+            canceller = CompletableFuture.completedFuture(ActorContext.console());
+        }
+        canceller.thenComposeAsync(actor -> api.cancelAuction(regionId, region.world().getUID(), actor),
+                executorState.mainThreadExec()).thenAccept(result -> {
+            if (result.notAuthorized()) {
+                sender.sendMessage(messages.messageFor(MessageKeys.CANCEL_AUCTION_NO_PERMISSION,
+                        Placeholder.unparsed("region", regionId)));
+                return;
+            }
             if (result.deleted() == 0) {
                 sender.sendMessage(messages.messageFor(MessageKeys.CANCEL_AUCTION_NO_AUCTION));
                 return;

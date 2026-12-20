@@ -132,6 +132,7 @@ bid:
     error: '<prefix> Failed to perform bid: <error>'
 cancel-auction:
     no-auction: <prefix> That region is not currently up for auction!
+    no-permission: <prefix> You do not run the sale of <gold><region></gold>.
     success: <prefix> You have <red>cancelled the auction</red> for region <gold><region>.</gold>
     error: '<prefix> Failed to cancel auction: <error>'
 create-rental:

@@ -95,7 +95,7 @@ public final class ActorContexts {
         return new ActorContext(playerId, manages, reassigns, bypass);
     }
 
-    /** Candidates: the landlord and the authority of the region, plus {@code extra}. */
+    /** Candidates: the landlord, the authority and the titleholder of the region, plus {@code extra}. */
     public @NotNull ActorContext forRegion(@NotNull OfflinePlayer player, boolean bypass,
                                            @NotNull WorldGuardRegion region, @NotNull Party... extra) {
         String regionId = region.region().getId();
@@ -108,6 +108,7 @@ public final class ActorContexts {
         FreeholdContractEntity freehold = this.backend.getFreeholdContract(regionId, worldId);
         if (freehold != null) {
             candidates.add(freehold.authority());
+            freehold.titleHolder().ifPresent(candidates::add);
         }
         candidates.addAll(Arrays.asList(extra));
         return of(player, bypass, candidates);

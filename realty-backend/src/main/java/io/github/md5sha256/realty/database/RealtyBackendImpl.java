@@ -207,9 +207,10 @@ public class RealtyBackendImpl implements RealtyBackend {
     @Override
     public @NotNull InviteAgentResult inviteAgent(@NotNull String worldGuardRegionId,
                                                    @NotNull UUID worldId,
-                                                   @NotNull UUID inviterId,
+                                                   @NotNull ActorContext inviter,
                                                    @NotNull ActorContext invitee,
                                                    boolean bypassConflict) {
+        UUID inviterId = inviter.requirePlayer();
         UUID inviteeId = invitee.requirePlayer();
         try (SqlSessionWrapper wrapper = database.openSession();
              SqlSession session = wrapper.session()) {
@@ -218,13 +219,14 @@ public class RealtyBackendImpl implements RealtyBackend {
             if (freehold == null) {
                 return new InviteAgentResult.NoFreeholdContract();
             }
-            if (!inviterId.equals(freehold.titleHolderId())) {
+            if (freehold.titleHolder().filter(inviter.reassigns()::contains).isEmpty()) {
                 return new InviteAgentResult.NotTitleHolder();
             }
             if (inviteeId.equals(freehold.titleHolderId())) {
                 return new InviteAgentResult.IsTitleHolder();
             }
-            if (conflictsWithAuthority(freehold.authority(), invitee, bypassConflict)) {
+            if (conflictsWithAuthority(freehold.authority(), Party.personal(inviteeId), invitee,
+                    bypassConflict)) {
                 return new InviteAgentResult.IsAuthority();
             }
             if (wrapper.freeholdContractSanctionedAuctioneerMapper()
@@ -270,7 +272,8 @@ public class RealtyBackendImpl implements RealtyBackend {
             if (freehold == null) {
                 return new AcceptAgentInviteResult.NotFound();
             }
-            if (conflictsWithAuthority(freehold.authority(), invitee, bypassConflict)) {
+            if (conflictsWithAuthority(freehold.authority(), Party.personal(inviteeId), invitee,
+                    bypassConflict)) {
                 return new AcceptAgentInviteResult.IsAuthority();
             }
             wrapper.freeholdContractAgentInviteMapper()
@@ -344,7 +347,8 @@ public class RealtyBackendImpl implements RealtyBackend {
             if (wrapper.freeholdContractOfferMapper().existsByRegion(worldGuardRegionId, worldId)) {
                 return new CreateAuctionResult.OffersExist();
             }
-            if (!actsForFreehold(wrapper, freehold, worldGuardRegionId, worldId, ctx)) {
+            if (!actsForFreehold(wrapper, freehold, worldGuardRegionId, worldId, ctx,
+                    ctx.reassigns())) {
                 return new CreateAuctionResult.NotSanctioned();
             }
             wrapper.freeholdContractAuctionMapper().createAuction(
@@ -392,18 +396,24 @@ public class RealtyBackendImpl implements RealtyBackend {
     }
 
     @Override
-    public @NotNull CancelAuctionResult cancelAuction(@NotNull String worldGuardRegionId, @NotNull UUID worldId) {
+    public @NotNull CancelAuctionResult cancelAuction(@NotNull String worldGuardRegionId, @NotNull UUID worldId,
+                                                      @NotNull ActorContext ctx) {
         try (SqlSessionWrapper wrapper = database.openSession()) {
             // The freehold first, as payBid takes it, so an instalment cannot commit between the
             // payment being read below and its row being deleted with the auction.
-            wrapper.freeholdContractMapper().selectByRegionForUpdate(worldGuardRegionId, worldId);
+            FreeholdContractEntity freehold = wrapper.freeholdContractMapper()
+                    .selectByRegionForUpdate(worldGuardRegionId, worldId);
             // Lock the active auction row first so a concurrent bid or settlement
             // (possibly in another process) cannot interleave with the cancel.
             FreeholdContractAuctionEntity auction = wrapper.freeholdContractAuctionMapper()
                     .selectActiveByRegionForUpdate(worldGuardRegionId, worldId);
             if (auction == null) {
                 wrapper.session().commit();
-                return new CancelAuctionResult(0, List.of());
+                return new CancelAuctionResult(0, List.of(), false);
+            }
+            if (!ctx.bypass() && (freehold == null || !actsForFreehold(wrapper, freehold, worldGuardRegionId, worldId,
+                    ctx, ctx.manages()))) {
+                return new CancelAuctionResult(0, List.of(), true);
             }
             List<Placed> bidders = wrapper.freeholdContractBidMapper()
                     .selectDistinctBidders(worldGuardRegionId, worldId).stream()
@@ -425,7 +435,7 @@ public class RealtyBackendImpl implements RealtyBackend {
             }
             int deleted = wrapper.freeholdContractAuctionMapper().deleteActiveAuctionByRegion(worldGuardRegionId, worldId);
             wrapper.session().commit();
-            return new CancelAuctionResult(deleted, bidders);
+            return new CancelAuctionResult(deleted, bidders, false);
         }
     }
 
@@ -467,8 +477,8 @@ public class RealtyBackendImpl implements RealtyBackend {
                 return new BidResult.BiddingClosed();
             }
             FreeholdContractEntity freehold = wrapper.freeholdContractMapper().selectByRegion(worldGuardRegionId, worldId);
-            if (freehold != null && (conflictsWithAuthority(freehold.authority(), bidder, bypassConflict)
-                    || bidderParty.equals(freehold.titleHolderParty())
+            if (freehold != null && (conflictsWithAuthority(freehold.authority(), bidderParty, bidder, bypassConflict)
+                    || conflictsWithTitleholder(freehold, bidderParty, bidder, bypassConflict)
                     || bidderId.equals(auction.auctioneerId()))) {
                 return new BidResult.IsOwner();
             }
@@ -601,6 +611,24 @@ public class RealtyBackendImpl implements RealtyBackend {
     }
 
     /**
+     * Whether the actor may dispose of the freehold: price it, or hand its title on. An account's
+     * members only manage its land; this takes an authorizer. While the freehold has no title holder,
+     * any manager of its authority may.
+     */
+    private static boolean mayDispose(@NotNull FreeholdContractEntity freehold, @NotNull ActorContext ctx) {
+        Party titleHolder = freehold.titleHolderParty();
+        return titleHolder != null ? ctx.mayReassign(titleHolder) : ctx.mayManage(freehold.authority());
+    }
+
+    /**
+     * Whether the actor may give a title to {@code newHolder}. An account or group takes it only from
+     * someone who manages it, so that nobody can load a firm with land it must pay tax on.
+     */
+    private static boolean mayGiveTo(@Nullable Party newHolder, @NotNull ActorContext ctx) {
+        return newHolder == null || newHolder instanceof Party.Personal || ctx.mayManage(newHolder);
+    }
+
+    /**
      * The authority condition for a guarded freehold write: while the freehold has no title holder
      * the authority is the one who acts for it, so it must still be the authority that was checked.
      * A title holder's authority to act does not depend on the authority, and a bypassing actor
@@ -625,7 +653,7 @@ public class RealtyBackendImpl implements RealtyBackend {
             FreeholdContractMapper freeholdMapper = wrapper.freeholdContractMapper();
             FreeholdContractEntity freehold = freeholdMapper.selectByRegion(worldGuardRegionId, worldId);
             if (freehold != null) {
-                if (!ctx.mayManage(freeholdHolder(freehold))) {
+                if (!mayDispose(freehold, ctx)) {
                     return new SetPriceResult.NotAuthorized();
                 }
                 if (wrapper.freeholdContractAuctionMapper().existsByRegion(worldGuardRegionId, worldId)) {
@@ -918,7 +946,7 @@ public class RealtyBackendImpl implements RealtyBackend {
             if (freehold == null) {
                 return new SetTitleHolderResult.NoFreeholdContract();
             }
-            if (!ctx.mayManage(freeholdHolder(freehold))) {
+            if (!mayDispose(freehold, ctx) || !mayGiveTo(titleHolder, ctx)) {
                 return new SetTitleHolderResult.NotAuthorized();
             }
             Party previousTitleHolder = freehold.titleHolderParty();
@@ -975,13 +1003,17 @@ public class RealtyBackendImpl implements RealtyBackend {
     @Override
     public @NotNull SetTitleHolderResult transferTitleHolder(@NotNull String worldGuardRegionId,
                                                               @NotNull UUID worldId,
-                                                              @Nullable Party titleHolder) {
+                                                              @Nullable Party titleHolder,
+                                                              @NotNull ActorContext ctx) {
         Integer newPartyId = titleHolder == null ? null : partyIdCreatingIfAbsent(titleHolder);
         try (SqlSessionWrapper wrapper = database.openSession()) {
             FreeholdContractMapper freeholdMapper = wrapper.freeholdContractMapper();
             FreeholdContractEntity freehold = freeholdMapper.selectByRegionForUpdate(worldGuardRegionId, worldId);
             if (freehold == null) {
                 return new SetTitleHolderResult.NoFreeholdContract();
+            }
+            if (!mayDispose(freehold, ctx) || !mayGiveTo(titleHolder, ctx)) {
+                return new SetTitleHolderResult.NotAuthorized();
             }
             Party previousTitleHolder = freehold.titleHolderParty();
             if (titleHolder != null && titleHolder.equals(previousTitleHolder)) {
@@ -1108,10 +1140,10 @@ public class RealtyBackendImpl implements RealtyBackend {
             if (freehold.price() == null) {
                 return new BuyResult.NotForFreehold();
             }
-            if (conflictsWithAuthority(freehold.authority(), buyer, bypassConflict)) {
+            if (conflictsWithAuthority(freehold.authority(), buyerParty, buyer, bypassConflict)) {
                 return new BuyResult.IsAuthority();
             }
-            if (buyerParty.equals(freehold.titleHolderParty())) {
+            if (conflictsWithTitleholder(freehold, buyerParty, buyer, bypassConflict)) {
                 return new BuyResult.IsTitleHolder();
             }
             // Somebody is part-way through paying for this region. It has an asking price
@@ -2536,7 +2568,8 @@ public class RealtyBackendImpl implements RealtyBackend {
             if (freehold == null) {
                 return new RejectOfferResult.NoOffer();
             }
-            if (!actsForFreehold(wrapper, freehold, worldGuardRegionId, worldId, ctx)) {
+            if (!actsForFreehold(wrapper, freehold, worldGuardRegionId, worldId, ctx,
+                    ctx.manages())) {
                 return new RejectOfferResult.NotSanctioned();
             }
             FreeholdContractOfferMapper offerMapper = wrapper.freeholdContractOfferMapper();
@@ -2570,7 +2603,8 @@ public class RealtyBackendImpl implements RealtyBackend {
             if (freehold == null) {
                 return new RejectAllOffersResult.NoFreeholdContract();
             }
-            if (!actsForFreehold(wrapper, freehold, worldGuardRegionId, worldId, ctx)) {
+            if (!actsForFreehold(wrapper, freehold, worldGuardRegionId, worldId, ctx,
+                    ctx.manages())) {
                 return new RejectAllOffersResult.NotSanctioned();
             }
             if (wrapper.freeholdContractOfferPaymentMapper().existsByRegion(worldGuardRegionId, worldId)) {
@@ -2618,8 +2652,8 @@ public class RealtyBackendImpl implements RealtyBackend {
             if (auctionMapper.existsByRegion(worldGuardRegionId, worldId)) {
                 return new OfferResult.AuctionExists();
             }
-            if (conflictsWithAuthority(freehold.authority(), offerer, bypassConflict)
-                    || offererParty.equals(freehold.titleHolderParty())) {
+            if (conflictsWithAuthority(freehold.authority(), offererParty, offerer, bypassConflict)
+                    || conflictsWithTitleholder(freehold, offererParty, offerer, bypassConflict)) {
                 return new OfferResult.IsOwner();
             }
             if (offerMapper.existsByOfferer(worldGuardRegionId, worldId, offererPartyId)) {
@@ -2685,7 +2719,8 @@ public class RealtyBackendImpl implements RealtyBackend {
             if (freehold == null) {
                 return new ToggleOffersResult.NoFreeholdContract();
             }
-            if (!ctx.bypass() && !actsForFreehold(wrapper, freehold, worldGuardRegionId, worldId, ctx)) {
+            if (!ctx.bypass() && !actsForFreehold(wrapper, freehold, worldGuardRegionId, worldId, ctx,
+                    ctx.manages())) {
                 return new ToggleOffersResult.NotSanctioned();
             }
             if (freehold.acceptingOffers() == acceptingOffers) {
@@ -2720,7 +2755,8 @@ public class RealtyBackendImpl implements RealtyBackend {
             if (freehold == null) {
                 return new AcceptOfferResult.NoOffer();
             }
-            if (!actsForFreehold(wrapper, freehold, worldGuardRegionId, worldId, ctx)) {
+            if (!actsForFreehold(wrapper, freehold, worldGuardRegionId, worldId, ctx,
+                    ctx.reassigns())) {
                 return new AcceptOfferResult.NotSanctioned();
             }
             Integer offererPartyId = wrapper.partyMapper().findId(offerer);
@@ -2759,34 +2795,46 @@ public class RealtyBackendImpl implements RealtyBackend {
     /**
      * Whether the actor may run the freehold's offers and auctions: a manager of its authority, its
      * titleholder, or a sanctioned auctioneer. Membership alone; the admin bypass plays no part.
+     *
+     * @param actsForTitleholder the parties of the actor that count as its titleholder:
+     *                           {@link ActorContext#manages()} to stop a sale, and
+     *                           {@link ActorContext#reassigns()} to start or agree one
      */
     private static boolean actsForFreehold(@NotNull SqlSessionWrapper wrapper,
                                            @NotNull FreeholdContractEntity freehold,
                                            @NotNull String worldGuardRegionId,
                                            @NotNull UUID worldId,
-                                           @NotNull ActorContext ctx) {
-        if (ctx.manages().contains(freehold.authority())) {
+                                           @NotNull ActorContext ctx,
+                                           @NotNull Set<Party> actsForTitleholder) {
+        if (ctx.manages().contains(freehold.authority())
+                || freehold.titleHolder().filter(actsForTitleholder::contains).isPresent()) {
             return true;
         }
         UUID playerId = ctx.player();
-        return playerId != null
-                && (playerId.equals(freehold.titleHolderId())
-                    || wrapper.freeholdContractSanctionedAuctioneerMapper()
-                            .existsByRegionAndAuctioneer(worldGuardRegionId, worldId, playerId));
+        return playerId != null && wrapper.freeholdContractSanctionedAuctioneerMapper()
+                .existsByRegionAndAuctioneer(worldGuardRegionId, worldId, playerId);
     }
 
     /**
-     * Whether the actor may not buy, bid on, make an offer on or be agent for land whose authority is
-     * {@code authority}. A player who is the authority is always refused; a manager of the authority
-     * is refused unless {@code bypassConflict}. The actor's admin bypass plays no part.
+     * Whether {@code party} may not buy, bid on, make an offer on or be agent for land whose authority
+     * is {@code authority}. The authority is always refused, under whatever name it uses its money; an
+     * actor who manages the authority is refused unless {@code bypassConflict}. The actor's admin
+     * bypass plays no part.
      */
-    private static boolean conflictsWithAuthority(@NotNull Party authority,
-                                                  @NotNull ActorContext actor,
-                                                  boolean bypassConflict) {
-        if (Party.personal(actor.requirePlayer()).equals(authority)) {
-            return true;
-        }
-        return !bypassConflict && actor.manages().contains(authority);
+    static boolean conflictsWithAuthority(@NotNull Party authority,
+                                          @NotNull Party party,
+                                          @NotNull ActorContext actor,
+                                          boolean bypassConflict) {
+        return authority.sharesWallet(party) || !bypassConflict && actor.manages().contains(authority);
+    }
+
+    /** {@link #conflictsWithAuthority} for the freehold's titleholder; false while it has none. */
+    static boolean conflictsWithTitleholder(@NotNull FreeholdContractEntity freehold,
+                                            @NotNull Party party,
+                                            @NotNull ActorContext actor,
+                                            boolean bypassConflict) {
+        Party titleHolder = freehold.titleHolderParty();
+        return titleHolder != null && conflictsWithAuthority(titleHolder, party, actor, bypassConflict);
     }
 
     // --- Pay Offer ---
@@ -3953,7 +4001,8 @@ public class RealtyBackendImpl implements RealtyBackend {
                 return new SetFeeResult.NoFreehold();
             }
             Party authority = freehold.authority();
-            UUID titleHolderId = freehold.titleHolderId();
+            Party titleHolder = freehold.titleHolderParty();
+            boolean disposes = titleHolder != null && ctx.reassigns().contains(titleHolder);
             Party recipient;
             String role;
             int recipientPartyId;
@@ -3964,11 +4013,14 @@ public class RealtyBackendImpl implements RealtyBackend {
                 recipient = authority;
                 role = ROLE_AUTHORITY;
                 recipientPartyId = namedPartyId(wrapper, authority);
+            } else if (disposes) {
+                // Paid to the account or group that holds the title, not to whoever typed this.
+                recipient = titleHolder;
+                role = ROLE_TITLEHOLDER;
+                recipientPartyId = namedPartyId(wrapper, titleHolder);
             } else {
                 recipient = personal;
-                if (playerId.equals(titleHolderId)) {
-                    role = ROLE_TITLEHOLDER;
-                } else if (wrapper.freeholdContractSanctionedAuctioneerMapper()
+                if (wrapper.freeholdContractSanctionedAuctioneerMapper()
                         .existsByRegionAndAuctioneer(worldGuardRegionId, worldId, playerId)) {
                     role = ROLE_AGENT;
                 } else if (personal.equals(authority)) {
@@ -3990,8 +4042,8 @@ public class RealtyBackendImpl implements RealtyBackend {
             if (raisesBuyerFee && saleOpen(wrapper, worldGuardRegionId, worldId)) {
                 return new SetFeeResult.SaleOpen();
             }
-            boolean setterIsSeller = titleHolderId != null
-                    ? playerId.equals(titleHolderId)
+            boolean setterIsSeller = titleHolder != null
+                    ? disposes
                     : ctx.manages().contains(authority);
             boolean approved = side == FeeSide.BUYER
                     || recipient.equals(freeholdHolder(freehold))
@@ -4020,7 +4072,10 @@ public class RealtyBackendImpl implements RealtyBackend {
                 }
                 recipient = freehold.authority();
             } else {
-                recipient = Party.personal(ctx.requirePlayer());
+                // As setFee: an authorizer of the titleholder acts for it.
+                UUID playerId = ctx.requirePlayer();
+                recipient = freehold.titleHolder().filter(ctx.reassigns()::contains)
+                        .orElseGet(() -> Party.personal(playerId));
             }
             Integer recipientPartyId = wrapper.partyMapper().findId(recipient);
             if (recipientPartyId == null) {
@@ -4067,7 +4122,7 @@ public class RealtyBackendImpl implements RealtyBackend {
             if (freehold == null) {
                 return new ResolveFeeResult.NoFreehold();
             }
-            if (!ctx.mayManage(freeholdHolder(freehold))) {
+            if (!mayDispose(freehold, ctx)) {
                 return new ResolveFeeResult.NotSeller();
             }
             Integer recipientPartyId = wrapper.partyMapper().findId(recipient);

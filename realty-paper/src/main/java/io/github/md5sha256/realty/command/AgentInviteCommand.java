@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.command;
 
+import io.github.md5sha256.realty.api.ActorContext;
 import io.github.md5sha256.realty.api.ExecutorState;
 import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.api.RealtyPaperApi;
@@ -27,6 +28,7 @@ import org.jetbrains.annotations.NotNull;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
 
 /**
  * Handles {@code /realty agent invite <player> <region>}.
@@ -86,9 +88,13 @@ public record AgentInviteCommand(@NotNull Server server,
         boolean bypassConflict = onlineInvitee != null
                 && onlineInvitee.hasPermission("realty.bypass.conflict-of-interest");
         OfflinePlayer invitee = onlineInvitee != null ? onlineInvitee : server.getOfflinePlayer(inviteeId);
-        CompletableFuture.supplyAsync(() -> actors.forRegion(invitee, false, region), executorState.dbExec())
-                .thenComposeAsync(inviteeContext -> api.inviteAgent(regionId, worldId, player.getUniqueId(),
-                        inviteeContext, bypassConflict), executorState.mainThreadExec())
+        CompletableFuture<ActorContext> inviterContext = CompletableFuture.supplyAsync(
+                () -> actors.forRegion(player, false, region), executorState.dbExec());
+        CompletableFuture<ActorContext> inviteeContext = CompletableFuture.supplyAsync(
+                () -> actors.forRegion(invitee, false, region), executorState.dbExec());
+        inviterContext.thenCombineAsync(inviteeContext, (inviter, invited) -> api.inviteAgent(regionId, worldId,
+                        inviter, invited, bypassConflict), executorState.mainThreadExec())
+                .thenCompose(Function.identity())
                 .thenAccept(result -> {
             switch (result) {
                 case RealtyBackend.InviteAgentResult.Success() -> {

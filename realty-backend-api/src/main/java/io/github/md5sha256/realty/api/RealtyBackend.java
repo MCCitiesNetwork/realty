@@ -52,14 +52,26 @@ public interface RealtyBackend {
      * permission plugin cannot tell the groups of a player who is offline, so
      * {@link #acceptAgentInvite} applies the rule again.
      *
+     * @param inviter        who invites; they must be the titleholder, or an authorizer of the account
+     *                       or group that is. Anyone else is answered {@link InviteAgentResult.NotTitleHolder}
      * @param invitee        the invited player and the parties they act for
      * @param bypassConflict whether the invitee holds {@code realty.bypass.conflict-of-interest}
      */
     @NotNull InviteAgentResult inviteAgent(@NotNull String worldGuardRegionId,
                                            @NotNull UUID worldId,
-                                           @NotNull UUID inviterId,
+                                           @NotNull ActorContext inviter,
                                            @NotNull ActorContext invitee,
                                            boolean bypassConflict);
+
+    /** {@link #inviteAgent(String, UUID, ActorContext, ActorContext, boolean)} by a player acting for themselves. */
+    default @NotNull InviteAgentResult inviteAgent(@NotNull String worldGuardRegionId,
+                                                   @NotNull UUID worldId,
+                                                   @NotNull UUID inviterId,
+                                                   @NotNull ActorContext invitee,
+                                                   boolean bypassConflict) {
+        return inviteAgent(worldGuardRegionId, worldId, ActorContext.player(inviterId, false), invitee,
+                bypassConflict);
+    }
 
     sealed interface AcceptAgentInviteResult {
         record Success(@NotNull UUID inviterId) implements AcceptAgentInviteResult {}
@@ -126,10 +138,24 @@ public interface RealtyBackend {
     /** A party that bid or made an offer, and the player who did it for them. */
     record Placed(@NotNull Party party, @NotNull UUID placedBy) {}
 
-    /** @param bidders every party that bid, each with who placed its highest bid */
-    record CancelAuctionResult(int deleted, @NotNull List<Placed> bidders) {}
+    /**
+     * @param deleted       0 when there was no auction, or when {@code notAuthorized}
+     * @param bidders       every party that bid, each with who placed its highest bid
+     * @param notAuthorized whether there is an auction that the actor may not cancel
+     */
+    record CancelAuctionResult(int deleted, @NotNull List<Placed> bidders, boolean notAuthorized) {}
 
-    @NotNull CancelAuctionResult cancelAuction(@NotNull String worldGuardRegionId, @NotNull UUID worldId);
+    /**
+     * Cancels the region's auction if the actor runs the freehold's sales: they manage its
+     * titleholder or its authority, are its sanctioned agent, or bypass the check.
+     */
+    @NotNull CancelAuctionResult cancelAuction(@NotNull String worldGuardRegionId, @NotNull UUID worldId,
+                                               @NotNull ActorContext ctx);
+
+    /** Cancels the region's auction, checking nobody's right to. */
+    default @NotNull CancelAuctionResult cancelAuction(@NotNull String worldGuardRegionId, @NotNull UUID worldId) {
+        return cancelAuction(worldGuardRegionId, worldId, ActorContext.console());
+    }
 
     /**
      * An auction that has not finished: still taking bids, or waiting for its winner to pay.
@@ -432,9 +458,23 @@ public interface RealtyBackend {
 
     // --- Transfer Title Holder (sets title holder and clears price) ---
 
+    /**
+     * Gives the title away and clears the price. The actor must be the titleholder, or an authorizer of
+     * the account or group that is; while there is none, a manager of the authority. They must also
+     * manage the new titleholder when it is an account or group. Otherwise
+     * {@link SetTitleHolderResult.NotAuthorized} is returned.
+     */
     @NotNull SetTitleHolderResult transferTitleHolder(@NotNull String worldGuardRegionId,
                                                       @NotNull UUID worldId,
-                                                      @Nullable Party titleHolder);
+                                                      @Nullable Party titleHolder,
+                                                      @NotNull ActorContext ctx);
+
+    /** Gives the title away and clears the price, checking nobody's right to. */
+    default @NotNull SetTitleHolderResult transferTitleHolder(@NotNull String worldGuardRegionId,
+                                                              @NotNull UUID worldId,
+                                                              @Nullable Party titleHolder) {
+        return transferTitleHolder(worldGuardRegionId, worldId, titleHolder, ActorContext.console());
+    }
 
     /** {@link #transferTitleHolder(String, UUID, Party)} for a player. */
     default @NotNull SetTitleHolderResult transferTitleHolder(@NotNull String worldGuardRegionId,
