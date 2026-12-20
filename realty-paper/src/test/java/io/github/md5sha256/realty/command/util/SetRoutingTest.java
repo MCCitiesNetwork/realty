@@ -16,6 +16,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import java.time.LocalDateTime;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -187,5 +188,17 @@ class SetRoutingTest {
     void consoleCannotProposeForAnAccountLandlord() {
         Assertions.assertFalse(SetRouting.canPropose(ActorContext.console(),
                 lease(ACCOUNT, TENANT, null)));
+    }
+
+    @Test
+    void give_toAFirmYouDoNotManage_isRefused() {
+        Party firm = Party.account(7, AccountKind.BUSINESS);
+        UUID player = UUID.randomUUID();
+
+        Assertions.assertFalse(SetRouting.mayGive(ActorContext.player(player, false), firm));
+        Assertions.assertTrue(SetRouting.mayGive(new ActorContext(player, Set.of(firm), Set.of(), false), firm));
+        Assertions.assertTrue(SetRouting.mayGive(ActorContext.player(player, true), firm), "an admin may");
+        Assertions.assertTrue(SetRouting.mayGive(ActorContext.player(player, false),
+                Party.personal(UUID.randomUUID())), "a player needs no consent");
     }
 }

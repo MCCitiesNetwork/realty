@@ -71,9 +71,25 @@ public final class PartyArguments {
     }
 
     /**
+     * Decides who holds a freehold that a command creates, and passes it to {@code onResolved}: the
+     * {@code --titleholder} given, the default from settings.yml, or {@code null} for nobody. Refuses
+     * as {@link #refuseUnresolvedTitleholder} does.
+     */
+    public static void resolveTitleholder(@NotNull PartyResolver resolver, @NotNull ExecutorState executorState,
+                                          @NotNull MessageContainer messages, @NotNull CommandSender sender,
+                                          @Nullable String typed, @NotNull DefaultParties defaults,
+                                          @NotNull Consumer<@Nullable Party> onResolved) {
+        if (typed != null) {
+            resolveThen(resolver, executorState, messages, sender, typed, PartyType.ALL, onResolved);
+        } else if (!refuseUnresolvedTitleholder(messages, sender, defaults)) {
+            onResolved.accept(defaults.freeholdTitleholder());
+        }
+    }
+
+    /**
      * Whether a command that creates a freehold without {@code --titleholder} must refuse,
      * because a default titleholder is set but could not be resolved. Falling back to no
-     * titleholder would put up for sale a plot that the setting meant to give to a player.
+     * titleholder would put up for sale a plot that the setting meant to give away.
      * Tells {@code sender} why when it refuses.
      */
     public static boolean refuseUnresolvedTitleholder(@NotNull MessageContainer messages,

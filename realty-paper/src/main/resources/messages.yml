@@ -36,6 +36,7 @@ party:
     player-not-found: '<prefix> <red>Player <yellow><name></yellow> has never played on this server.'
     not-accepted: '<prefix> <red><yellow><name></yellow> cannot be used here. Name a party with <yellow><types></yellow>.'
     console-needs-id: '<prefix> <red>A <type> account is found by its name among your own accounts, and the console has none: write <yellow>#\<id></yellow> instead of <yellow><name></yellow>.'
+    holding-account: '<prefix> <red><yellow><name></yellow> is the account Realty holds instalments in, so it cannot be named here.'
 group:
     mapped: <prefix> Group <yellow><group></yellow> now uses the account <green><account></green>.
     unmapped: <prefix> Group <yellow><group></yellow> no longer has an account.
@@ -111,7 +112,8 @@ buy:
         a freehold contract.
     not-for-sale: <prefix> Region <yellow><region></yellow> is not for sale.
     is-authority: <prefix> You cannot buy this region because you are its authority.
-    is-title-holder: <prefix> You cannot buy a region you already own.
+    is-title-holder: <prefix> You own <region>, or act for its owner, so you cannot buy
+        it.
     insufficient-funds: '<prefix> You do not have enough funds. You need <green>$<price></green>,
         fees included, and your balance is <red>$<balance></red>.'
     payment-failed: '<prefix> <red>Payment failed: <error>'
@@ -119,7 +121,8 @@ buy:
     error: '<prefix> <red>Failed to buy region: <error>'
 bid:
     no-auction: <prefix> That region is not currently up for auction!
-    is-owner: <prefix> You cannot bid on a region you own.
+    is-owner: <prefix> You own <region>, or act for its owner, so you cannot bid on
+        it.
     too-low-minimum: <prefix> Your proposed bid is <red>too low</red>, the minimum
         bid is <green><amount>.</green>
     too-low-current: <prefix> Your proposed bid is too low, the next highest bid is
@@ -231,7 +234,8 @@ offer:
         <yellow><region>.
     no-freehold-contract: <prefix> You cannot place an offer for <gold><region></gold>,
         as it is for a leasehold.
-    is-owner: <prefix> You cannot place an offer on a region you own.
+    is-owner: <prefix> You own <region>, or act for its owner, so you cannot make
+        an offer for it.
     already-has-offer: <prefix> You already have an offer on region <yellow><region></yellow>.
         Please withdraw it first before placing a new one.
     auction-exists: <prefix> Offers cannot be placed while an auction is ongoing for
@@ -570,6 +574,8 @@ set-authority:
         a freehold contract.
     update-failed: <prefix> Failed to update authority for region <region>.
 set-titleholder:
+    not-allowed-to-give: <prefix> <red>You can give a plot to <yellow><party></yellow>
+        only if you manage it.
     success: <prefix> You have set the titleholder for region <yellow><region></yellow>
         to <green><titleholder>.</green>
     update-failed: <prefix> Failed to update titleholder for region <region>.
@@ -1091,6 +1097,8 @@ search:
     invalid-type: 'Invalid type: <type>. Use ''freehold'' or ''leasehold''.'
     error: '<prefix> Failed to search: <error>'
 transfer:
+    not-allowed-to-give: <red>You can give a plot to <yellow><party></yellow> only if you
+        manage it.
     success: Region <region> transferred to <titleholder> and price cleared.
     no-freehold-contract: Region <region> does not have a freehold contract.
     update-failed: Failed to transfer region <region>.

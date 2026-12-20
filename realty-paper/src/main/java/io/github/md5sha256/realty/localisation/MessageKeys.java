@@ -33,6 +33,7 @@ public final class MessageKeys {
     public static final String PARTY_AMBIGUOUS_NAME = "party.ambiguous-name";
     public static final String PARTY_NOT_FOUND = "party.not-found";
     public static final String PARTY_INVALID_ID = "party.invalid-id";
+    public static final String PARTY_HOLDING_ACCOUNT = "party.holding-account";
     public static final String PARTY_UNKNOWN_ID = "party.unknown-id";
     public static final String PARTY_NOT_ACCEPTED = "party.not-accepted";
     public static final String PARTY_PLAYER_NOT_FOUND = "party.player-not-found";
@@ -457,6 +458,7 @@ public final class MessageKeys {
     public static final String SET_AUTHORITY_UPDATE_FAILED = "set-authority.update-failed";
 
     // set-titleholder
+    public static final String SET_TITLEHOLDER_NOT_ALLOWED_TO_GIVE = "set-titleholder.not-allowed-to-give";
     public static final String SET_TITLEHOLDER_SUCCESS = "set-titleholder.success";
     public static final String SET_TITLEHOLDER_NO_FREEHOLD_CONTRACT = "set-titleholder.no-freehold-contract";
     public static final String SET_TITLEHOLDER_UPDATE_FAILED = "set-titleholder.update-failed";
@@ -465,6 +467,7 @@ public final class MessageKeys {
     public static final String SET_TITLEHOLDER_SALE_IN_PAYMENT = "set-titleholder.sale-in-payment";
 
     // transfer
+    public static final String TRANSFER_NOT_ALLOWED_TO_GIVE = "transfer.not-allowed-to-give";
     public static final String TRANSFER_SUCCESS = "transfer.success";
     public static final String TRANSFER_NO_FREEHOLD_CONTRACT = "transfer.no-freehold-contract";
     public static final String TRANSFER_UPDATE_FAILED = "transfer.update-failed";

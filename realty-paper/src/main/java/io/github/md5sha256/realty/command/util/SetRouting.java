@@ -65,6 +65,14 @@ public final class SetRouting {
         return null;
     }
 
+    /**
+     * Whether the actor may give a title to {@code newHolder}. An account or group takes one only from
+     * someone who manages it: a firm is not loaded with land it must pay tax on by a stranger.
+     */
+    public static boolean mayGive(@NotNull ActorContext actor, @NotNull Party newHolder) {
+        return newHolder instanceof Party.Personal || actor.mayManage(newHolder);
+    }
+
     /** Whether the actor is a player and is the lease's tenant. */
     public static boolean isTenant(@NotNull ActorContext actor, @Nullable LeaseholdContractEntity lease) {
         return actor.player() != null && lease != null && actor.player().equals(lease.tenantId());

@@ -1,6 +1,7 @@
 package io.github.md5sha256.realty.command.util;
 
 import io.github.md5sha256.realty.api.RealtyBackend;
+import io.github.md5sha256.realty.economy.HoldingAccount;
 import io.github.md5sha256.realty.party.FirmLookup;
 import io.github.md5sha256.realty.party.PartyName;
 import io.github.md5sha256.realty.party.PartyRefusal;
@@ -110,7 +111,7 @@ class PartyWithoutTreasuryTest {
 
         public static Object resolver() {
             PartyResolver resolver = new PartyResolver(empty(Server.class), null, empty(RealtyBackend.class),
-                    FirmLookup.NONE);
+                    FirmLookup.NONE, HoldingAccount.none("no Treasury"));
             List<String> keys = new ArrayList<>();
             for (String typed : List.of("Steve", "plr:Steve", "gov:Interior", "bus:Acme", "sys:Mint",
                     "grp:mayors", "#12", "gov:#12")) {

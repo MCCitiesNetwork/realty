@@ -282,7 +282,8 @@ public record AuctionCommandGroup(
                         case RealtyBackend.BidResult.NoAuction ignored ->
                                 sender.sendMessage(messages.messageFor(MessageKeys.BID_NO_AUCTION));
                         case RealtyBackend.BidResult.IsOwner ignored ->
-                                sender.sendMessage(messages.messageFor(MessageKeys.BID_IS_OWNER));
+                                sender.sendMessage(messages.messageFor(MessageKeys.BID_IS_OWNER,
+                                        Placeholder.unparsed("region", region.region().getId())));
                         case RealtyBackend.BidResult.BidTooLowMinimum r ->
                                 sender.sendMessage(messages.messageFor(MessageKeys.BID_TOO_LOW_MINIMUM,
                                         Placeholder.unparsed("amount", CurrencyFormatter.format(r.minBid()))));

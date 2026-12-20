@@ -2357,6 +2357,28 @@ class RealtyPaperApiImplTest {
         private static final RealtyBackend.DuePayout AUCTION_AGENT_LINE = new RealtyBackend.DuePayout(
                 2, "fee", "agent", AGENT, 30, REGION_ID, WORLD_ID, BUYER, BUYER_ID, 0, 1000, true);
 
+        @Test
+        @DisplayName("the account Realty holds instalments in can hold no role")
+        void holdingAccount_isRefusedInEveryRole() {
+            Party account = Party.account(900, AccountKind.SYSTEM);
+            RealtyPaperApiImpl held = withHolding(HoldingAccount.of(account));
+            for (Party named : List.of(account, Party.group("bankers", 900, AccountKind.SYSTEM))) {
+                for (CompletableFuture<?> refused : List.of(
+                        held.setTitleHolder(wgRegion, named),
+                        held.transferTitleHolder(wgRegion, named),
+                        held.createFreehold(wgRegion, null, named, (Party) null),
+                        held.createFreehold(wgRegion, null, GOVERNMENT, named),
+                        held.createLeasehold(wgRegion, 1, 3600, 1, named),
+                        held.setLandlord(wgRegion, named, ActorContext.console(), true),
+                        held.setAuthority(REGION_ID, WORLD_ID, named))) {
+                    java.util.concurrent.CompletionException thrown = Assertions.assertThrows(
+                            java.util.concurrent.CompletionException.class, refused::join);
+                    Assertions.assertInstanceOf(IllegalArgumentException.class, thrown.getCause());
+                }
+            }
+            org.mockito.Mockito.verifyNoInteractions(realtyApi);
+        }
+
         private RealtyPaperApiImpl withoutHolding() {
             return withHolding(HoldingAccount.vault(DefaultParties::unresolved));
         }

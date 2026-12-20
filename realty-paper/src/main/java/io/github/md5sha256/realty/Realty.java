@@ -391,7 +391,8 @@ public final class Realty extends JavaPlugin {
         this.actorContexts = new ActorContexts(this.treasury, resolveVaultPermission(), this.settings, this.logic);
         boolean firmsSupported = this.treasury != null && BusinessFirmLookup.isSupported(getLogger());
         this.firmLookup = firmsSupported ? new BusinessFirmLookup(getServer()) : FirmLookup.NONE;
-        this.partyResolver = new PartyResolver(getServer(), this.treasury, this.logic, this.firmLookup);
+        this.partyResolver = new PartyResolver(getServer(), this.treasury, this.logic, this.firmLookup,
+                this.holdingAccount);
         this.partyNames = new PartyNames(getServer(), this.treasury, Clock.systemUTC());
         compileLevyCatalog(true);
         if (firmsSupported) {
@@ -1231,8 +1232,8 @@ public final class Realty extends JavaPlugin {
                         this.eventDispatch, this.partyNames),
                 new TerminateCommand(paperApi, this.actorContexts, executorState, messageContainer,
                         this.eventDispatch),
-                new TransferCommand(getServer(), paperApi, regionRights, executorState, messageContainer,
-                        this.eventDispatch, this.partyNames),
+                new TransferCommand(paperApi, regionRights, this.actorContexts, this.partyResolver, partySuggestions,
+                        executorState, messageContainer, this.eventDispatch, this.partyNames),
                 new UnsetCommandGroup(paperApi, messageContainer, setRouter),
                 new ModuleCommandGroup(this.moduleManager, executorState, messageContainer),
                 new ReloadCommand(executorState, () -> {

@@ -186,6 +186,11 @@ public class RealtyPaperApiImpl implements RealtyPaperApi {
         return party == null || party instanceof Party.Personal;
     }
 
+    private static <T> @NotNull CompletableFuture<T> refuseHoldingAccount() {
+        return CompletableFuture.failedFuture(new IllegalArgumentException(
+                "the account Realty holds instalments in cannot hold a role"));
+    }
+
     private static @Nullable Party playerParty(@Nullable UUID playerId) {
         return playerId == null ? null : Party.personal(playerId);
     }
@@ -1335,6 +1340,9 @@ public class RealtyPaperApiImpl implements RealtyPaperApi {
      */
     private @NotNull CompletableFuture<SetTitleHolderResult> writeTitleHolder(
             @NotNull WorldGuardRegion region, @Nullable Party titleHolder, @NotNull TitleHolderWrite write) {
+        if (titleHolder != null && holding.isPaidInto(titleHolder)) {
+            return refuseHoldingAccount();
+        }
         String regionId = region.region().getId();
         UUID worldId = region.world().getUID();
         return serializeRegion(region, () -> new SetTitleHolderResult.NoFreeholdContract(regionId), current -> CompletableFuture.supplyAsync(() -> {
@@ -1427,6 +1435,9 @@ public class RealtyPaperApiImpl implements RealtyPaperApi {
     public @NotNull CompletableFuture<SetLandlordResult> setLandlord(
             @NotNull WorldGuardRegion region, @NotNull Party landlord,
             @NotNull ActorContext ctx, boolean vacantOnly) {
+        if (holding.isPaidInto(landlord)) {
+            return refuseHoldingAccount();
+        }
         String regionId = region.region().getId();
         UUID worldId = region.world().getUID();
         // Serialized per region: see serializeByRegion for why a write waits its turn.
@@ -1732,6 +1743,9 @@ public class RealtyPaperApiImpl implements RealtyPaperApi {
             @Nullable Double price,
             @NotNull Party authority,
             @Nullable Party titleHolder) {
+        if (holding.isPaidInto(authority) || titleHolder != null && holding.isPaidInto(titleHolder)) {
+            return refuseHoldingAccount();
+        }
         String regionId = region.region().getId();
         UUID worldId = region.world().getUID();
         return serializeRegion(region, () -> new CreateFreeholdResult.Error(goneFromWorldGuard(regionId)), current -> CompletableFuture.supplyAsync(() -> {
@@ -1772,6 +1786,9 @@ public class RealtyPaperApiImpl implements RealtyPaperApi {
             @NotNull WorldGuardRegion region,
             double price, long durationSeconds,
             int maxRenewals, @NotNull Party landlord) {
+        if (holding.isPaidInto(landlord)) {
+            return refuseHoldingAccount();
+        }
         String regionId = region.region().getId();
         UUID worldId = region.world().getUID();
         return serializeRegion(region, () -> new CreateLeaseholdResult.Error(goneFromWorldGuard(regionId)), current -> CompletableFuture.supplyAsync(() -> {
@@ -1809,6 +1826,9 @@ public class RealtyPaperApiImpl implements RealtyPaperApi {
             @NotNull Region selection,
             double price, long durationSeconds, int maxRenewals,
             @NotNull Party landlord) {
+        if (holding.isPaidInto(landlord)) {
+            return refuseHoldingAccount();
+        }
         String parentId = parentRegion.region().getId();
         UUID worldId = parentRegion.world().getUID();
         // In the parent's queue, so a redefine of the parent and this create are ordered, and the
@@ -2739,6 +2759,9 @@ public class RealtyPaperApiImpl implements RealtyPaperApi {
     @Override
     public @NotNull CompletableFuture<RealtyBackend.SetAuthorityResult> setAuthority(
             @NotNull String regionId, @NotNull UUID worldId, @NotNull Party authority) {
+        if (holding.isPaidInto(authority)) {
+            return refuseHoldingAccount();
+        }
         return writeAndShow(regionId, worldId, RealtyBackend.SetAuthorityResult.Success.class,
                 () -> realtyApi.setAuthority(regionId, worldId, authority));
     }

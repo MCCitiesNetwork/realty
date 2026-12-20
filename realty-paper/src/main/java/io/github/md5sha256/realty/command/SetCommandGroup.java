@@ -63,7 +63,7 @@ import java.util.function.Function;
  *   <li>{@code /realty set price <price> [region] [--now]} — set freehold or leasehold price</li>
  *   <li>{@code /realty set duration <duration> [region] [--now]} — set leasehold duration</li>
  *   <li>{@code /realty set landlord <name> [region] [--now]} — set leasehold landlord</li>
- *   <li>{@code /realty set titleholder <player> [region] [--now]} — set freehold title holder</li>
+ *   <li>{@code /realty set titleholder <name> [region] [--now]} — set freehold title holder</li>
  *   <li>{@code /realty set tenant <player> [region] [--now]} — set leasehold tenant</li>
  *   <li>{@code /realty set maxextensions <count> [region] [--now]} — set leasehold max extensions (-1 for unlimited, which needs {@code --now})</li>
  *   <li>{@code /realty set authority <name> [region]} — set freehold authority</li>
@@ -108,7 +108,7 @@ public record SetCommandGroup(
                 .literal("set");
         var titleholderCommand = base.literal("titleholder")
                 .permission("realty.command.set.titleholder")
-                .required("titleholder", AuthorityParser.authority(server))
+                .required("titleholder", PartyNameParser.partyName(), partySuggestions)
                 .optional("region", RegionOrFlagParser.regionOrFlag())
                 .flag(NOW_FLAG)
                 .handler(this::executeSetTitleHolder)
@@ -383,28 +383,40 @@ public record SetCommandGroup(
 
     private void executeSetTitleHolder(@NotNull CommandContext<Source> ctx) {
         CommandSender sender = ctx.sender().source();
-        UUID titleHolderId = ctx.get("titleholder");
+        String titleHolderName = ctx.get("titleholder");
         WorldGuardRegion region = regionOf(ctx, sender);
         if (region == null) {
             sender.sendMessage(messages.messageFor(MessageKeys.ERROR_NO_REGION));
             return;
         }
+        PartyArguments.resolveThen(partyResolver, executorState, messages, sender, titleHolderName, PartyType.ALL,
+                titleHolder -> setTitleHolder(ctx, sender, region, titleHolder));
+    }
+
+    private void setTitleHolder(@NotNull CommandContext<Source> ctx, @NotNull CommandSender sender,
+                                @NotNull WorldGuardRegion region, @NotNull Party titleHolder) {
+        // The new holder is tested too: an account or group takes a title only from someone who manages it.
         router.route(sender, region, SetRouting.Kind.HOLDER, SetRouter.HolderTest.MANAGES,
                 "realty.command.set.titleholder.others", MessageKeys.SET_NO_PERMISSION,
                 ctx.flags().hasFlag(NOW_FLAG), false, routed -> {
+            if (!SetRouting.mayGive(routed.actor(), titleHolder)) {
+                sender.sendMessage(messages.messageFor(MessageKeys.SET_TITLEHOLDER_NOT_ALLOWED_TO_GIVE,
+                        Placeholder.unparsed("party", partyNames.display(titleHolder))));
+                return;
+            }
             // On the main thread, where a listener may cancel, and before anything is written.
-            if (!events.fireSync(new TitleTransferEvent(region, titleHolderId))) {
+            if (!events.fireSync(new TitleTransferEvent(region, titleHolder))) {
                 sender.sendMessage(messages.messageFor(MessageKeys.COMMON_ACTION_CANCELLED));
                 return;
             }
-            router.reportWriteFailure(api.setTitleHolder(region, Party.personal(titleHolderId), routed.actor())
+            router.reportWriteFailure(api.setTitleHolder(region, titleHolder, routed.actor())
                     .thenAccept(result -> {
                 switch (result) {
                     case RealtyPaperApi.SetTitleHolderResult.Success success -> {
                         sender.sendMessage(messages.messageFor(MessageKeys.SET_TITLEHOLDER_SUCCESS,
-                                Placeholder.unparsed("titleholder", partyNames.display(titleHolderId)),
+                                Placeholder.unparsed("titleholder", partyNames.display(titleHolder)),
                                 Placeholder.unparsed("region", success.regionId())));
-                        events.fireSync(new TitleTransferredEvent(region, Party.personal(titleHolderId),
+                        events.fireSync(new TitleTransferredEvent(region, titleHolder,
                                 success.previousTitleHolder()));
                     }
                     case RealtyPaperApi.SetTitleHolderResult.NoFreeholdContract noContract ->
@@ -422,14 +434,14 @@ public record SetCommandGroup(
                                     Placeholder.unparsed("region", inPayment.regionId())));
                     case RealtyPaperApi.SetTitleHolderResult.NoChange unchanged ->
                             sender.sendMessage(messages.messageFor(MessageKeys.SET_TITLEHOLDER_ALREADY_TITLEHOLDER,
-                                    Placeholder.unparsed("titleholder", partyNames.display(titleHolderId)),
+                                    Placeholder.unparsed("titleholder", partyNames.display(titleHolder)),
                                     Placeholder.unparsed("region", unchanged.regionId())));
                     case RealtyPaperApi.SetTitleHolderResult.Error error ->
                             sender.sendMessage(messages.messageFor(MessageKeys.SET_TITLEHOLDER_ERROR,
                                     Placeholder.unparsed("error", error.message())));
                 }
             }), sender, MessageKeys.SET_TITLEHOLDER_ERROR);
-        });
+        }, titleHolder);
     }
 
     private void executeSetTenant(@NotNull CommandContext<Source> ctx) {
