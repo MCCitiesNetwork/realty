@@ -21,6 +21,13 @@ export function playerPath(player: PartyRef | string): string {
   return `/players/${encodeURIComponent(id)}`;
 }
 
+/** The page of any party. A player has one of their own, with the counts only a player has. */
+export function partyPath(party: PartyRef): string {
+  return party.kind === "personal"
+    ? playerPath(party)
+    : `/parties/${party.kind}/${encodeURIComponent(party.id)}`;
+}
+
 export type ListingsQuery = {
   type?: string;
   world?: string;

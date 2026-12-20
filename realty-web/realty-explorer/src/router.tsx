@@ -10,6 +10,7 @@ import { ListingsScreen } from "./screens/listings/ListingsScreen";
 import { MapScreen } from "./screens/map/MapScreen";
 import { NotFoundScreen } from "./screens/NotFoundScreen";
 import { OwnersScreen } from "./screens/owners/OwnersScreen";
+import { PartyScreen } from "./screens/parties/PartyScreen";
 import { PlayerScreen } from "./screens/players/PlayerScreen";
 import { RegionScreen } from "./screens/region/RegionScreen";
 import { themeFor, useColorScheme } from "./theme";
@@ -38,6 +39,12 @@ function PlayerRoute({ client }: Props) {
   return <PlayerScreen client={client} id={params.id ?? ""} />;
 }
 
+function PartyRoute({ client }: Props) {
+  const { kind = "", id = "" } = useParams<{ kind: string; id: string }>();
+  // Keyed so another party starts on its own first page.
+  return <PartyScreen key={`${kind}/${id}`} client={client} kind={kind} id={id} />;
+}
+
 export function AppRoutes({ client, config }: AppProps) {
   const scheme = useColorScheme();
 
@@ -63,6 +70,7 @@ export function AppRoutes({ client, config }: AppProps) {
               <Route path="/activity" element={<ActivityScreen client={client} />} />
               <Route path="/owners" element={<OwnersScreen client={client} />} />
               <Route path="/players/:id" element={<PlayerRoute client={client} />} />
+              <Route path="/parties/:kind/:id" element={<PartyRoute client={client} />} />
               <Route path="*" element={<NotFoundScreen />} />
             </Routes>
           </Layout.Content>

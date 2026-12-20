@@ -244,7 +244,9 @@ export function RegionScreen({ client, world, region, hasSchematic, resourcePack
         </Col>
         <Col xs={24} lg={9}>
           <Card title="Who can build here" size="small">
-            <RegionAccess client={client} world={world} region={region} />
+            {data
+              ? <RegionAccess client={client} world={world} region={region} titleHolder={data.freehold?.titleHolder} />
+              : <Skeleton active paragraph={{ rows: 3 }} title={false} />}
           </Card>
         </Col>
       </Row>

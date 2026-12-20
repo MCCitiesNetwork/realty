@@ -7,6 +7,8 @@ export const player = (id: string, name: string | null = null) => ({ kind: "pers
 
 export const alice = player("a1a1a1a1-0000-0000-0000-000000000001", "Alice");
 export const bob = player("b2b2b2b2-0000-0000-0000-000000000002", "Bob");
+/** A firm: no player, so it has a party page and no UUID. */
+export const acme = { kind: "business" as const, id: "7", name: "Acme" };
 /** Named by nobody: the module is down, so only the UUID is known. */
 export const unnamed = player("c3c3c3c3-0000-0000-0000-000000000003");
 

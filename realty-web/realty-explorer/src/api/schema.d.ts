@@ -263,6 +263,8 @@ export interface paths {
          *
          *     Each domain keeps WorldGuard's three kinds of entry apart rather than flattening them. `players` are UUID entries, named where the module could name them; `playerNames` are legacy name entries, which carry no id at all and which WorldGuard lower-cases on the way in; `groups` are permission groups, which are not players. A region configured the legacy way would otherwise report an empty owner list.
          *
+         *     Who works for an account is not published. When an account holds the title, the owners' `players` is empty, and a member who was let in through an entry is left out. `access` lists those entries.
+         *
          *     The region must be one Realty manages: an unregistered WorldGuard region is a 404 here rather than a pass-through. Answered entirely by the query-service module, so an unreachable module is a 502.
          */
         get: operations["regionMembers"];
@@ -399,7 +401,7 @@ export interface paths {
         };
         /**
          * List the regions of any party
-         * @description The same listing as `/v1/players/regions`, for any party: a player, a Treasury account or a permission group, addressed by kind and id. The query parameters and the response are the same, and so is the paging: with `category=all` the four lists share one offset. For `personal` the lists are the ones `/v1/players/regions?player=<uuid>` returns. For any other party `owned` and `rented` are empty, because only a player holds a title or rents; `authority` lists the freeholds the party is the authority of, and `landlord` lists the leaseholds it lets. In the response the field is still called `player`, so the shape of the player route does not change; here it holds the party's `PartyRef`. An account that no contract names answers with empty lists rather than 404, because this API cannot ask Treasury whether it exists; an account that is stored under another kind is 404.
+         * @description The same listing as `/v1/players/regions`, for any party: a player, a Treasury account or a permission group, addressed by kind and id. The query parameters and the response are the same, and so is the paging: with `category=all` the four lists share one offset. For `personal` the lists are the ones `/v1/players/regions?player=<uuid>` returns. For any other party `rented` is empty, because only a player rents; `owned` lists the freeholds the party holds the title of, `authority` lists the freeholds the party is the authority of, and `landlord` lists the leaseholds it lets. In the response the field is still called `player`, so the shape of the player route does not change; here it holds the party's `PartyRef`. An account that no contract names answers with empty lists rather than 404, because this API cannot ask Treasury whether it exists; an account that is stored under another kind is 404.
          */
         get: operations["listPartyRegions"];
         put?: never;
@@ -500,7 +502,7 @@ export interface components {
             id: string;
             name?: string | null;
         };
-        /** @description A party: a player, a Treasury account, or a permission group. `kind` and `id` are always present. */
+        /** @description A party: a player, a Treasury account, or a permission group. `kind` and `id` are always present. Read `kind` before parsing `id`: only a player's is a UUID, and an owner is not always a player. */
         PartyRef: {
             /** @enum {string} */
             kind: "personal" | "business" | "government" | "system" | "group";
@@ -855,6 +857,13 @@ export interface components {
         RegionMembersResponse: {
             owners: components["schemas"]["RegionMembersResponse_Party"];
             members: components["schemas"]["RegionMembersResponse_Party"];
+            /**
+             * @description The accounts and firm roles whose people may build on the region, as a player types them in game: `bus:Acme/Architect` for one role of a firm, `bus:Acme` for all its staff, `gov:Interior` for a government account. An account that could not be named is given by its id, as `bus:#7`. The people themselves are not listed.
+             * @example [
+             *       "bus:Acme/Architect"
+             *     ]
+             */
+            access: string[];
         };
         /** @description One WorldGuard domain, with its three kinds of entry kept apart because WorldGuard stores three kinds and flattening them loses information. */
         RegionMembersResponse_Party: {
