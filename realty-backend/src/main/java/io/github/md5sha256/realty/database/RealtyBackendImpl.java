@@ -2511,7 +2511,7 @@ public class RealtyBackendImpl implements RealtyBackend {
     @Override
     public @NotNull SingleCategoryResult listRentedRegions(@NotNull Party target, int limit, int offset) {
         if (!(target instanceof Party.Personal personal)) {
-            // Only a player rents in stage 1.
+            // Only a player rents.
             return new SingleCategoryResult(0, List.of());
         }
         try (SqlSessionWrapper wrapper = database.openSession()) {
