@@ -7,6 +7,7 @@ import com.minecraftcitiesnetwork.pluginInfrastructure.modules.ModuleLoader;
 import com.minecraftcitiesnetwork.pluginInfrastructure.util.DateFormatter;
 import com.sk89q.worldguard.WorldGuard;
 import com.sk89q.worldguard.protection.regions.RegionContainer;
+import io.github.md5sha256.realty.access.TitleOwners;
 import io.github.md5sha256.realty.api.ChunkSignBatcher;
 import io.github.md5sha256.realty.api.CurrencyFormatter;
 import io.github.md5sha256.realty.api.ExecutorState;
@@ -435,7 +436,7 @@ public final class Realty extends JavaPlugin {
                 () -> this.settings.get().subregionMinVolume(), safeLocationFinder,
                 this.playerNameService,
                 new TreasuryAccountNameService(this.treasury, this.executorState.dbExec()),
-                this.actorContexts, this.eventDispatch, this.holdingAccount, this.settlement,
+                this.actorContexts, new TitleOwners(this.treasury), this.eventDispatch, this.holdingAccount, this.settlement,
                 worldGuardRegionRemoval,
                 regionContainer,
                 new WorldGuardRegionRename(regionContainer, getLogger()),

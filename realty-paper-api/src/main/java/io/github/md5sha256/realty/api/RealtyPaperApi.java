@@ -275,7 +275,7 @@ public interface RealtyPaperApi {
         record Success(@Nullable Party previousTitleHolder,
                        @NotNull String regionId) implements SetTitleHolderResult {}
         record NoFreeholdContract(@NotNull String regionId) implements SetTitleHolderResult {}
-        /** The actor does not manage the region's current holder. */
+        /** The actor may not give away the region's title, or may not give it to the new holder. */
         record NotAuthorized(@NotNull String regionId) implements SetTitleHolderResult {}
         /**
          * The holder would not change: the new holder already holds the title, or
@@ -301,13 +301,13 @@ public interface RealtyPaperApi {
     }
 
     /**
-     * Sets the title holder, or clears it when {@code titleHolder} is {@code null}. Only a player
-     * can hold a title in this version: any other party fails the future with an
-     * {@link IllegalArgumentException}.
+     * Sets the title holder, or clears it when {@code titleHolder} is {@code null}. A new
+     * holder that is an account gives the region to everyone who is its member or authorizer.
      *
-     * @param ctx who is acting; they must manage the current holder (the title holder, or the
-     *            authority while there is none) unless they bypass the check. A refusal gives
-     *            {@link SetTitleHolderResult.NotAuthorized} and changes nothing.
+     * @param ctx who is acting; unless they bypass the check they must be the title holder, or an
+     *            authorizer of the account or group that is (a manager of the authority while there
+     *            is none), and manage {@code titleHolder} when it is an account or group. A refusal
+     *            gives {@link SetTitleHolderResult.NotAuthorized} and changes nothing.
      */
     @NotNull CompletableFuture<SetTitleHolderResult> setTitleHolder(
             @NotNull WorldGuardRegion region, @Nullable Party titleHolder, @NotNull ActorContext ctx);
@@ -324,11 +324,17 @@ public interface RealtyPaperApi {
     // --- TransferTitleHolder (sets title holder and clears price) ---
 
     /**
-     * Sets the title holder and clears the asking price. Only a player can hold a title in this
-     * version: any other party fails the future with an {@link IllegalArgumentException}.
+     * Sets the title holder and clears the asking price. Who may is as for
+     * {@link #setTitleHolder(WorldGuardRegion, Party, ActorContext)}.
      */
     @NotNull CompletableFuture<SetTitleHolderResult> transferTitleHolder(
-            @NotNull WorldGuardRegion region, @Nullable Party titleHolder);
+            @NotNull WorldGuardRegion region, @Nullable Party titleHolder, @NotNull ActorContext ctx);
+
+    /** Sets the title holder and clears the asking price, as the console does: no check of who is acting. */
+    default @NotNull CompletableFuture<SetTitleHolderResult> transferTitleHolder(
+            @NotNull WorldGuardRegion region, @Nullable Party titleHolder) {
+        return transferTitleHolder(region, titleHolder, ActorContext.console());
+    }
 
     /**
      * @deprecated use {@link #transferTitleHolder(WorldGuardRegion, Party)}. Removed in 3.0.0.
@@ -706,12 +712,29 @@ public interface RealtyPaperApi {
         record Error(@NotNull String message) implements QuickCreateSubregionResult {}
     }
 
+    /**
+     * Creates a subregion for lease inside a freehold.
+     *
+     * @param landlord who is paid its rent. A player also owns the WorldGuard region; for an account
+     *                 or group it has no owner of its own, and inherits its parent's
+     */
     @NotNull CompletableFuture<QuickCreateSubregionResult> quickCreateSubregion(
             @NotNull WorldGuardRegion parentRegion,
             @NotNull String childName,
             @NotNull Region selection,
             double price, long durationSeconds, int maxRenewals,
-            @NotNull UUID landlordId);
+            @NotNull Party landlord);
+
+    /** {@link #quickCreateSubregion(WorldGuardRegion, String, Region, double, long, int, Party)} for a player. */
+    default @NotNull CompletableFuture<QuickCreateSubregionResult> quickCreateSubregion(
+            @NotNull WorldGuardRegion parentRegion,
+            @NotNull String childName,
+            @NotNull Region selection,
+            double price, long durationSeconds, int maxRenewals,
+            @NotNull UUID landlordId) {
+        return quickCreateSubregion(parentRegion, childName, selection, price, durationSeconds, maxRenewals,
+                Party.personal(landlordId));
+    }
 
     // --- Sign Place ---
 
