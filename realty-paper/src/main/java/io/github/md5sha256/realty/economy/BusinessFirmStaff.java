@@ -4,12 +4,18 @@ import io.github.md5sha256.realty.party.FirmStaff;
 import io.paradaux.business.api.BusinessApi;
 import io.paradaux.business.model.Firm;
 import io.paradaux.business.model.FirmEmployee;
+import io.paradaux.business.model.FirmRole;
 import org.bukkit.Server;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.logging.Level;
+import java.util.stream.Collectors;
 
 /**
  * Reads a firm's staff through the {@link BusinessApi} that the Business plugin registers. The
@@ -37,6 +43,26 @@ public final class BusinessFirmStaff implements FirmStaff {
         }
     }
 
+    @Override
+    public @NotNull Optional<Set<String>> roles(int firmId) {
+        // The same order as in forAccount, for the same reason.
+        if (!this.server.getPluginManager().isPluginEnabled("Business")) {
+            return Optional.empty();
+        }
+        try {
+            return readRoles(firmId);
+        } catch (RuntimeException | LinkageError ex) {
+            this.server.getLogger().log(Level.WARNING, "Business could not be asked for the roles of firm #" + firmId, ex);
+            return Optional.empty();
+        }
+    }
+
+    private @NotNull Optional<Set<String>> readRoles(int firmId) {
+        BusinessApi business = this.server.getServicesManager().load(BusinessApi.class);
+        return business == null ? Optional.empty() : Optional.of(business.roles().getRoles(firmId).stream()
+                .map(FirmRole::getRoleName).collect(Collectors.toUnmodifiableSet()));
+    }
+
     private @NotNull Result read(int accountId) {
         BusinessApi business = this.server.getServicesManager().load(BusinessApi.class);
         if (business == null) {
@@ -55,6 +81,7 @@ public final class BusinessFirmStaff implements FirmStaff {
                 }
             }
         }
-        return new Result.Staff(firm.getFirmId(), disbanded, firm.getProprietorUuid(), Map.copyOf(roles));
+        return new Result.Staff(firm.getFirmId(), disbanded, firm.getProprietorUuid(), Map.copyOf(roles),
+                Objects.requireNonNullElse(firm.getDisplayName(), "#" + firm.getFirmId()));
     }
 }

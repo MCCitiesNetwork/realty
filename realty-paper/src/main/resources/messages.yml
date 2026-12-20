@@ -37,6 +37,10 @@ party:
     not-accepted: '<prefix> <red><yellow><name></yellow> cannot be used here. Name a party with <yellow><types></yellow>.'
     console-needs-id: '<prefix> <red>A <type> account is found by its name among your own accounts, and the console has none: write <yellow>#\<id></yellow> instead of <yellow><name></yellow>.'
     holding-account: '<prefix> <red><yellow><name></yellow> is the account Realty holds instalments in, so it cannot be named here.'
+access:
+    unknown-role: '<prefix> <red><yellow><firm></yellow> has no role <yellow><role></yellow>.'
+    role-needs-prefix: '<prefix> <red>To name a role, write <yellow><example></yellow>.'
+    business-required: '<prefix> <red>Firms can be added only while the Business plugin is running.'
 group:
     mapped: <prefix> Group <yellow><group></yellow> now uses the account <green><account></green>.
     unmapped: <prefix> Group <yellow><group></yellow> no longer has an account.
