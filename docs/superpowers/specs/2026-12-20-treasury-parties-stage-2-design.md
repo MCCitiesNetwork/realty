@@ -84,6 +84,11 @@ Each command keeps its permission node, and its existing `.others` or bypass nod
 ownership check. **No bypass lets an admin spend an account's money:** the spend check tests
 `reassigns` membership only. Holding an admin permission is not consent to use a firm's funds.
 
+`/realty auction cancel` has no ownership check today: anyone with its permission can cancel any
+auction. It gains one, on every freehold. `realty.command.auction.cancel.others` (default `op`) lets
+staff go on cancelling any auction. An operator who gave the existing node to staff who are not ops
+must give them the new one too.
+
 Two existing rules are unchanged:
 
 - While a freehold has no titleholder, its authority acts for it, and any manager of the
@@ -443,9 +448,9 @@ buildings.
 - The service is looked up on each use, as `BusinessFirmLookup` does, because Business registers
   later and may reload.
 
-**This is the one unproven part.** Whether `join-classpath` makes a later plugin's classes visible
-has to be shown on a live server, so it is the first task. If it does not, `BusinessFirmStaff` uses
-reflection, as Business does to reach Realty. Nothing else in the design changes.
+**Proven on a live server** on 2026-12-20 (Paper build 273). With this entry, Realty's own class
+loader reads `BusinessApi` directly, so no reflection is needed; without it, the same test fails
+with `NoClassDefFoundError`. Realty still starts without Business.
 
 ## 5. Payments
 
@@ -576,7 +581,7 @@ time, along with whether to remove the forms 2.0.0 deprecated for 3.0.0.
 | Backend | `RealtyBackend`, `RealtyBackendImpl`, `SaleFeeResolver`, `FeeCalculator` |
 | Paper API | `RealtyPaperApi`, `RealtyPaperApiImpl`, the purchase, offer, auction and title events |
 | Plot access | new `PlotAccessName`, `FirmStaff`, `BusinessFirmStaff`, `PlotAccessSync`, `SyncCommand` |
-| Closed firms | new `FirmClosure`, and `RealtyBackend.succeedParty(Party from, Party to)` |
+| Closed firms | new `FirmClosure`, and `RealtyBackend.succeedParty` (one region at a time) and `succeedPartyElsewhere` |
 | Commands | the purchase, title, agent, fee, subregion, `add`, `remove`, `info` and `list` commands |
 | Money | `SaleSettlement`, `PropertyTaxListener`, `TaxSettings` |
 | Resources | `settings.yml`, `taxes.yml`, `messages.yml`, `paper-plugin.yml` |
@@ -600,6 +605,7 @@ time, along with whether to remove the forms 2.0.0 deprecated for 3.0.0.
 3. Replace and start `realty-rest`.
 4. Change scripts that use `/realty add` or `/realty remove` with `--group` to `grp:<name>`.
 5. Check `exempt-account-types` in `taxes.yml` before transferring plots to accounts.
+6. Give `realty.command.auction.cancel.others` to staff who are not ops but cancel others' auctions.
 
 No plot changes owner in the upgrade. Plots held by a player for a firm are moved with
 `/realty transfer bus:<firm> <region>`, or by an admin with `set titleholder`.
@@ -645,21 +651,18 @@ Cloud, amounts are rounded through `Money`, and new keys are merged into the ope
 
 ## 14. Delivery
 
-One release, built as a series of pull requests:
+One release, built from one plan (`docs/superpowers/plans/2026-12-20-treasury-parties-stage-2.md`)
+as a stack of six pull requests:
 
-1. Live-server proof that Realty can reach `BusinessApi`
+1. Reading a firm's staff from Business
 2. V25, entities, mappers and API types, with behaviour unchanged
-3. Authorization tiers and the owner checks
-4. Holding a title: commands, defaults, WorldGuard owners and the sync
-5. Plot access: prefixes on `add` and `remove`, entries and roles
-6. Closed firms: titles, leases, authorities, fees and entries
-7. Property tax
-8. `--as` for buy
-9. `--as` for offers, and withdrawing a closed firm's offers
-10. `--as` for auctions, and withdrawing a closed firm's bids
-11. Notices, listings, REST and explorer, help and release notes
+3. Authorization tiers, the owner checks, and accounts and groups as titleholders
+4. Plot access and its sync, closed firms, and property tax
+5. `--as` for buy, offers and auctions
+6. Notices, listings, REST and explorer, help and release notes
 
-Each builds and passes its tests alone. Nothing is released until all eleven are merged.
+Each builds and passes its tests alone. Nothing is released until all six are merged: from the
+third to the last, the public members endpoint would publish a firm's staff.
 
 ## Known limitations
 
