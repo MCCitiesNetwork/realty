@@ -1,13 +1,16 @@
 package io.github.md5sha256.realty.command;
 
 import com.sk89q.worldedit.regions.Region;
+import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.command.util.ExtensionCap;
 import net.kyori.adventure.text.Component;
 import org.bukkit.World;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -21,6 +24,8 @@ final class SubregionState {
     World world;
     UUID worldId;
     final List<String> parentCandidates = new ArrayList<>();
+    /** Who is paid the rent, per candidate parent. */
+    final Map<String, Party> landlords = new HashMap<>();
     String parentId;
     String name = "";
     String price = "100";

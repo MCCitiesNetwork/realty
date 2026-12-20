@@ -1,9 +1,11 @@
 package io.github.md5sha256.realty.command;
 
+import io.github.md5sha256.realty.api.ExecutorState;
 import io.github.md5sha256.realty.api.RealtyPaperApi;
 import io.github.md5sha256.realty.api.WorldGuardRegion;
 import io.github.md5sha256.realty.api.event.AgentRemovedEvent;
 import io.github.md5sha256.realty.api.event.RealtyNotificationEvent;
+import io.github.md5sha256.realty.auth.RegionRights;
 import io.github.md5sha256.realty.command.util.AuthorityParser;
 import io.github.md5sha256.realty.command.util.WorldGuardRegionResolver;
 import io.github.md5sha256.realty.event.RealtyEventDispatch;
@@ -31,6 +33,8 @@ import java.util.UUID;
  */
 public record AgentRemoveCommand(@NotNull Server server,
                                   @NotNull RealtyPaperApi api,
+                                  @NotNull RegionRights rights,
+                                  @NotNull ExecutorState executorState,
                                   @NotNull MessageContainer messages,
                                   @NotNull RealtyEventDispatch events,
                                   @NotNull PartyNames partyNames) implements CustomCommandBean.Single {
@@ -61,18 +65,32 @@ public record AgentRemoveCommand(@NotNull Server server,
             return;
         }
         String regionId = region.region().getId();
+        String targetName = partyNames.display(targetId);
+        boolean ownsInWorldGuard = region.region().getOwners().contains(player.getUniqueId());
+        rights.may(player, region, ownsInWorldGuard, RegionRights.Tier.DISPOSE).thenAcceptAsync(may -> {
+            if (!may) {
+                sender.sendMessage(messages.messageFor(MessageKeys.AGENT_REMOVE_NOT_FOUND,
+                        Placeholder.unparsed("player", targetName),
+                        Placeholder.unparsed("region", regionId)));
+                return;
+            }
+            remove(player, region, targetId);
+        }, executorState.mainThreadExec()).exceptionally(ex -> {
+            Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+            sender.sendMessage(messages.messageFor(MessageKeys.AGENT_REMOVE_ERROR,
+                    Placeholder.unparsed("error", String.valueOf(cause.getMessage()))));
+            return null;
+        });
+    }
+
+    private void remove(@NotNull Player player, @NotNull WorldGuardRegion region, @NotNull UUID targetId) {
+        String regionId = region.region().getId();
         UUID worldId = region.world().getUID();
         String targetName = partyNames.display(targetId);
-        if (!region.region().getOwners().contains(player.getUniqueId())) {
-            sender.sendMessage(messages.messageFor(MessageKeys.AGENT_REMOVE_NOT_FOUND,
-                    Placeholder.unparsed("player", targetName),
-                    Placeholder.unparsed("region", regionId)));
-            return;
-        }
         UUID actorId = player.getUniqueId();
         api.removeSanctionedAuctioneer(regionId, worldId, targetId, actorId).thenAccept(rows -> {
             if (rows > 0) {
-                sender.sendMessage(messages.messageFor(MessageKeys.AGENT_REMOVE_SUCCESS,
+                player.sendMessage(messages.messageFor(MessageKeys.AGENT_REMOVE_SUCCESS,
                         Placeholder.unparsed("player", targetName),
                         Placeholder.unparsed("region", regionId)));
                 events.fireSync(new RealtyNotificationEvent(List.of(targetId),
@@ -82,12 +100,12 @@ public record AgentRemoveCommand(@NotNull Server server,
                                 Placeholder.unparsed("region", regionId)), region));
                 events.fireSync(new AgentRemovedEvent(region, actorId, targetId));
             } else {
-                sender.sendMessage(messages.messageFor(MessageKeys.AGENT_REMOVE_NOT_FOUND,
+                player.sendMessage(messages.messageFor(MessageKeys.AGENT_REMOVE_NOT_FOUND,
                         Placeholder.unparsed("player", targetName),
                         Placeholder.unparsed("region", regionId)));
             }
         }).exceptionally(ex -> {
-            sender.sendMessage(messages.messageFor(MessageKeys.AGENT_REMOVE_ERROR,
+            player.sendMessage(messages.messageFor(MessageKeys.AGENT_REMOVE_ERROR,
                     Placeholder.unparsed("error", ex.getMessage())));
             return null;
         });

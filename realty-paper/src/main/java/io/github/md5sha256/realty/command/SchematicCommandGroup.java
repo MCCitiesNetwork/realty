@@ -10,6 +10,7 @@ import io.github.md5sha256.realty.api.DurationFormatter;
 import io.github.md5sha256.realty.api.ExecutorState;
 import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.api.WorldGuardRegion;
+import io.github.md5sha256.realty.auth.RegionRights;
 import io.github.md5sha256.realty.command.util.WorldGuardRegionResolver;
 import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
@@ -62,6 +63,7 @@ import java.util.logging.Logger;
  */
 public record SchematicCommandGroup(
         @NotNull RealtyBackend backend,
+        @NotNull RegionRights rights,
         @NotNull ExecutorState executors,
         @NotNull TickScheduler scheduler,
         @NotNull CaptureCooldown cooldown,
@@ -105,24 +107,46 @@ public record SchematicCommandGroup(
             return;
         }
 
+        boolean force = ctx.flags().isPresent(FORCE_FLAG.name());
+        // Where they stood when they asked: the check below may take a moment, and they may walk on.
+        int floor = player.getLocation().getBlockY() - 1;
+
         // Membership is the gate: a capture publishes a region's blocks to an endpoint
         // anyone can read, so it is the region's own people who decide when that snapshot
-        // is taken. Owners count as members here -- the owner of a plot is not less
-        // entitled to it than the people they added to it.
-        if (!player.hasPermission("realty.command.schematic.capture.others")
-                && !region.region().getMembers().contains(player.getUniqueId())
-                && !region.region().getOwners().contains(player.getUniqueId())) {
-            sender.sendMessage(messages.messageFor(MessageKeys.SCHEMATIC_NO_PERMISSION,
-                    Placeholder.unparsed("region", region.region().getId())));
+        // is taken. Whoever runs the plot counts too -- they are not less entitled to it
+        // than the people they added to it.
+        if (player.hasPermission("realty.command.schematic.capture.others")
+                || region.region().getMembers().contains(player.getUniqueId())) {
+            capture(player, region, force, floor);
             return;
         }
+        boolean ownsInWorldGuard = region.region().getOwners().contains(player.getUniqueId());
+        this.rights.may(player, region, ownsInWorldGuard, RegionRights.Tier.MANAGE).thenAcceptAsync(may -> {
+            if (!may) {
+                sender.sendMessage(messages.messageFor(MessageKeys.SCHEMATIC_NO_PERMISSION,
+                        Placeholder.unparsed("region", region.region().getId())));
+                return;
+            }
+            capture(player, region, force, floor);
+        }, this.executors.mainThreadExec()).exceptionally(ex -> {
+            this.logger.log(Level.WARNING, "Could not tell who runs " + region.region().getId(), ex);
+            Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+            sender.sendMessage(messages.messageFor(MessageKeys.COMMON_ERROR,
+                    Placeholder.unparsed("error", String.valueOf(cause.getMessage()))));
+            return null;
+        });
+    }
 
-        boolean force = ctx.flags().isPresent(FORCE_FLAG.name());
-
+    /**
+     * Captures the region from {@code floor}, the block the player stood on, up. From there a region
+     * claimed from bedrock to the sky captures as the building and the ground it stands on, not the
+     * column of stone beneath.
+     */
+    private void capture(@NotNull Player player, @NotNull WorldGuardRegion region, boolean force, int floor) {
         // Checked before the cooldown, so an unauthorised --force is refused outright
         // rather than silently ignored.
         if (force && !player.hasPermission("realty.command.schematic.capture.force")) {
-            sender.sendMessage(messages.messageFor(MessageKeys.SCHEMATIC_FORCE_NO_PERMISSION));
+            player.sendMessage(messages.messageFor(MessageKeys.SCHEMATIC_FORCE_NO_PERMISSION));
             return;
         }
 
@@ -135,11 +159,6 @@ public record SchematicCommandGroup(
         // runs on the database executor and should ask WorldEdit's platform nothing.
         int dataVersion = WorldEdit.getInstance().getPlatformManager()
                 .queryCapability(Capability.WORLD_EDITING).getDataVersion();
-        // From the block the player stands on, up. A region claimed from bedrock to the
-        // sky captures as the building and the ground it stands on, not the column of
-        // stone beneath. The location's block is the one the feet occupy; the floor is
-        // the one below it.
-        int floor = player.getLocation().getBlockY() - 1;
         Region weRegion = CaptureBounds.fromFloor(weWorld,
                 region.region().getMinimumPoint(), region.region().getMaximumPoint(), floor);
 
@@ -149,7 +168,7 @@ public record SchematicCommandGroup(
         // from the ground up.
         long volume = RegionVolume.of(weRegion);
         if (RegionVolume.exceedsCap(weRegion, current.schematicMaxVolume())) {
-            sender.sendMessage(messages.messageFor(MessageKeys.SCHEMATIC_TOO_LARGE,
+            player.sendMessage(messages.messageFor(MessageKeys.SCHEMATIC_TOO_LARGE,
                     Placeholder.unparsed("region", regionId),
                     Placeholder.unparsed("volume", Long.toString(volume)),
                     Placeholder.unparsed("cap", Long.toString(current.schematicMaxVolume()))));
@@ -160,7 +179,7 @@ public record SchematicCommandGroup(
             Duration remaining = this.cooldown.remaining(regionId, worldId,
                     Duration.ofSeconds(current.schematicCaptureCooldownSeconds()));
             if (remaining != null) {
-                sender.sendMessage(messages.messageFor(MessageKeys.SCHEMATIC_COOLDOWN,
+                player.sendMessage(messages.messageFor(MessageKeys.SCHEMATIC_COOLDOWN,
                         Placeholder.unparsed("region", regionId),
                         Placeholder.unparsed("remaining", DurationFormatter.format(remaining))));
                 return;
@@ -180,18 +199,18 @@ public record SchematicCommandGroup(
                 this.logger.log(Level.WARNING,
                         "Failed to check registration for " + regionId, e);
                 this.executors.mainThreadExec().execute(() ->
-                        sender.sendMessage(messages.messageFor(MessageKeys.SCHEMATIC_FAILED,
+                        player.sendMessage(messages.messageFor(MessageKeys.SCHEMATIC_FAILED,
                                 Placeholder.unparsed("region", regionId),
                                 Placeholder.unparsed("error", String.valueOf(e.getMessage())))));
                 return;
             }
             this.executors.mainThreadExec().execute(() -> {
                 if (!registered) {
-                    sender.sendMessage(messages.messageFor(MessageKeys.SCHEMATIC_NOT_REGISTERED,
+                    player.sendMessage(messages.messageFor(MessageKeys.SCHEMATIC_NOT_REGISTERED,
                             Placeholder.unparsed("region", regionId)));
                     return;
                 }
-                beginCapture(sender, regionId, worldId, weWorld, weRegion, volume, current,
+                beginCapture(player, regionId, worldId, weWorld, weRegion, volume, current,
                         dataVersion);
             });
         });

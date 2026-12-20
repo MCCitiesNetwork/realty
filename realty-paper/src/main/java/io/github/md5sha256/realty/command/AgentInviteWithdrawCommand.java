@@ -1,10 +1,12 @@
 package io.github.md5sha256.realty.command;
 
+import io.github.md5sha256.realty.api.ExecutorState;
 import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.api.RealtyPaperApi;
 import io.github.md5sha256.realty.api.WorldGuardRegion;
 import io.github.md5sha256.realty.api.event.AgentInviteWithdrawnEvent;
 import io.github.md5sha256.realty.api.event.RealtyNotificationEvent;
+import io.github.md5sha256.realty.auth.RegionRights;
 import io.github.md5sha256.realty.command.util.AuthorityParser;
 import io.github.md5sha256.realty.command.util.WorldGuardRegionResolver;
 import io.github.md5sha256.realty.event.RealtyEventDispatch;
@@ -32,6 +34,8 @@ import java.util.UUID;
  */
 public record AgentInviteWithdrawCommand(@NotNull Server server,
                                           @NotNull RealtyPaperApi api,
+                                          @NotNull RegionRights rights,
+                                          @NotNull ExecutorState executorState,
                                           @NotNull MessageContainer messages,
                                           @NotNull RealtyEventDispatch events,
                                           @NotNull PartyNames partyNames) implements CustomCommandBean.Single {
@@ -63,18 +67,32 @@ public record AgentInviteWithdrawCommand(@NotNull Server server,
             return;
         }
         String regionId = region.region().getId();
+        String inviteeName = partyNames.display(inviteeId);
+        boolean ownsInWorldGuard = region.region().getOwners().contains(player.getUniqueId());
+        rights.may(player, region, ownsInWorldGuard, RegionRights.Tier.DISPOSE).thenAcceptAsync(may -> {
+            if (!may) {
+                sender.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_WITHDRAW_NOT_FOUND,
+                        Placeholder.unparsed("player", inviteeName),
+                        Placeholder.unparsed("region", regionId)));
+                return;
+            }
+            withdraw(player, region, inviteeId);
+        }, executorState.mainThreadExec()).exceptionally(ex -> {
+            Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+            sender.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_WITHDRAW_ERROR,
+                    Placeholder.unparsed("error", String.valueOf(cause.getMessage()))));
+            return null;
+        });
+    }
+
+    private void withdraw(@NotNull Player player, @NotNull WorldGuardRegion region, @NotNull UUID inviteeId) {
+        String regionId = region.region().getId();
         UUID worldId = region.world().getUID();
         String inviteeName = partyNames.display(inviteeId);
-        if (!region.region().getOwners().contains(player.getUniqueId())) {
-            sender.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_WITHDRAW_NOT_FOUND,
-                    Placeholder.unparsed("player", inviteeName),
-                    Placeholder.unparsed("region", regionId)));
-            return;
-        }
         api.withdrawAgentInvite(regionId, worldId, inviteeId).thenAccept(result -> {
             switch (result) {
                 case RealtyBackend.WithdrawAgentInviteResult.Success() -> {
-                    sender.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_WITHDRAW_SUCCESS,
+                    player.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_WITHDRAW_SUCCESS,
                             Placeholder.unparsed("player", inviteeName),
                             Placeholder.unparsed("region", regionId)));
                     events.fireSync(new RealtyNotificationEvent(List.of(inviteeId),
@@ -85,12 +103,12 @@ public record AgentInviteWithdrawCommand(@NotNull Server server,
                     events.fireSync(new AgentInviteWithdrawnEvent(region, player.getUniqueId(), inviteeId));
                 }
                 case RealtyBackend.WithdrawAgentInviteResult.NotFound() ->
-                        sender.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_WITHDRAW_NOT_FOUND,
+                        player.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_WITHDRAW_NOT_FOUND,
                                 Placeholder.unparsed("player", inviteeName),
                                 Placeholder.unparsed("region", regionId)));
             }
         }).exceptionally(ex -> {
-            sender.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_WITHDRAW_ERROR,
+            player.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_WITHDRAW_ERROR,
                     Placeholder.unparsed("error", ex.getMessage())));
             return null;
         });

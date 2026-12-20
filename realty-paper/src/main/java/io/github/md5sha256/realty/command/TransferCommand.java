@@ -1,10 +1,12 @@
 package io.github.md5sha256.realty.command;
 
+import io.github.md5sha256.realty.api.ExecutorState;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.RealtyPaperApi;
 import io.github.md5sha256.realty.api.WorldGuardRegion;
 import io.github.md5sha256.realty.api.event.TitleTransferEvent;
 import io.github.md5sha256.realty.api.event.TitleTransferredEvent;
+import io.github.md5sha256.realty.auth.RegionRights;
 import io.github.md5sha256.realty.command.util.AuthorityParser;
 import io.github.md5sha256.realty.command.util.WorldGuardRegionResolver;
 import io.github.md5sha256.realty.event.RealtyEventDispatch;
@@ -34,6 +36,8 @@ import java.util.UUID;
 public record TransferCommand(
         @NotNull Server server,
         @NotNull RealtyPaperApi api,
+        @NotNull RegionRights rights,
+        @NotNull ExecutorState executorState,
         @NotNull MessageContainer messages,
         @NotNull RealtyEventDispatch events,
         @NotNull PartyNames partyNames
@@ -60,13 +64,27 @@ public record TransferCommand(
             sender.sendMessage(messages.messageFor(MessageKeys.ERROR_NO_REGION));
             return;
         }
-        String regionId = region.region().getId();
-        if (sender instanceof Player player
-                && !sender.hasPermission("realty.command.transfer.others")
-                && !region.region().getOwners().contains(player.getUniqueId())) {
-            sender.sendMessage(messages.messageFor(MessageKeys.TRANSFER_NO_PERMISSION));
+        if (!(sender instanceof Player player) || sender.hasPermission("realty.command.transfer.others")) {
+            transfer(sender, region, titleHolderId);
             return;
         }
+        boolean ownsInWorldGuard = region.region().getOwners().contains(player.getUniqueId());
+        rights.may(player, region, ownsInWorldGuard, RegionRights.Tier.DISPOSE).thenAcceptAsync(may -> {
+            if (!may) {
+                sender.sendMessage(messages.messageFor(MessageKeys.TRANSFER_NO_PERMISSION));
+                return;
+            }
+            transfer(sender, region, titleHolderId);
+        }, executorState.mainThreadExec()).exceptionally(ex -> {
+            Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+            sender.sendMessage(messages.messageFor(MessageKeys.TRANSFER_ERROR,
+                    Placeholder.unparsed("error", String.valueOf(cause.getMessage()))));
+            return null;
+        });
+    }
+
+    private void transfer(@NotNull CommandSender sender, @NotNull WorldGuardRegion region,
+                          @NotNull UUID titleHolderId) {
         if (!events.fireSync(new TitleTransferEvent(region, titleHolderId))) {
             sender.sendMessage(messages.messageFor(MessageKeys.COMMON_ACTION_CANCELLED));
             return;
