@@ -402,10 +402,14 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
 
     @Override
     public @NotNull CompletableFuture<BuyResult> buy(@NotNull WorldGuardRegion region,
-                                                      @NotNull ActorContext buyer,
+                                                      @NotNull ActorContext ctx,
+                                                      @NotNull Party buyer,
                                                       boolean bypassConflict) {
-        UUID buyerId = buyer.player();
-        if (buyerId == null) {
+        if (holding.isPaidInto(buyer)) {
+            return refuseHoldingAccount();
+        }
+        UUID placedBy = ctx.player();
+        if (placedBy == null) {
             // A caller that holds a future expects every failure there, not thrown at the call.
             return CompletableFuture.failedFuture(new IllegalStateException("buying needs a player"));
         }
@@ -417,13 +421,15 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
         // database names a buyer who has not paid: until the payment or its
         // rollback has finished, that buyer is the stored titleholder.
         return serializeRegion(region, () -> new BuyResult.NoFreeholdContract(regionId), current -> CompletableFuture.supplyAsync(() -> {
-            RealtyBackend.BuyResult result = realtyApi.executeBuy(regionId, worldId, buyer, bypassConflict);
+            RealtyBackend.BuyResult result = realtyApi.executeBuy(regionId, worldId, ctx, buyer, bypassConflict);
             return result instanceof RealtyBackend.BuyResult.Success
-                    ? titleRead(result, regionId, worldId, Party.personal(buyerId))
+                    ? titleRead(result, regionId, worldId, buyer)
                     : nothingWritten(result);
         }, executorState.dbExec()).thenComposeAsync(written -> switch (written.result()) {
             case RealtyBackend.BuyResult.Success success ->
-                    handleBuyPayment(current, regionId, worldId, buyerId, success, written);
+                    handleBuyPayment(current, regionId, worldId, buyer, placedBy, success, written);
+            case RealtyBackend.BuyResult.NotAuthorizedToSpend ignored ->
+                    CompletableFuture.completedFuture(new BuyResult.NotAuthorizedToSpend(buyer));
             case RealtyBackend.BuyResult.NoFreeholdContract ignored ->
                     CompletableFuture.completedFuture(new BuyResult.NoFreeholdContract(regionId));
             case RealtyBackend.BuyResult.NotForFreehold ignored ->
@@ -442,7 +448,7 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
 
     private @NotNull CompletableFuture<BuyResult> handleBuyPayment(
             @NotNull WorldGuardRegion region, @NotNull String regionId,
-            @NotNull UUID worldId, @NotNull UUID buyerId,
+            @NotNull UUID worldId, @NotNull Party buyer, @NotNull UUID placedBy,
             @NotNull RealtyBackend.BuyResult.Success reserved,
             @NotNull TitleWritten<RealtyBackend.BuyResult> written) {
         Map<String, String> placeholders = written.placeholders();
@@ -452,35 +458,35 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
         // Region is already reserved in DB. Process payment, rollback DB on failure.
         double owed = fees.buyerTotal();
         if (owed > 0) {
-            double balance = economyProvider.getBalance(Party.personal(buyerId));
+            double balance = economyProvider.getBalance(buyer);
             if (balance < owed) {
-                return rollbackBuyAsync(regionId, worldId, buyerId, reserved)
+                return rollbackBuyAsync(regionId, worldId, buyer, reserved)
                         .thenApply(ignored -> new BuyResult.InsufficientFunds(owed, balance));
             }
-            PaymentResult result = payBuy(regionId, buyerId, seller, fees);
+            PaymentResult result = payBuy(regionId, buyer, placedBy, seller, fees);
             if (result instanceof PaymentResult.Failure failure) {
-                return rollbackBuyAsync(regionId, worldId, buyerId, reserved)
+                return rollbackBuyAsync(regionId, worldId, buyer, reserved)
                         .thenApply(ignored -> new BuyResult.PaymentFailed(failure.errorMessage()));
             }
         }
         ProtectedRegion protectedRegion = region.region();
-        giveOwners(protectedRegion, Party.personal(buyerId), written.owners());
+        giveOwners(protectedRegion, buyer, written.owners());
         protectedRegion.getMembers().clear();
         regionProfileService.applyFlags(region, RegionState.SOLD, placeholders);
         signTextApplicator.updateLoadedSigns(region.world(), regionId,
                 RegionState.SOLD, placeholders);
-        updateChildLandlords(regionId, region.world(), Party.personal(buyerId));
+        updateChildLandlords(regionId, region.world(), buyer);
         BuyResult success = new BuyResult.Success(price, regionId, reserved.titleHolder(), fees);
         // Within the region's turn, so nothing acts on it before its fees are cleaned up.
         return CompletableFuture.runAsync(
                 () -> {
                     clearAccess(regionId, worldId);
-                    realtyApi.recordBuyFees(regionId, worldId, Party.personal(buyerId), buyerId, seller, fees);
+                    realtyApi.recordBuyFees(regionId, worldId, buyer, placedBy, seller, fees);
                 }, executorState.dbExec()
         ).handle((ignored, ex) -> {
             if (ex != null) {
                 // The money has moved and the buyer owns the region; only the record is missing.
-                logger.log(Level.SEVERE, "The buy of " + regionId + " by " + buyerId + " was paid, but its fees"
+                logger.log(Level.SEVERE, "The buy of " + regionId + " by " + buyer + " was paid, but its fees"
                         + " could not be recorded: " + describeQuote(seller, fees), ex);
             }
             return success;
@@ -492,9 +498,8 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
      * no instalments, so nothing goes through the holding account. If a transfer fails, the ones
      * already made are reversed, last first.
      */
-    private @NotNull PaymentResult payBuy(@NotNull String regionId, @NotNull UUID buyerId,
+    private @NotNull PaymentResult payBuy(@NotNull String regionId, @NotNull Party buyer, @NotNull UUID placedBy,
                                           @NotNull Party seller, @NotNull FeeQuote fees) {
-        Party buyer = Party.personal(buyerId);
         List<Map.Entry<Party, Double>> payments = new ArrayList<>();
         List<String> messages = new ArrayList<>();
         payments.add(Map.entry(seller, fees.sellerReceives()));
@@ -512,14 +517,14 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
             PaymentResult result;
             try {
                 result = economyProvider.transfer(buyer, payment.getKey(), payment.getValue(), messages.get(i),
-                        buyerId);
+                        placedBy);
             } catch (RuntimeException ex) {
                 // The transfers already made must still be reversed and the reservation rolled back.
                 logger.log(Level.WARNING, "A transfer for the buy of " + regionId + " threw", ex);
                 result = new PaymentResult.Failure(ex.getMessage() != null ? ex.getMessage() : ex.toString());
             }
             if (result instanceof PaymentResult.Failure) {
-                reverseBuy(regionId, buyerId, made);
+                reverseBuy(regionId, buyer, placedBy, made);
                 return result;
             }
             made.add(payment);
@@ -527,22 +532,21 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
         return new PaymentResult.Success();
     }
 
-    private void reverseBuy(@NotNull String regionId, @NotNull UUID buyerId,
+    private void reverseBuy(@NotNull String regionId, @NotNull Party buyer, @NotNull UUID placedBy,
                             @NotNull List<Map.Entry<Party, Double>> made) {
-        Party buyer = Party.personal(buyerId);
         for (int i = made.size() - 1; i >= 0; i--) {
             Map.Entry<Party, Double> payment = made.get(i);
             PaymentResult reversal;
             try {
                 reversal = economyProvider.transfer(payment.getKey(), buyer, payment.getValue(),
-                        "Plot Purchase reversal: " + regionId, buyerId);
+                        "Plot Purchase reversal: " + regionId, placedBy);
             } catch (RuntimeException ex) {
                 reversal = new PaymentResult.Failure(ex.getMessage() != null ? ex.getMessage() : ex.toString());
             }
             if (reversal instanceof PaymentResult.Failure failure) {
                 logger.severe("A failed buy of " + regionId + " could not be reversed (" + failure.errorMessage()
                         + "): " + payment.getKey() + " still holds " + CurrencyFormatter.format(payment.getValue())
-                        + " paid by " + buyerId + ". Return it by hand.");
+                        + " paid by " + buyer + ". Return it by hand.");
             }
         }
     }
@@ -588,10 +592,10 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
 
     private @NotNull CompletableFuture<Void> rollbackBuyAsync(@NotNull String regionId,
                                                                @NotNull UUID worldId,
-                                                               @NotNull UUID buyerId,
+                                                               @NotNull Party buyer,
                                                                @NotNull RealtyBackend.BuyResult.Success reserved) {
         return CompletableFuture.runAsync(
-                () -> realtyApi.rollbackBuy(regionId, worldId, Party.personal(buyerId), reserved),
+                () -> realtyApi.rollbackBuy(regionId, worldId, buyer, reserved),
                 executorState.dbExec());
     }
 
@@ -931,13 +935,15 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
 
     @Override
     public @NotNull CompletableFuture<PayBidResult> payBid(@NotNull WorldGuardRegion region,
-                                                            @NotNull UUID bidderId,
+                                                            @NotNull ActorContext ctx,
+                                                            @NotNull Party bidder,
                                                             double requested) {
         // Money moves in whole cents: what is counted is exactly what is transferred.
         double amount = Money.cents(requested);
         if (amount <= 0) {
             return CompletableFuture.completedFuture(new PayBidResult.InvalidAmount(requested));
         }
+        UUID placedBy = ctx.requirePlayer();
         String regionId = region.region().getId();
         UUID worldId = region.world().getUID();
         // DB-first: atomically update payment record before withdrawing economy.
@@ -945,13 +951,16 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
         // Serialized per region so the scheduler never finishes a sale whose final payment is
         // counted but whose transfer has not yet run; see finishPendingSales.
         return serializeRegion(region, () -> new PayBidResult.NoPaymentRecord(regionId), current -> CompletableFuture.supplyAsync(
-                () -> realtyApi.payBid(regionId, worldId, bidderId, amount),
+                () -> realtyApi.payBid(regionId, worldId, ctx, bidder, amount),
                 executorState.dbExec()
         ).thenComposeAsync(result -> switch (result) {
             case RealtyBackend.PayBidResult.Success success ->
-                    handlePayBidPayment(current, regionId, worldId, bidderId, amount, success);
+                    handlePayBidPayment(current, regionId, worldId, bidder, placedBy, amount, success);
             case RealtyBackend.PayBidResult.FullyPaid fullyPaid ->
-                    handlePayBidFullyPaid(current, regionId, worldId, bidderId, amount, fullyPaid);
+                    handlePayBidFullyPaid(current, regionId, worldId, bidder, placedBy, amount, fullyPaid);
+            case RealtyBackend.PayBidResult.NotAuthorizedToSpend ignored ->
+                    CompletableFuture.completedFuture(
+                            (PayBidResult) new PayBidResult.NotAuthorizedToSpend(bidder));
             case RealtyBackend.PayBidResult.NoPaymentRecord ignored ->
                     CompletableFuture.completedFuture(
                             (PayBidResult) new PayBidResult.NoPaymentRecord(regionId));
@@ -975,27 +984,27 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
 
     private @NotNull CompletableFuture<PayBidResult> handlePayBidPayment(
             @NotNull WorldGuardRegion region, @NotNull String regionId,
-            @NotNull UUID worldId, @NotNull UUID bidderId, double amount,
+            @NotNull UUID worldId, @NotNull Party bidder, @NotNull UUID placedBy, double amount,
             @NotNull RealtyBackend.PayBidResult.Success success) {
-        double balance = economyProvider.getBalance(Party.personal(bidderId));
+        double balance = economyProvider.getBalance(bidder);
         if (balance < amount) {
-            return rollbackPayBidAsync(regionId, worldId, bidderId, amount)
+            return rollbackPayBidAsync(regionId, worldId, bidder, amount)
                     .thenApply(ignored -> new PayBidResult.InsufficientFunds(balance));
         }
         Optional<Party> recipient = instalmentRecipient(success.oldRules(), success.titleHolder(),
                 success.authority());
         if (recipient.isEmpty()) {
-            return rollbackPayBidAsync(regionId, worldId, bidderId, amount)
+            return rollbackPayBidAsync(regionId, worldId, bidder, amount)
                     .thenApply(ignored -> new PayBidResult.HoldingPaused(regionId));
         }
         PaymentResult result = economyProvider.transferAuctionProceeds(
-                Party.personal(bidderId), recipient.get(), amount,
-                "Auction Bid Payment (partial): " + regionId, bidderId);
+                bidder, recipient.get(), amount,
+                "Auction Bid Payment (partial): " + regionId, placedBy);
         if (result instanceof PaymentResult.Failure failure) {
-            return rollbackPayBidAsync(regionId, worldId, bidderId, amount)
+            return rollbackPayBidAsync(regionId, worldId, bidder, amount)
                     .thenApply(ignored -> new PayBidResult.PaymentFailed(failure.errorMessage()));
         }
-        String unconfirmed = confirm(RealtyBackend.PendingFinalize.Kind.BID, regionId, worldId, bidderId, amount,
+        String unconfirmed = confirm(RealtyBackend.PendingFinalize.Kind.BID, regionId, worldId, bidder, placedBy, amount,
                 success.oldRules());
         if (unconfirmed != null) {
             return CompletableFuture.completedFuture(new PayBidResult.PaymentFailed(unconfirmed));
@@ -1006,43 +1015,42 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
 
     private @NotNull CompletableFuture<PayBidResult> handlePayBidFullyPaid(
             @NotNull WorldGuardRegion region, @NotNull String regionId,
-            @NotNull UUID worldId, @NotNull UUID bidderId, double amount,
+            @NotNull UUID worldId, @NotNull Party bidder, @NotNull UUID placedBy, double amount,
             @NotNull RealtyBackend.PayBidResult.FullyPaid fullyPaid) {
-        double balance = economyProvider.getBalance(Party.personal(bidderId));
+        double balance = economyProvider.getBalance(bidder);
         if (balance < amount) {
-            return rollbackPayBidAsync(regionId, worldId, bidderId, amount)
+            return rollbackPayBidAsync(regionId, worldId, bidder, amount)
                     .thenApply(ignored -> new PayBidResult.InsufficientFunds(balance));
         }
         Optional<Party> recipient = instalmentRecipient(fullyPaid.oldRules(), fullyPaid.titleHolder(),
                 fullyPaid.authority());
         if (recipient.isEmpty()) {
-            return rollbackPayBidAsync(regionId, worldId, bidderId, amount)
+            return rollbackPayBidAsync(regionId, worldId, bidder, amount)
                     .thenApply(ignored -> new PayBidResult.HoldingPaused(regionId));
         }
         PaymentResult result = economyProvider.transferAuctionProceeds(
-                Party.personal(bidderId), recipient.get(), amount,
-                "Auction Bid Payment (final): " + regionId, bidderId);
+                bidder, recipient.get(), amount,
+                "Auction Bid Payment (final): " + regionId, placedBy);
         if (result instanceof PaymentResult.Failure failure) {
-            return rollbackPayBidAsync(regionId, worldId, bidderId, amount)
+            return rollbackPayBidAsync(regionId, worldId, bidder, amount)
                     .thenApply(ignored -> new PayBidResult.PaymentFailed(failure.errorMessage()));
         }
-        String unconfirmed = confirm(RealtyBackend.PendingFinalize.Kind.BID, regionId, worldId, bidderId, amount,
+        String unconfirmed = confirm(RealtyBackend.PendingFinalize.Kind.BID, regionId, worldId, bidder, placedBy, amount,
                 fullyPaid.oldRules());
         if (unconfirmed != null) {
             return CompletableFuture.completedFuture(new PayBidResult.PaymentFailed(unconfirmed));
         }
         // Money has cleared — now (and only now) commit the ownership transfer.
-        if (!finalized(RealtyBackend.PendingFinalize.Kind.BID, regionId, worldId, Party.personal(bidderId), amount,
+        if (!finalized(RealtyBackend.PendingFinalize.Kind.BID, regionId, worldId, bidder, amount,
                 fullyPaid.oldRules(), true)) {
             // The scheduler finishes it, under either rules.
             return CompletableFuture.completedFuture(
                     new PayBidResult.FinalizePending(amount, regionId, fullyPaid.oldRules()));
         }
-        Party buyer = Party.personal(bidderId);
         return CompletableFuture.supplyAsync(
-                () -> titleWritten(fullyPaid, regionId, worldId, buyer), executorState.dbExec()
+                () -> titleWritten(fullyPaid, regionId, worldId, bidder), executorState.dbExec()
         ).thenApplyAsync(written -> {
-            completeSale(region, RealtyBackend.PendingFinalize.Kind.BID, buyer, fullyPaid.titleHolder(),
+            completeSale(region, RealtyBackend.PendingFinalize.Kind.BID, bidder, fullyPaid.titleHolder(),
                     fullyPaid.fees().price(), fullyPaid.fees(), !fullyPaid.oldRules(), written);
             return new PayBidResult.FullyPaid(amount, regionId, fullyPaid.titleHolder(), fullyPaid.fees());
         }, executorState.mainThreadExec());
@@ -1050,13 +1058,13 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
 
     private @NotNull CompletableFuture<Void> rollbackPayBidAsync(@NotNull String regionId,
                                                                    @NotNull UUID worldId,
-                                                                   @NotNull UUID bidderId,
+                                                                   @NotNull Party bidder,
                                                                    double amount) {
         return CompletableFuture.runAsync(() -> {
             try {
-                realtyApi.rollbackPayBid(regionId, worldId, Party.personal(bidderId), amount);
+                realtyApi.rollbackPayBid(regionId, worldId, bidder, amount);
             } catch (RuntimeException ex) {
-                logger.log(Level.SEVERE, "An instalment of " + CurrencyFormatter.format(amount) + " by " + bidderId
+                logger.log(Level.SEVERE, "An instalment of " + CurrencyFormatter.format(amount) + " by " + bidder
                         + " for " + regionId + " did not move, but dropping it failed. It stays pending and"
                         + " will be reported as stuck; the money was not taken, so clear it without crediting it.",
                         ex);
@@ -1067,13 +1075,15 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
 
     @Override
     public @NotNull CompletableFuture<PayOfferResult> payOffer(@NotNull WorldGuardRegion region,
-                                                                @NotNull UUID offererId,
+                                                                @NotNull ActorContext ctx,
+                                                                @NotNull Party offerer,
                                                                 double requested) {
         // Money moves in whole cents: what is counted is exactly what is transferred.
         double amount = Money.cents(requested);
         if (amount <= 0) {
             return CompletableFuture.completedFuture(new PayOfferResult.InvalidAmount(requested));
         }
+        UUID placedBy = ctx.requirePlayer();
         String regionId = region.region().getId();
         UUID worldId = region.world().getUID();
         // DB-first: atomically update payment record before withdrawing economy.
@@ -1081,13 +1091,16 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
         // Serialized per region so the scheduler never finishes a sale whose final payment is
         // counted but whose transfer has not yet run; see finishPendingSales.
         return serializeRegion(region, () -> new PayOfferResult.NoPaymentRecord(regionId), current -> CompletableFuture.supplyAsync(
-                () -> realtyApi.payOffer(regionId, worldId, offererId, amount),
+                () -> realtyApi.payOffer(regionId, worldId, ctx, offerer, amount),
                 executorState.dbExec()
         ).thenComposeAsync(result -> switch (result) {
             case RealtyBackend.PayOfferResult.Success success ->
-                    handlePayOfferPayment(current, regionId, worldId, offererId, amount, success);
+                    handlePayOfferPayment(current, regionId, worldId, offerer, placedBy, amount, success);
             case RealtyBackend.PayOfferResult.FullyPaid fullyPaid ->
-                    handlePayOfferFullyPaid(current, regionId, worldId, offererId, amount, fullyPaid);
+                    handlePayOfferFullyPaid(current, regionId, worldId, offerer, placedBy, amount, fullyPaid);
+            case RealtyBackend.PayOfferResult.NotAuthorizedToSpend ignored ->
+                    CompletableFuture.completedFuture(
+                            (PayOfferResult) new PayOfferResult.NotAuthorizedToSpend(offerer));
             case RealtyBackend.PayOfferResult.NoPaymentRecord ignored ->
                     CompletableFuture.completedFuture(
                             (PayOfferResult) new PayOfferResult.NoPaymentRecord(regionId));
@@ -1111,27 +1124,27 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
 
     private @NotNull CompletableFuture<PayOfferResult> handlePayOfferPayment(
             @NotNull WorldGuardRegion region, @NotNull String regionId,
-            @NotNull UUID worldId, @NotNull UUID offererId, double amount,
+            @NotNull UUID worldId, @NotNull Party offerer, @NotNull UUID placedBy, double amount,
             @NotNull RealtyBackend.PayOfferResult.Success success) {
-        double balance = economyProvider.getBalance(Party.personal(offererId));
+        double balance = economyProvider.getBalance(offerer);
         if (balance < amount) {
-            return rollbackPayOfferAsync(regionId, worldId, offererId, amount)
+            return rollbackPayOfferAsync(regionId, worldId, offerer, amount)
                     .thenApply(ignored -> new PayOfferResult.InsufficientFunds(balance));
         }
         Optional<Party> recipient = instalmentRecipient(success.oldRules(), success.titleHolder(),
                 success.authority());
         if (recipient.isEmpty()) {
-            return rollbackPayOfferAsync(regionId, worldId, offererId, amount)
+            return rollbackPayOfferAsync(regionId, worldId, offerer, amount)
                     .thenApply(ignored -> new PayOfferResult.HoldingPaused(regionId));
         }
         PaymentResult result = economyProvider.transfer(
-                Party.personal(offererId), recipient.get(), amount,
-                "Purchase Offer Payment (partial): " + regionId, offererId);
+                offerer, recipient.get(), amount,
+                "Purchase Offer Payment (partial): " + regionId, placedBy);
         if (result instanceof PaymentResult.Failure failure) {
-            return rollbackPayOfferAsync(regionId, worldId, offererId, amount)
+            return rollbackPayOfferAsync(regionId, worldId, offerer, amount)
                     .thenApply(ignored -> new PayOfferResult.PaymentFailed(failure.errorMessage()));
         }
-        String unconfirmed = confirm(RealtyBackend.PendingFinalize.Kind.OFFER, regionId, worldId, offererId, amount,
+        String unconfirmed = confirm(RealtyBackend.PendingFinalize.Kind.OFFER, regionId, worldId, offerer, placedBy, amount,
                 success.oldRules());
         if (unconfirmed != null) {
             return CompletableFuture.completedFuture(new PayOfferResult.PaymentFailed(unconfirmed));
@@ -1142,42 +1155,41 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
 
     private @NotNull CompletableFuture<PayOfferResult> handlePayOfferFullyPaid(
             @NotNull WorldGuardRegion region, @NotNull String regionId,
-            @NotNull UUID worldId, @NotNull UUID offererId, double amount,
+            @NotNull UUID worldId, @NotNull Party offerer, @NotNull UUID placedBy, double amount,
             @NotNull RealtyBackend.PayOfferResult.FullyPaid fullyPaid) {
-        double balance = economyProvider.getBalance(Party.personal(offererId));
+        double balance = economyProvider.getBalance(offerer);
         if (balance < amount) {
-            return rollbackPayOfferAsync(regionId, worldId, offererId, amount)
+            return rollbackPayOfferAsync(regionId, worldId, offerer, amount)
                     .thenApply(ignored -> new PayOfferResult.InsufficientFunds(balance));
         }
         Optional<Party> recipient = instalmentRecipient(fullyPaid.oldRules(), fullyPaid.titleHolder(),
                 fullyPaid.authority());
         if (recipient.isEmpty()) {
-            return rollbackPayOfferAsync(regionId, worldId, offererId, amount)
+            return rollbackPayOfferAsync(regionId, worldId, offerer, amount)
                     .thenApply(ignored -> new PayOfferResult.HoldingPaused(regionId));
         }
         PaymentResult result = economyProvider.transfer(
-                Party.personal(offererId), recipient.get(), amount,
-                "Purchase Offer Payment (final): " + regionId, offererId);
+                offerer, recipient.get(), amount,
+                "Purchase Offer Payment (final): " + regionId, placedBy);
         if (result instanceof PaymentResult.Failure failure) {
-            return rollbackPayOfferAsync(regionId, worldId, offererId, amount)
+            return rollbackPayOfferAsync(regionId, worldId, offerer, amount)
                     .thenApply(ignored -> new PayOfferResult.PaymentFailed(failure.errorMessage()));
         }
-        String unconfirmed = confirm(RealtyBackend.PendingFinalize.Kind.OFFER, regionId, worldId, offererId, amount,
+        String unconfirmed = confirm(RealtyBackend.PendingFinalize.Kind.OFFER, regionId, worldId, offerer, placedBy, amount,
                 fullyPaid.oldRules());
         if (unconfirmed != null) {
             return CompletableFuture.completedFuture(new PayOfferResult.PaymentFailed(unconfirmed));
         }
         // Money has cleared — now (and only now) commit the ownership transfer.
-        if (!finalized(RealtyBackend.PendingFinalize.Kind.OFFER, regionId, worldId, Party.personal(offererId), amount,
+        if (!finalized(RealtyBackend.PendingFinalize.Kind.OFFER, regionId, worldId, offerer, amount,
                 fullyPaid.oldRules(), true)) {
             return CompletableFuture.completedFuture(
                     new PayOfferResult.FinalizePending(amount, regionId, fullyPaid.oldRules()));
         }
-        Party buyer = Party.personal(offererId);
         return CompletableFuture.supplyAsync(
-                () -> titleWritten(fullyPaid, regionId, worldId, buyer), executorState.dbExec()
+                () -> titleWritten(fullyPaid, regionId, worldId, offerer), executorState.dbExec()
         ).thenApplyAsync(written -> {
-            completeSale(region, RealtyBackend.PendingFinalize.Kind.OFFER, buyer, fullyPaid.titleHolder(),
+            completeSale(region, RealtyBackend.PendingFinalize.Kind.OFFER, offerer, fullyPaid.titleHolder(),
                     fullyPaid.fees().price(), fullyPaid.fees(), !fullyPaid.oldRules(), written);
             return new PayOfferResult.FullyPaid(amount, regionId, fullyPaid.titleHolder(), fullyPaid.fees());
         }, executorState.mainThreadExec());
@@ -1220,11 +1232,11 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
      * @return null when confirmed, else what to tell the buyer
      */
     private @Nullable String confirm(@NotNull RealtyBackend.PendingFinalize.Kind kind, @NotNull String regionId,
-                                     @NotNull UUID worldId, @NotNull UUID buyerId, double amount, boolean oldRules) {
+                                     @NotNull UUID worldId, @NotNull Party buyer, @NotNull UUID placedBy, double amount, boolean oldRules) {
         try {
             boolean confirmed = kind == RealtyBackend.PendingFinalize.Kind.BID
-                    ? realtyApi.confirmPayBid(regionId, worldId, Party.personal(buyerId), buyerId, amount, oldRules)
-                    : realtyApi.confirmPayOffer(regionId, worldId, Party.personal(buyerId), buyerId, amount, oldRules);
+                    ? realtyApi.confirmPayBid(regionId, worldId, buyer, placedBy, amount, oldRules)
+                    : realtyApi.confirmPayOffer(regionId, worldId, buyer, placedBy, amount, oldRules);
             if (confirmed) {
                 return null;
             }
@@ -1233,7 +1245,7 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
                     ? "the sale ended while your payment went to the seller; an admin will settle it with you"
                     : "the sale ended before your payment arrived; it will be refunded";
         } catch (RuntimeException ex) {
-            logger.log(Level.SEVERE, "An instalment of " + CurrencyFormatter.format(amount) + " by " + buyerId
+            logger.log(Level.SEVERE, "An instalment of " + CurrencyFormatter.format(amount) + " by " + buyer
                     + " for " + regionId + " was transferred, but recording it failed. It stays pending and will"
                     + " be reported as stuck for an admin; it is not credited or refunded automatically.", ex);
             return "your payment was taken but could not be recorded; an admin has been alerted";
@@ -1333,13 +1345,13 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
 
     private @NotNull CompletableFuture<Void> rollbackPayOfferAsync(@NotNull String regionId,
                                                                      @NotNull UUID worldId,
-                                                                     @NotNull UUID offererId,
+                                                                     @NotNull Party offerer,
                                                                      double amount) {
         return CompletableFuture.runAsync(() -> {
             try {
-                realtyApi.rollbackPayOffer(regionId, worldId, Party.personal(offererId), amount);
+                realtyApi.rollbackPayOffer(regionId, worldId, offerer, amount);
             } catch (RuntimeException ex) {
-                logger.log(Level.SEVERE, "An instalment of " + CurrencyFormatter.format(amount) + " by " + offererId
+                logger.log(Level.SEVERE, "An instalment of " + CurrencyFormatter.format(amount) + " by " + offerer
                         + " for " + regionId + " did not move, but dropping it failed. It stays pending and"
                         + " will be reported as stuck; the money was not taken, so clear it without crediting it.",
                         ex);
@@ -2483,11 +2495,14 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
     @Override
     public @NotNull CompletableFuture<RealtyBackend.BidResult> performBid(
             @NotNull String regionId, @NotNull UUID worldId,
-            @NotNull ActorContext bidder, double bidAmount, boolean bypassConflict) {
-        UUID bidderId = bidder.requirePlayer();
-        return gatedFire(regionId, worldId, region -> new AuctionBidEvent(region, bidderId, bidAmount),
+            @NotNull ActorContext ctx, @NotNull Party bidder, double bidAmount, boolean bypassConflict) {
+        if (holding.isPaidInto(bidder)) {
+            return refuseHoldingAccount();
+        }
+        UUID placedBy = ctx.requirePlayer();
+        return gatedFire(regionId, worldId, region -> new AuctionBidEvent(region, bidder, placedBy, bidAmount),
                 () -> {
-                    RealtyBackend.BidResult result = realtyApi.performBid(regionId, worldId, bidder,
+                    RealtyBackend.BidResult result = realtyApi.performBid(regionId, worldId, ctx, bidder,
                             bidAmount, bypassConflict);
                     if (!(result instanceof RealtyBackend.BidResult.Success)) {
                         return new PlacedBid(result, null);
@@ -2501,7 +2516,7 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
                 (region, placed) -> {
                     if (placed.result() instanceof RealtyBackend.BidResult.Success success
                             && placed.biddingEndsAt() != null) {
-                        events.fireSync(new AuctionBidPlacedEvent(region, Party.personal(bidderId), bidderId,
+                        events.fireSync(new AuctionBidPlacedEvent(region, bidder, placedBy,
                                 bidAmount, success.previousBidder(), placed.biddingEndsAt()));
                     }
                 },
@@ -2522,13 +2537,16 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
     @Override
     public @NotNull CompletableFuture<RealtyBackend.OfferResult> placeOffer(
             @NotNull String regionId, @NotNull UUID worldId,
-            @NotNull ActorContext offerer, double price, boolean bypassConflict) {
-        UUID offererId = offerer.requirePlayer();
-        return gatedFire(regionId, worldId, region -> new OfferPlaceEvent(region, offererId, price),
-                () -> realtyApi.placeOffer(regionId, worldId, offerer, price, bypassConflict),
+            @NotNull ActorContext ctx, @NotNull Party offerer, double price, boolean bypassConflict) {
+        if (holding.isPaidInto(offerer)) {
+            return refuseHoldingAccount();
+        }
+        UUID placedBy = ctx.requirePlayer();
+        return gatedFire(regionId, worldId, region -> new OfferPlaceEvent(region, offerer, placedBy, price),
+                () -> realtyApi.placeOffer(regionId, worldId, ctx, offerer, price, bypassConflict),
                 (region, result) -> {
                     if (result instanceof RealtyBackend.OfferResult.Success success) {
-                        events.fireSync(new OfferPlacedEvent(region, Party.personal(offererId), offererId,
+                        events.fireSync(new OfferPlacedEvent(region, offerer, placedBy,
                                 success.titleHolder(), price));
                     }
                 },
@@ -2557,12 +2575,12 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
     @Override
     public @NotNull CompletableFuture<RealtyBackend.WithdrawOfferResult> withdrawOffer(
             @NotNull String regionId, @NotNull UUID worldId,
-            @NotNull UUID offererId) {
+            @NotNull ActorContext ctx, @NotNull Party offerer) {
         return thenFire(regionId, worldId,
-                () -> realtyApi.withdrawOffer(regionId, worldId, offererId),
+                () -> realtyApi.withdrawOffer(regionId, worldId, ctx, offerer),
                 (region, result) -> {
                     if (result instanceof RealtyBackend.WithdrawOfferResult.Success success) {
-                        events.fireSync(new OfferWithdrawnEvent(region, Party.personal(offererId),
+                        events.fireSync(new OfferWithdrawnEvent(region, offerer,
                                 success.titleHolder()));
                     }
                 });

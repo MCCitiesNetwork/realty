@@ -169,6 +169,9 @@ public record BuyCommand(
                     // Post-event; fireSync hops to the main thread. RegionNotificationListener notifies the seller.
                     events.fireSync(boughtEvent(region, sender.getUniqueId(), success));
                 }
+                case RealtyPaperApi.BuyResult.NotAuthorizedToSpend refused ->
+                        sender.sendMessage(messages.messageFor(MessageKeys.BUY_AS_NOT_ALLOWED,
+                                Placeholder.unparsed("party", partyNames.display(refused.party()))));
                 case RealtyPaperApi.BuyResult.NoFreeholdContract noContract ->
                         sender.sendMessage(messages.messageFor(MessageKeys.BUY_NO_FREEHOLD_CONTRACT,
                                 Placeholder.unparsed("region", noContract.regionId())));

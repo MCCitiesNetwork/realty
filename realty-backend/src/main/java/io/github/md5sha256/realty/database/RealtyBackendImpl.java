@@ -454,13 +454,16 @@ public class RealtyBackendImpl implements RealtyBackend {
     @Override
     public @NotNull BidResult performBid(@NotNull String worldGuardRegionId,
                                          @NotNull UUID worldId,
-                                         @NotNull ActorContext bidder,
+                                         @NotNull ActorContext ctx,
+                                         @NotNull Party bidder,
                                          double bidAmount,
                                          boolean bypassConflict) {
-        UUID bidderId = bidder.requirePlayer();
-        Party bidderParty = Party.personal(bidderId);
+        if (!ctx.maySpend(bidder)) {
+            return new BidResult.NotAuthorizedToSpend();
+        }
+        UUID placedBy = ctx.requirePlayer();
         bidAmount = Money.cents(bidAmount);
-        int bidderPartyId = partyIdCreatingIfAbsent(bidderParty);
+        int bidderPartyId = partyIdCreatingIfAbsent(bidder);
         try (SqlSessionWrapper wrapper = database.openSession()) {
             FreeholdContractAuctionMapper auctionMapper = wrapper.freeholdContractAuctionMapper();
             FreeholdContractBidMapper bidMapper = wrapper.freeholdContractBidMapper();
@@ -486,16 +489,16 @@ public class RealtyBackendImpl implements RealtyBackend {
                 return new BidResult.BiddingClosed();
             }
             FreeholdContractEntity freehold = wrapper.freeholdContractMapper().selectByRegion(worldGuardRegionId, worldId);
-            if (freehold != null && (conflictsWithAuthority(freehold.authority(), bidderParty, bidder, bypassConflict)
-                    || conflictsWithTitleholder(freehold, bidderParty, bidder, bypassConflict)
-                    || bidderId.equals(auction.auctioneerId()))) {
+            if (freehold != null && (conflictsWithAuthority(freehold.authority(), bidder, ctx, bypassConflict)
+                    || conflictsWithTitleholder(freehold, bidder, ctx, bypassConflict)
+                    || placedBy.equals(auction.auctioneerId()))) {
                 return new BidResult.IsOwner();
             }
             if (bidAmount < auction.minBid()) {
                 return new BidResult.BidTooLowMinimum(auction.minBid());
             }
             if (highestBid != null) {
-                if (highestBid.bidder().equals(bidderParty)) {
+                if (highestBid.bidder().sharesWallet(bidder)) {
                     return new BidResult.AlreadyHighestBidder();
                 }
                 if (bidAmount < highestBid.bidAmount() + auction.minStep()) {
@@ -505,13 +508,13 @@ public class RealtyBackendImpl implements RealtyBackend {
             Placed previousBidder = highestBid != null
                     ? new Placed(highestBid.bidder(), highestBid.placedBy()) : null;
             int inserted = bidMapper.performContractBid(new FreeholdContractBid(
-                    auction.freeholdContractAuctionId(), bidderParty, bidderId, bidAmount, LocalDateTime.now()),
+                    auction.freeholdContractAuctionId(), bidder, placedBy, bidAmount, LocalDateTime.now()),
                     bidderPartyId);
             if (inserted == 0) {
                 // Re-fetch highest bid in case it was inserted concurrently
                 FreeholdContractBid current = bidMapper.selectHighestBid(worldGuardRegionId, worldId);
                 if (current != null) {
-                    if (current.bidder().equals(bidderParty)) {
+                    if (current.bidder().sharesWallet(bidder)) {
                         return new BidResult.AlreadyHighestBidder();
                     }
                     if (bidAmount < current.bidAmount() + auction.minStep()) {
@@ -1133,10 +1136,13 @@ public class RealtyBackendImpl implements RealtyBackend {
     @Override
     public @NotNull BuyResult executeBuy(@NotNull String worldGuardRegionId,
                                           @NotNull UUID worldId,
-                                          @NotNull ActorContext buyer,
+                                          @NotNull ActorContext ctx,
+                                          @NotNull Party buyer,
                                           boolean bypassConflict) {
-        Party buyerParty = Party.personal(buyer.requirePlayer());
-        int buyerPartyId = partyIdCreatingIfAbsent(buyerParty);
+        if (!ctx.maySpend(buyer)) {
+            return new BuyResult.NotAuthorizedToSpend();
+        }
+        int buyerPartyId = partyIdCreatingIfAbsent(buyer);
         try (SqlSessionWrapper wrapper = database.openSession()) {
             FreeholdContractMapper freeholdMapper = wrapper.freeholdContractMapper();
             // Lock the freehold row first (per-region serialization point), as every
@@ -1149,10 +1155,10 @@ public class RealtyBackendImpl implements RealtyBackend {
             if (freehold.price() == null) {
                 return new BuyResult.NotForFreehold();
             }
-            if (conflictsWithAuthority(freehold.authority(), buyerParty, buyer, bypassConflict)) {
+            if (conflictsWithAuthority(freehold.authority(), buyer, ctx, bypassConflict)) {
                 return new BuyResult.IsAuthority();
             }
-            if (conflictsWithTitleholder(freehold, buyerParty, buyer, bypassConflict)) {
+            if (conflictsWithTitleholder(freehold, buyer, ctx, bypassConflict)) {
                 return new BuyResult.IsTitleHolder();
             }
             // Somebody is part-way through paying for this region. It has an asking price
@@ -1167,7 +1173,7 @@ public class RealtyBackendImpl implements RealtyBackend {
             // Before the title passes, so the buyer's plot count does not include this region. No
             // agent runs a buy, so no agent fee applies. Nothing is saved until recordBuyFees.
             FeeQuote fees = feeResolver.resolve(wrapper, requireRegion(wrapper, worldGuardRegionId, worldId),
-                    freehold, buyerParty, freehold.price(), null);
+                    freehold, buyer, freehold.price(), null);
             // Atomic: WHERE price IS NOT NULL prevents concurrent buys
             int updated = freeholdMapper.atomicBuy(worldGuardRegionId, worldId, buyerPartyId);
             if (updated == 0) {
@@ -2541,13 +2547,17 @@ public class RealtyBackendImpl implements RealtyBackend {
     @Override
     public @NotNull WithdrawOfferResult withdrawOffer(@NotNull String worldGuardRegionId,
                                                        @NotNull UUID worldId,
-                                                       @NotNull UUID offererId) {
+                                                       @NotNull ActorContext ctx,
+                                                       @NotNull Party offerer) {
+        if (!ctx.maySpend(offerer)) {
+            return new WithdrawOfferResult.NotAuthorizedToSpend();
+        }
         try (SqlSessionWrapper wrapper = database.openSession()) {
             // Lock the freehold row (per-region serialization point) so the offer-exists and
             // accepted-payment checks cannot race a concurrent accept before the delete.
             FreeholdContractEntity freehold = wrapper.freeholdContractMapper().selectByRegionForUpdate(worldGuardRegionId, worldId);
             // After the lock: a read before it would fix the snapshot the checks below read from.
-            Integer offererPartyId = wrapper.partyMapper().findId(Party.personal(offererId));
+            Integer offererPartyId = wrapper.partyMapper().findId(offerer);
             if (freehold == null || offererPartyId == null
                     || !wrapper.freeholdContractOfferMapper().existsByOfferer(worldGuardRegionId, worldId, offererPartyId)) {
                 return new WithdrawOfferResult.NoOffer();
@@ -2635,12 +2645,14 @@ public class RealtyBackendImpl implements RealtyBackend {
     @Override
     public @NotNull OfferResult placeOffer(@NotNull String worldGuardRegionId,
                                            @NotNull UUID worldId,
-                                           @NotNull ActorContext offerer,
+                                           @NotNull ActorContext ctx,
+                                           @NotNull Party offerer,
                                            double price,
                                            boolean bypassConflict) {
-        UUID offererId = offerer.requirePlayer();
-        Party offererParty = Party.personal(offererId);
-        int offererPartyId = partyIdCreatingIfAbsent(offererParty);
+        if (!ctx.maySpend(offerer)) {
+            return new OfferResult.NotAuthorizedToSpend();
+        }
+        int offererPartyId = partyIdCreatingIfAbsent(offerer);
         price = Money.cents(price);
         try (SqlSessionWrapper wrapper = database.openSession()) {
             FreeholdContractMapper freeholdMapper = wrapper.freeholdContractMapper();
@@ -2660,14 +2672,15 @@ public class RealtyBackendImpl implements RealtyBackend {
             if (auctionMapper.existsByRegion(worldGuardRegionId, worldId)) {
                 return new OfferResult.AuctionExists();
             }
-            if (conflictsWithAuthority(freehold.authority(), offererParty, offerer, bypassConflict)
-                    || conflictsWithTitleholder(freehold, offererParty, offerer, bypassConflict)) {
+            if (conflictsWithAuthority(freehold.authority(), offerer, ctx, bypassConflict)
+                    || conflictsWithTitleholder(freehold, offerer, ctx, bypassConflict)) {
                 return new OfferResult.IsOwner();
             }
-            if (offerMapper.existsByOfferer(worldGuardRegionId, worldId, offererPartyId)) {
+            List<FreeholdContractOfferEntity> offers = offerMapper.selectByRegion(worldGuardRegionId, worldId);
+            if (offers != null && offers.stream().anyMatch(offer -> offer.offerer().sharesWallet(offerer))) {
                 return new OfferResult.AlreadyHasOffer();
             }
-            int inserted = offerMapper.insertOffer(worldGuardRegionId, worldId, offererPartyId, offererId, price);
+            int inserted = offerMapper.insertOffer(worldGuardRegionId, worldId, offererPartyId, ctx.requirePlayer(), price);
             wrapper.session().commit();
             if (inserted == 0) {
                 return new OfferResult.InsertFailed();
@@ -2867,8 +2880,12 @@ public class RealtyBackendImpl implements RealtyBackend {
     @Override
     public @NotNull PayOfferResult payOffer(@NotNull String worldGuardRegionId,
                                              @NotNull UUID worldId,
-                                             @NotNull UUID offererId,
+                                             @NotNull ActorContext ctx,
+                                             @NotNull Party offerer,
                                              double amount) {
+        if (!ctx.maySpend(offerer)) {
+            return new PayOfferResult.NotAuthorizedToSpend();
+        }
         amount = Money.cents(amount);
         if (amount <= 0) {
             return new PayOfferResult.InvalidAmount();
@@ -2881,7 +2898,7 @@ public class RealtyBackendImpl implements RealtyBackend {
             FreeholdContractEntity freehold = freeholdMapper.selectByRegionForUpdate(worldGuardRegionId, worldId);
             FreeholdContractOfferPaymentMapper paymentMapper = wrapper.freeholdContractOfferPaymentMapper();
             FreeholdContractOfferPaymentEntity payment = paymentMapper.selectByRegion(worldGuardRegionId, worldId);
-            if (payment == null || !payment.offerer().equals(Party.personal(offererId))) {
+            if (payment == null || !payment.offerer().equals(offerer)) {
                 return new PayOfferResult.NoPaymentRecord();
             }
             if (payment.pendingPayment() > 0) {
@@ -3039,8 +3056,12 @@ public class RealtyBackendImpl implements RealtyBackend {
     @Override
     public @NotNull PayBidResult payBid(@NotNull String worldGuardRegionId,
                                          @NotNull UUID worldId,
-                                         @NotNull UUID bidderId,
+                                         @NotNull ActorContext ctx,
+                                         @NotNull Party bidder,
                                          double amount) {
+        if (!ctx.maySpend(bidder)) {
+            return new PayBidResult.NotAuthorizedToSpend();
+        }
         amount = Money.cents(amount);
         if (amount <= 0) {
             return new PayBidResult.InvalidAmount();
@@ -3052,7 +3073,7 @@ public class RealtyBackendImpl implements RealtyBackend {
             FreeholdContractEntity freehold = freeholdMapper.selectByRegionForUpdate(worldGuardRegionId, worldId);
             FreeholdContractBidPaymentMapper paymentMapper = wrapper.freeholdContractBidPaymentMapper();
             FreeholdContractBidPaymentEntity payment = paymentMapper.selectByRegion(worldGuardRegionId, worldId);
-            if (payment == null || freehold == null || !payment.bidder().equals(Party.personal(bidderId))) {
+            if (payment == null || freehold == null || !payment.bidder().equals(bidder)) {
                 return new PayBidResult.NoPaymentRecord();
             }
             if (payment.pendingPayment() > 0) {

@@ -76,6 +76,8 @@ public interface RealtyPaperApi {
     // --- Buy ---
 
     sealed interface BuyResult {
+        /** The player is not an authorizer of the party named. Nothing was recorded or moved. */
+        record NotAuthorizedToSpend(@NotNull Party party) implements BuyResult {}
         /**
          * @param fees the fees on the sale, as paid
          */
@@ -95,12 +97,25 @@ public interface RealtyPaperApi {
      * Buys the region at its asking price. See {@link RealtyBackend#executeBuy} for the
      * conflict-of-interest rule.
      *
-     * @param buyer          the buying player and the parties they act for
-     * @param bypassConflict whether the buyer holds {@code realty.bypass.conflict-of-interest}
+     * @param ctx            the player buying
+     * @param buyer          who pays and receives the title, whose money the player must be allowed to spend
+     * @param bypassConflict whether the player holds {@code realty.bypass.conflict-of-interest}
      */
     @NotNull CompletableFuture<BuyResult> buy(@NotNull WorldGuardRegion region,
-                                               @NotNull ActorContext buyer,
+                                               @NotNull ActorContext ctx,
+                                               @NotNull Party buyer,
                                                boolean bypassConflict);
+
+    /** {@link #buy(WorldGuardRegion, ActorContext, Party, boolean)} as the player themself. */
+    default @NotNull CompletableFuture<BuyResult> buy(@NotNull WorldGuardRegion region,
+                                                       @NotNull ActorContext buyer,
+                                                       boolean bypassConflict) {
+        UUID player = buyer.player();
+        if (player == null) {
+            return CompletableFuture.failedFuture(new IllegalStateException("buying needs a player"));
+        }
+        return buy(region, buyer, Party.personal(player), bypassConflict);
+    }
 
     // --- Rent ---
 
@@ -182,6 +197,8 @@ public interface RealtyPaperApi {
     // --- PayBid ---
 
     sealed interface PayBidResult {
+        /** The player is not an authorizer of the party named. Nothing was recorded or moved. */
+        record NotAuthorizedToSpend(@NotNull Party party) implements PayBidResult {}
         record Success(double amount, double newTotal, double remaining,
                        @NotNull String regionId) implements PayBidResult {}
         /**
@@ -221,12 +238,22 @@ public interface RealtyPaperApi {
      * the amount owed transfers the title and fires {@link io.github.md5sha256.realty.api.event.AuctionWonPurchaseEvent}.
      */
     @NotNull CompletableFuture<PayBidResult> payBid(@NotNull WorldGuardRegion region,
-                                                     @NotNull UUID bidderId,
+                                                     @NotNull ActorContext ctx,
+                                                     @NotNull Party bidder,
                                                      double amount);
+
+    /** {@link #payBid(WorldGuardRegion, ActorContext, Party, double)} for a player's own bid. */
+    default @NotNull CompletableFuture<PayBidResult> payBid(@NotNull WorldGuardRegion region,
+                                                             @NotNull UUID bidderId,
+                                                             double amount) {
+        return payBid(region, ActorContext.player(bidderId, false), Party.personal(bidderId), amount);
+    }
 
     // --- PayOffer ---
 
     sealed interface PayOfferResult {
+        /** The player is not an authorizer of the party named. Nothing was recorded or moved. */
+        record NotAuthorizedToSpend(@NotNull Party party) implements PayOfferResult {}
         record Success(double amount, double newTotal, double remaining,
                        @NotNull String regionId) implements PayOfferResult {}
         /**
@@ -266,8 +293,16 @@ public interface RealtyPaperApi {
      * clears the amount owed transfers the title and fires {@link io.github.md5sha256.realty.api.event.OfferPurchaseCompletedEvent}.
      */
     @NotNull CompletableFuture<PayOfferResult> payOffer(@NotNull WorldGuardRegion region,
-                                                         @NotNull UUID offererId,
+                                                         @NotNull ActorContext ctx,
+                                                         @NotNull Party offerer,
                                                          double amount);
+
+    /** {@link #payOffer(WorldGuardRegion, ActorContext, Party, double)} for a player's own offer. */
+    default @NotNull CompletableFuture<PayOfferResult> payOffer(@NotNull WorldGuardRegion region,
+                                                                 @NotNull UUID offererId,
+                                                                 double amount) {
+        return payOffer(region, ActorContext.player(offererId, false), Party.personal(offererId), amount);
+    }
 
     // --- SetTitleHolder ---
 
@@ -844,7 +879,14 @@ public interface RealtyPaperApi {
      */
     @NotNull CompletableFuture<RealtyBackend.BidResult> performBid(
             @NotNull String regionId, @NotNull UUID worldId,
-            @NotNull ActorContext bidder, double bidAmount, boolean bypassConflict);
+            @NotNull ActorContext ctx, @NotNull Party bidder, double bidAmount, boolean bypassConflict);
+
+    /** {@link #performBid(String, UUID, ActorContext, Party, double, boolean)} as the player themself. */
+    default @NotNull CompletableFuture<RealtyBackend.BidResult> performBid(
+            @NotNull String regionId, @NotNull UUID worldId,
+            @NotNull ActorContext bidder, double bidAmount, boolean bypassConflict) {
+        return performBid(regionId, worldId, bidder, Party.personal(bidder.requirePlayer()), bidAmount, bypassConflict);
+    }
 
     /**
      * Every auction that has not finished, whether still taking bids or waiting for its winner to
@@ -867,7 +909,14 @@ public interface RealtyPaperApi {
      */
     @NotNull CompletableFuture<RealtyBackend.OfferResult> placeOffer(
             @NotNull String regionId, @NotNull UUID worldId,
-            @NotNull ActorContext offerer, double price, boolean bypassConflict);
+            @NotNull ActorContext ctx, @NotNull Party offerer, double price, boolean bypassConflict);
+
+    /** {@link #placeOffer(String, UUID, ActorContext, Party, double, boolean)} as the player themself. */
+    default @NotNull CompletableFuture<RealtyBackend.OfferResult> placeOffer(
+            @NotNull String regionId, @NotNull UUID worldId,
+            @NotNull ActorContext offerer, double price, boolean bypassConflict) {
+        return placeOffer(regionId, worldId, offerer, Party.personal(offerer.requirePlayer()), price, bypassConflict);
+    }
 
     /**
      * Accepts an offer as the acting player. Fires
@@ -879,10 +928,17 @@ public interface RealtyPaperApi {
             @NotNull String regionId, @NotNull UUID worldId,
             @NotNull ActorContext ctx, @NotNull UUID offererId);
 
-    /** Withdraws the player's offer. Fires {@link io.github.md5sha256.realty.api.event.OfferWithdrawnEvent}. */
+    /** Withdraws {@code offerer}'s offer. Fires {@link io.github.md5sha256.realty.api.event.OfferWithdrawnEvent}. */
     @NotNull CompletableFuture<RealtyBackend.WithdrawOfferResult> withdrawOffer(
             @NotNull String regionId, @NotNull UUID worldId,
-            @NotNull UUID offererId);
+            @NotNull ActorContext ctx, @NotNull Party offerer);
+
+    /** {@link #withdrawOffer(String, UUID, ActorContext, Party)} for a player's own offer. */
+    default @NotNull CompletableFuture<RealtyBackend.WithdrawOfferResult> withdrawOffer(
+            @NotNull String regionId, @NotNull UUID worldId,
+            @NotNull UUID offererId) {
+        return withdrawOffer(regionId, worldId, ActorContext.player(offererId, false), Party.personal(offererId));
+    }
 
     /** Rejects one offer. Fires {@link io.github.md5sha256.realty.api.event.OfferRejectedEvent}. */
     @NotNull CompletableFuture<RealtyBackend.RejectOfferResult> rejectOffer(

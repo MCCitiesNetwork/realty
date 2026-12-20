@@ -3,6 +3,7 @@ package io.github.md5sha256.realty.command;
 import io.github.md5sha256.realty.api.CurrencyFormatter;
 import io.github.md5sha256.realty.api.DateTimeFormatters;
 import io.github.md5sha256.realty.api.ExecutorState;
+import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.api.RealtyPaperApi;
 import io.github.md5sha256.realty.api.WorldGuardRegion;
@@ -161,6 +162,9 @@ public record OfferCommandGroup(
                                         return null;
                                     });
                         }
+                        case RealtyBackend.OfferResult.NotAuthorizedToSpend ignored ->
+                                sender.sendMessage(messages.messageFor(MessageKeys.BUY_AS_NOT_ALLOWED,
+                                        Placeholder.unparsed("party", partyNames.display(Party.personal(sender.getUniqueId())))));
                         case RealtyBackend.OfferResult.Cancelled ignored ->
                                 sender.sendMessage(messages.messageFor(MessageKeys.COMMON_ACTION_CANCELLED));
                         case RealtyBackend.OfferResult.NoFreeholdContract ignored ->
@@ -368,6 +372,9 @@ public record OfferCommandGroup(
                                         ? MessageKeys.PAY_FINALIZE_PENDING_PAID_TO_SELLER
                                         : MessageKeys.PAY_FINALIZE_PENDING,
                                 Placeholder.unparsed("region", pending.regionId())));
+                case RealtyPaperApi.PayOfferResult.NotAuthorizedToSpend refused ->
+                        sender.sendMessage(messages.messageFor(MessageKeys.BUY_AS_NOT_ALLOWED,
+                                Placeholder.unparsed("party", partyNames.display(refused.party()))));
                 case RealtyPaperApi.PayOfferResult.InvalidAmount ignored ->
                         sender.sendMessage(messages.messageFor(MessageKeys.PAY_INVALID_AMOUNT));
                 case RealtyPaperApi.PayOfferResult.NoPaymentRecord noPayment ->
@@ -437,6 +444,9 @@ public record OfferCommandGroup(
                         case RealtyBackend.WithdrawOfferResult.Success ignored ->
                                 sender.sendMessage(messages.messageFor(MessageKeys.WITHDRAW_OFFER_SUCCESS,
                                         Placeholder.unparsed("region", regionId)));
+                        case RealtyBackend.WithdrawOfferResult.NotAuthorizedToSpend ignored ->
+                                sender.sendMessage(messages.messageFor(MessageKeys.BUY_AS_NOT_ALLOWED,
+                                        Placeholder.unparsed("party", partyNames.display(Party.personal(sender.getUniqueId())))));
                         case RealtyBackend.WithdrawOfferResult.NoOffer() ->
                                 sender.sendMessage(messages.messageFor(MessageKeys.WITHDRAW_OFFER_NO_OFFER,
                                         Placeholder.unparsed("region", regionId)));

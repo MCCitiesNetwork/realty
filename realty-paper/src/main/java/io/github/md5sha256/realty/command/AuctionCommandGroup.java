@@ -5,6 +5,7 @@ import io.github.md5sha256.realty.api.ActorContext;
 import io.github.md5sha256.realty.api.CurrencyFormatter;
 import io.github.md5sha256.realty.api.DurationFormatter;
 import io.github.md5sha256.realty.api.ExecutorState;
+import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.api.RealtyPaperApi;
 import io.github.md5sha256.realty.api.WorldGuardRegion;
@@ -277,6 +278,9 @@ public record AuctionCommandGroup(
                                         return null;
                                     });
                         }
+                        case RealtyBackend.BidResult.NotAuthorizedToSpend ignored ->
+                                sender.sendMessage(messages.messageFor(MessageKeys.BUY_AS_NOT_ALLOWED,
+                                        Placeholder.unparsed("party", partyNames.display(Party.personal(sender.getUniqueId())))));
                         case RealtyBackend.BidResult.Cancelled ignored ->
                                 sender.sendMessage(messages.messageFor(MessageKeys.COMMON_ACTION_CANCELLED));
                         case RealtyBackend.BidResult.NoAuction ignored ->
@@ -338,6 +342,9 @@ public record AuctionCommandGroup(
                                         ? MessageKeys.PAY_FINALIZE_PENDING_PAID_TO_SELLER
                                         : MessageKeys.PAY_FINALIZE_PENDING,
                                 Placeholder.unparsed("region", pending.regionId())));
+                case RealtyPaperApi.PayBidResult.NotAuthorizedToSpend refused ->
+                        sender.sendMessage(messages.messageFor(MessageKeys.BUY_AS_NOT_ALLOWED,
+                                Placeholder.unparsed("party", partyNames.display(refused.party()))));
                 case RealtyPaperApi.PayBidResult.InvalidAmount ignored ->
                         sender.sendMessage(messages.messageFor(MessageKeys.PAY_INVALID_AMOUNT));
                 case RealtyPaperApi.PayBidResult.NoPaymentRecord noPayment ->

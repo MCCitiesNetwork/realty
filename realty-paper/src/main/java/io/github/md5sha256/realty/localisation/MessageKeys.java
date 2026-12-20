@@ -148,6 +148,9 @@ public final class MessageKeys {
     public static final String BUY_SUCCESS = "buy.success";
     public static final String BUY_TRANSFER_FAILED = "buy.transfer-failed";
 
+    // buy-as
+    public static final String BUY_AS_NOT_ALLOWED = "buy-as.not-allowed";
+
     // cancel-auction
     public static final String CANCEL_AUCTION_NO_AUCTION = "cancel-auction.no-auction";
     public static final String CANCEL_AUCTION_NO_PERMISSION = "cancel-auction.no-permission";

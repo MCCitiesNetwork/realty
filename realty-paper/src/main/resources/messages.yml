@@ -133,6 +133,9 @@ buy:
     payment-failed: '<prefix> <red>Payment failed: <error>'
     transfer-failed: <prefix> <red>Failed to transfer region <region>.
     error: '<prefix> <red>Failed to buy region: <error>'
+buy-as:
+    not-allowed: <prefix> <red>Only an authorizer of</red> <yellow><party></yellow> <red>can
+        spend its money.
 bid:
     no-auction: <prefix> That region is not currently up for auction!
     is-owner: <prefix> You own <region>, or act for its owner, so you cannot bid on

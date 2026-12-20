@@ -200,6 +200,10 @@ public final class SaleSettlement {
             }
             case PaymentResult.Failure failure -> {
                 this.backend.markRefundFailed(refund.id(), failure.errorMessage());
+                if (attempts == 0) {
+                    this.log.warning("Refund #" + refund.id() + " of " + describe(refund) + " failed ("
+                            + failure.errorMessage() + ") and will be tried again");
+                }
                 if (attempts + 1 == RealtyBackendImpl.MAX_PAYOUT_ATTEMPTS) {
                     this.log.severe("Refund #" + refund.id() + " of " + describe(refund) + " failed for the "
                             + RealtyBackendImpl.MAX_PAYOUT_ATTEMPTS + "th time (" + failure.errorMessage()
