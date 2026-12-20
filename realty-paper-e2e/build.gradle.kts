@@ -40,6 +40,8 @@ dependencies {
     compileOnly("io.papermc.paper:paper-api:26.3.build.222-stable")
     // Provided at runtime by the Realty jar, which the companion joins the classpath of.
     compileOnly(project(":realty-paper-api"))
+    // BusinessFirmStaff is in the plugin, not its API; the spec checks it as Realty's loader sees it.
+    compileOnly(project(":realty-paper"))
     compileOnly("com.sk89q.worldguard:worldguard-bukkit:7.0.20") {
         exclude(group = "org.bukkit", module = "bukkit")
     }

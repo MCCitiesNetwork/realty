@@ -18,6 +18,12 @@ dependencies:
       load: BEFORE
       join-classpath: true
       required: false
+    # Business soft-depends on Realty and enables after it, so BEFORE here would be a cycle.
+    # OMIT joins its classpath without ordering the two.
+    Business:
+      load: OMIT
+      join-classpath: true
+      required: false
     WorldGuard:
       load: BEFORE
       join-classpath: true
