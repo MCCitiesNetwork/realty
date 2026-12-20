@@ -115,6 +115,7 @@ import io.github.md5sha256.realty.listener.SubregionWandListener;
 import io.github.md5sha256.realty.listener.WorldRegistrar;
 import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
+import io.github.md5sha256.realty.notify.PartyNotices;
 import io.github.md5sha256.realty.notify.PartyRecipients;
 import io.github.md5sha256.realty.party.FirmLookup;
 import io.github.md5sha256.realty.party.FirmStaff;
@@ -233,6 +234,8 @@ public final class Realty extends JavaPlugin {
     private FirmLookup firmLookup;
     private PartyResolver partyResolver;
     private PartyNames partyNames;
+    private PartyRecipients partyRecipients;
+    private PartyNotices partyNotices;
     private SquirrelIdUsernameResolver nameResolver;
     private PlayerNameService playerNameService;
     private ExecutorState executorState;
@@ -483,6 +486,8 @@ public final class Realty extends JavaPlugin {
                 new ModuleLoader(getDataFolder().toPath().resolve("modules")),
                 Realty.class.getName(),
                 getLogger());
+        this.partyRecipients = new PartyRecipients(getServer(), this.treasury, resolveVaultPermission(), this.settings);
+        this.partyNotices = new PartyNotices(this.eventDispatch, this.partyRecipients, this.executorState, getLogger());
         scheduleTasks();
         // Once, on the first tick: after every plugin has enabled, so WorldEdit has its
         // block data, and before any player can run a capture. The capture's encode asks
@@ -641,16 +646,14 @@ public final class Realty extends JavaPlugin {
                         WorldGuardRegion wgRegion = WorldGuardRegionResolver.resolve(getServer(), auction.worldId(), auction.worldGuardRegionId());
                         RealtyBackend.Placed winner = auction.winner();
                         if (winner != null) {
-                            this.eventDispatch.fireSync(new RealtyNotificationEvent(
-                                    List.of(winner.placedBy()),
+                            this.partyNotices.toPlaced(List.of(winner), wgRegion,
                                     MessageKeys.NOTIFICATION_AUCTION_WON,
                                     this.messageContainer.messageFor(MessageKeys.NOTIFICATION_AUCTION_WON,
                                             Placeholder.unparsed("region", auction.worldGuardRegionId()),
                                             Placeholder.unparsed("total", CurrencyFormatter.format(auction.totalDue())),
                                             Placeholder.unparsed("price", CurrencyFormatter.format(auction.price())),
                                             Deadlines.placeholder(this.messageContainer,
-                                                    this.settings.get().dateFormat(), auction.paymentDeadline())),
-                                    wgRegion));
+                                                    this.settings.get().dateFormat(), auction.paymentDeadline())));
                         } else {
                             this.eventDispatch.fireSync(new RealtyNotificationEvent(
                                     List.of(auction.auctioneerId()),
@@ -1206,11 +1209,8 @@ public final class Realty extends JavaPlugin {
         pluginManager.registerEvents(
                 new SubregionWandListener(this, subregionWand, subregionWandManager,
                         messageContainer), this);
-        PartyRecipients partyRecipients =
-                new PartyRecipients(getServer(), this.treasury, resolveVaultPermission(), this.settings);
         pluginManager.registerEvents(
-                new RegionNotificationListener(this.eventDispatch, messageContainer, this.partyNames,
-                        partyRecipients, executorState, this.settings, getLogger()), this);
+                new RegionNotificationListener(messageContainer, this.partyNames, this.partyNotices, this.settings), this);
 
         PartySuggestions partyNameSuggestions = new PartySuggestions(getServer(), this.treasury, this.firmLookup, this.logic,
                 executorState.dbExec(), Clock.systemUTC());
@@ -1281,7 +1281,7 @@ public final class Realty extends JavaPlugin {
                         this.partyNames,
                         this.settings),
                 new FeeCommandGroup(paperApi, this.actorContexts, this.partyResolver, partySuggestions,
-                        executorState, messageContainer, this.partyNames, partyRecipients, this.eventDispatch,
+                        executorState, messageContainer, this.partyNames, this.partyRecipients, this.eventDispatch,
                         getLogger()),
                 new LevyCommandGroup(paperApi, this.actorContexts, executorState, messageContainer,
                         this.partyNames),

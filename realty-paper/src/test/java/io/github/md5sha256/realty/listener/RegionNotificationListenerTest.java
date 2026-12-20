@@ -9,6 +9,7 @@ import io.github.md5sha256.realty.api.FeeQuote;
 import io.github.md5sha256.realty.api.FeeSide;
 import io.github.md5sha256.realty.api.LeaseholdRoles;
 import io.github.md5sha256.realty.api.Party;
+import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.api.WorldGuardRegion;
 import io.github.md5sha256.realty.api.event.AuctionBidPlacedEvent;
 import io.github.md5sha256.realty.api.event.AuctionCancelledEvent;
@@ -20,9 +21,11 @@ import io.github.md5sha256.realty.api.event.LeaseModificationResolvedEvent;
 import io.github.md5sha256.realty.api.event.OfferAcceptedEvent;
 import io.github.md5sha256.realty.api.event.OfferPaymentExpiredEvent;
 import io.github.md5sha256.realty.api.event.OfferPlacedEvent;
+import io.github.md5sha256.realty.api.event.OfferPurchaseCompletedEvent;
 import io.github.md5sha256.realty.api.event.OfferRejectedEvent;
 import io.github.md5sha256.realty.api.event.RealtyNotificationEvent;
 import io.github.md5sha256.realty.api.event.RefundPaidEvent;
+import io.github.md5sha256.realty.api.event.RegionBoughtEvent;
 import io.github.md5sha256.realty.api.event.RegionRentedEvent;
 import io.github.md5sha256.realty.api.event.SaleProceedsPaidEvent;
 import io.github.md5sha256.realty.api.event.ScheduledSubregionDeletedEvent;
@@ -30,6 +33,7 @@ import io.github.md5sha256.realty.event.RealtyEventDispatch;
 import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.localisation.PlainText;
 import io.github.md5sha256.realty.localisation.ShippedMessages;
+import io.github.md5sha256.realty.notify.PartyNotices;
 import io.github.md5sha256.realty.notify.PartyRecipients;
 import io.github.md5sha256.realty.settings.AccountManagers;
 import io.github.md5sha256.realty.settings.Settings;
@@ -98,10 +102,12 @@ class RegionNotificationListenerTest {
         ExecutorService sameThread = MoreExecutors.newDirectExecutorService();
         Settings settings = new Settings(null, null, null, null, new SimpleDateFormat("yyyy"),
                 0, 0, 0, 0, List.of(), null, 0, 0, 0, 0, AccountManagers.MEMBERS, 300);
-        listener = new RegionNotificationListener(events, ShippedMessages.load(),
+        listener = new RegionNotificationListener(ShippedMessages.load(),
                 new PartyNames(server, null, Clock.systemUTC()),
-                new PartyRecipients(server, treasury, vaultPermission, new AtomicReference<>(settings)),
-                new ExecutorState(Runnable::run, sameThread, sameThread), new AtomicReference<>(settings), logger);
+                new PartyNotices(events,
+                        new PartyRecipients(server, treasury, vaultPermission, new AtomicReference<>(settings)),
+                        new ExecutorState(Runnable::run, sameThread, sameThread), logger),
+                new AtomicReference<>(settings));
         ProtectedRegion protectedRegion = mock(ProtectedRegion.class);
         // Unused by the account-landlord case, which returns before rendering any text.
         lenient().when(protectedRegion.getId()).thenReturn("region-1");
@@ -217,6 +223,90 @@ class RegionNotificationListenerTest {
         RealtyNotificationEvent notice = notices(1).getFirst();
         Assertions.assertEquals(List.of(outbid), notice.getTargets());
         Assertions.assertEquals(MessageKeys.NOTIFICATION_OUTBID, notice.getMessageKey());
+    }
+
+    private static final Party.Account FIRM = Party.account(77, AccountKind.BUSINESS);
+    private static final UUID BOSS = UUID.randomUUID();
+    private static final UUID PARTNER = UUID.randomUUID();
+
+    private void firmIsRunByBossAndPartner() {
+        when(treasury.getAuthorizers(77)).thenReturn(List.of(row(BOSS), row(PARTNER)));
+    }
+
+    private List<UUID> onlyTargets() {
+        return notices(1).getFirst().getTargets();
+    }
+
+    @Test
+    void firmOutbid_tellsItsAuthorizersAndTheBidder_onceEach() {
+        firmIsRunByBossAndPartner();
+
+        listener.onAuctionBidPlaced(new AuctionBidPlacedEvent(region, Party.personal(TENANT), TENANT, 150,
+                new RealtyBackend.Placed(FIRM, PARTNER), Instant.EPOCH));
+
+        List<UUID> told = onlyTargets();
+        Assertions.assertEquals(2, told.size());
+        Assertions.assertEquals(Set.of(BOSS, PARTNER), Set.copyOf(told));
+    }
+
+    @Test
+    void aBidderWhoLeftTheFirm_isStillTold() {
+        firmIsRunByBossAndPartner();
+
+        listener.onAuctionPaymentExpired(new AuctionPaymentExpiredEvent("gone", null, null, FIRM, TENANT, 250,
+                true, false));
+
+        Assertions.assertEquals(Set.of(BOSS, PARTNER, TENANT), Set.copyOf(onlyTargets()));
+    }
+
+    @Test
+    void whenTreasuryIsDown_theBidderIsStillTold() {
+        when(treasury.getAuthorizers(77)).thenThrow(new IllegalStateException("treasury is down"));
+
+        listener.onAuctionPaymentExpired(new AuctionPaymentExpiredEvent("gone", null, null, FIRM, TENANT, 250,
+                true, false));
+
+        Assertions.assertEquals(List.of(TENANT), onlyTargets());
+    }
+
+    @Test
+    void firmsOffer_answered_tellsTheFirm() {
+        firmIsRunByBossAndPartner();
+
+        listener.onOfferAccepted(new OfferAcceptedEvent(region, LANDLORD, FIRM, TENANT, 10, 11, Instant.EPOCH));
+        listener.onOfferRejected(new OfferRejectedEvent(region, LANDLORD, FIRM, TENANT));
+        listener.onRefundPaid(new RefundPaidEvent(FIRM, TENANT, 5, "region-1", null, "bid-expired", true));
+        listener.onOfferPaymentExpired(new OfferPaymentExpiredEvent("gone", null, null, FIRM, TENANT, 250, true, false));
+
+        for (RealtyNotificationEvent notice : notices(4)) {
+            Assertions.assertEquals(Set.of(BOSS, PARTNER, TENANT), Set.copyOf(notice.getTargets()), notice.getMessageKey());
+        }
+    }
+
+    @Test
+    void firmsPlotSold_tellsTheFirm() {
+        firmIsRunByBossAndPartner();
+
+        listener.onRegionBought(new RegionBoughtEvent(region, Party.personal(TENANT), TENANT, FIRM, 10, FeeQuote.none(10)));
+        listener.onAuctionWonPurchase(new AuctionWonPurchaseEvent(region, Party.personal(TENANT), FIRM, 10, FeeQuote.none(10)));
+        listener.onOfferPurchaseCompleted(new OfferPurchaseCompletedEvent(region, Party.personal(TENANT), FIRM, 10, FeeQuote.none(10)));
+
+        for (RealtyNotificationEvent notice : notices(3)) {
+            Assertions.assertEquals(Set.of(BOSS, PARTNER), Set.copyOf(notice.getTargets()), notice.getMessageKey());
+        }
+    }
+
+    @Test
+    void cancelledAuction_tellsSomeoneWhoBidTwoWays_once() {
+        firmIsRunByBossAndPartner();
+
+        listener.onAuctionCancelled(new AuctionCancelledEvent(region, List.of(
+                new RealtyBackend.Placed(Party.personal(PARTNER), PARTNER),
+                new RealtyBackend.Placed(FIRM, PARTNER),
+                new RealtyBackend.Placed(Party.personal(TENANT), TENANT)), null));
+
+        Assertions.assertEquals(List.of(List.of(PARTNER), List.of(BOSS), List.of(TENANT)),
+                notices(3).stream().map(RealtyNotificationEvent::getTargets).toList());
     }
 
     @Test
