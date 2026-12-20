@@ -21,6 +21,8 @@ import io.github.md5sha256.realty.database.maria.mapper.MariaLeaseholdModificati
 import io.github.md5sha256.realty.database.maria.mapper.MariaLevyChoiceMapper;
 import io.github.md5sha256.realty.database.maria.mapper.MariaPartyMapper;
 import io.github.md5sha256.realty.database.maria.mapper.MariaPendingRefundMapper;
+import io.github.md5sha256.realty.database.maria.mapper.MariaPlotAccessMapper;
+import io.github.md5sha256.realty.database.maria.mapper.MariaPlotAccessMemberMapper;
 import io.github.md5sha256.realty.database.maria.mapper.MariaRealtyRegionMapper;
 import io.github.md5sha256.realty.database.maria.mapper.MariaRealtySchematicMapper;
 import io.github.md5sha256.realty.database.maria.mapper.MariaRealtySignMapper;
@@ -127,6 +129,8 @@ public class MariaDatabase implements Database {
         configuration.addMapper(MariaLevyChoiceMapper.class);
         configuration.addMapper(MariaSaleFeeMapper.class);
         configuration.addMapper(MariaPendingRefundMapper.class);
+        configuration.addMapper(MariaPlotAccessMapper.class);
+        configuration.addMapper(MariaPlotAccessMemberMapper.class);
         return new SqlSessionFactoryBuilder().build(configuration);
     }
 

@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.database;
 
+import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.ActorContext;
 import io.github.md5sha256.realty.api.CurrencyFormatter;
 import io.github.md5sha256.realty.api.DurationFormatter;
@@ -41,11 +42,14 @@ import io.github.md5sha256.realty.database.entity.MarkedVacantLeaseholdView;
 import io.github.md5sha256.realty.database.entity.OfferListingRow;
 import io.github.md5sha256.realty.database.entity.OutboundOfferView;
 import io.github.md5sha256.realty.database.entity.PendingRefundEntity;
+import io.github.md5sha256.realty.database.entity.PlotAccessEntity;
+import io.github.md5sha256.realty.database.entity.PlotAccessMemberEntity;
 import io.github.md5sha256.realty.database.entity.RealtyRegionEntity;
 import io.github.md5sha256.realty.database.entity.RealtySchematicEntity;
 import io.github.md5sha256.realty.database.entity.RegionFeeEntity;
 import io.github.md5sha256.realty.database.entity.SaleFeeEntity;
 import io.github.md5sha256.realty.database.entity.StatisticsEntity;
+import io.github.md5sha256.realty.database.entity.SyncedPlotRow;
 import io.github.md5sha256.realty.database.entity.TagCountEntity;
 import io.github.md5sha256.realty.database.entity.TerminatedLeaseholdView;
 import io.github.md5sha256.realty.database.mapper.FreeholdContractAuctionMapper;
@@ -92,8 +96,12 @@ import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
 
 public class RealtyBackendImpl implements RealtyBackend {
+
+    /** The length of {@code PlotAccess.roleName}. */
+    private static final int MAX_ROLE_NAME = 64;
 
     private final Database database;
     private final Function<Party, CompletableFuture<String>> partyNameResolver;
@@ -4539,4 +4547,115 @@ public class RealtyBackendImpl implements RealtyBackend {
         }
     }
 
+    // --- Plot access ---
+
+    @Override
+    public @NotNull AddAccessResult addPlotAccess(@NotNull String worldGuardRegionId, @NotNull UUID worldId,
+                                                  @NotNull Party.Account account, @NotNull String roleName,
+                                                  @Nullable UUID addedBy) {
+        if (account.kind() == AccountKind.SYSTEM) {
+            throw new IllegalArgumentException("a system account has nobody to let in");
+        }
+        if (roleName.length() > MAX_ROLE_NAME) {
+            throw new IllegalArgumentException("a role name has at most " + MAX_ROLE_NAME + " characters");
+        }
+        try (SqlSessionWrapper wrapper = database.openSession()) {
+            Integer realtyRegionId = realtyRegionIdOf(wrapper, worldGuardRegionId, worldId);
+            if (realtyRegionId == null) {
+                return AddAccessResult.NOT_REGISTERED;
+            }
+            int rows = wrapper.plotAccessMapper()
+                    .insert(realtyRegionId, account.accountId(), account.kind(), roleName, addedBy);
+            wrapper.session().commit();
+            return rows > 0 ? AddAccessResult.ADDED : AddAccessResult.ALREADY_ADDED;
+        }
+    }
+
+    @Override
+    public boolean removePlotAccess(@NotNull String worldGuardRegionId, @NotNull UUID worldId,
+                                    @NotNull Party.Account account, @NotNull String roleName) {
+        try (SqlSessionWrapper wrapper = database.openSession()) {
+            Integer realtyRegionId = realtyRegionIdOf(wrapper, worldGuardRegionId, worldId);
+            if (realtyRegionId == null) {
+                return false;
+            }
+            int rows = wrapper.plotAccessMapper().delete(realtyRegionId, account.accountId(), roleName);
+            wrapper.session().commit();
+            return rows > 0;
+        }
+    }
+
+    @Override
+    public @NotNull PlotAccessState plotAccess(@NotNull String worldGuardRegionId, @NotNull UUID worldId) {
+        try (SqlSessionWrapper wrapper = database.openSession()) {
+            Integer realtyRegionId = realtyRegionIdOf(wrapper, worldGuardRegionId, worldId);
+            if (realtyRegionId == null) {
+                return new PlotAccessState(null, List.of(), Set.of());
+            }
+            FreeholdContractEntity freehold = wrapper.freeholdContractMapper()
+                    .selectByRegion(worldGuardRegionId, worldId);
+            return new PlotAccessState(freehold == null ? null : freehold.titleHolderParty(),
+                    wrapper.plotAccessMapper().selectByRegion(realtyRegionId),
+                    wrapper.plotAccessMemberMapper().selectByRegion(realtyRegionId).stream()
+                            .map(PlotAccessMemberEntity::playerUuid).collect(Collectors.toUnmodifiableSet()));
+        }
+    }
+
+    @Override
+    public @NotNull List<SyncedPlot> listSyncedPlots() {
+        // One transaction, so the three reads see one moment.
+        try (SqlSessionWrapper wrapper = database.openSession()) {
+            List<SyncedPlotRow> rows = wrapper.plotAccessMapper().selectSyncedPlots();
+            Map<Integer, List<PlotAccessEntity>> entries = wrapper.plotAccessMapper().selectAll().stream()
+                    .collect(Collectors.groupingBy(PlotAccessEntity::realtyRegionId));
+            Map<Integer, Set<UUID>> recorded = wrapper.plotAccessMemberMapper().selectAll().stream()
+                    .collect(Collectors.groupingBy(PlotAccessMemberEntity::realtyRegionId,
+                            Collectors.mapping(PlotAccessMemberEntity::playerUuid, Collectors.toUnmodifiableSet())));
+            // A firm may hold many plots, so each party is read once.
+            Map<Integer, Party> parties = new HashMap<>();
+            List<SyncedPlot> plots = new ArrayList<>(rows.size());
+            for (SyncedPlotRow row : rows) {
+                Party titleHolder = row.titleHolderPartyId() == null ? null
+                        : parties.computeIfAbsent(row.titleHolderPartyId(), id -> wrapper.partyMapper().selectById(id));
+                plots.add(new SyncedPlot(row.worldGuardRegionId(), row.worldId(), new PlotAccessState(titleHolder,
+                        entries.getOrDefault(row.realtyRegionId(), List.of()),
+                        recorded.getOrDefault(row.realtyRegionId(), Set.of()))));
+            }
+            return plots;
+        }
+    }
+
+    @Override
+    public void recordAccessMembers(@NotNull String worldGuardRegionId, @NotNull UUID worldId,
+                                    @NotNull Set<UUID> added, @NotNull Set<UUID> forgotten) {
+        if (added.isEmpty() && forgotten.isEmpty()) {
+            return;
+        }
+        try (SqlSessionWrapper wrapper = database.openSession()) {
+            Integer realtyRegionId = realtyRegionIdOf(wrapper, worldGuardRegionId, worldId);
+            if (realtyRegionId == null) {
+                return;
+            }
+            for (UUID member : added) {
+                wrapper.plotAccessMemberMapper().insert(realtyRegionId, member);
+            }
+            for (UUID member : forgotten) {
+                wrapper.plotAccessMemberMapper().delete(realtyRegionId, member);
+            }
+            wrapper.session().commit();
+        }
+    }
+
+    @Override
+    public void clearPlotAccess(@NotNull String worldGuardRegionId, @NotNull UUID worldId) {
+        try (SqlSessionWrapper wrapper = database.openSession()) {
+            Integer realtyRegionId = realtyRegionIdOf(wrapper, worldGuardRegionId, worldId);
+            if (realtyRegionId == null) {
+                return;
+            }
+            wrapper.plotAccessMapper().deleteByRegion(realtyRegionId);
+            wrapper.plotAccessMemberMapper().deleteByRegion(realtyRegionId);
+            wrapper.session().commit();
+        }
+    }
 }

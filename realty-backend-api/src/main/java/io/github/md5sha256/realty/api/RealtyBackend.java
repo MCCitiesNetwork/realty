@@ -9,6 +9,7 @@ import io.github.md5sha256.realty.database.entity.InboundOfferView;
 import io.github.md5sha256.realty.database.entity.LeaseholdContractEntity;
 import io.github.md5sha256.realty.database.entity.LeaseholdModificationView;
 import io.github.md5sha256.realty.database.entity.OutboundOfferView;
+import io.github.md5sha256.realty.database.entity.PlotAccessEntity;
 import io.github.md5sha256.realty.database.entity.RealtyRegionEntity;
 import io.github.md5sha256.realty.database.entity.StatisticsEntity;
 import io.github.md5sha256.realty.database.entity.TagCountEntity;
@@ -1963,6 +1964,52 @@ public interface RealtyBackend {
      * @return the levy's name, or {@code null} when none applies or the region has no freehold
      */
     @Nullable String chosenLevy(@NotNull String worldGuardRegionId, @NotNull UUID worldId);
+
+    // --- Plot access ---
+
+    enum AddAccessResult { ADDED, ALREADY_ADDED, NOT_REGISTERED }
+
+    /**
+     * Lets an account's people build on a region.
+     *
+     * @param account  a firm's or government account; a system account has no people
+     * @param roleName the firm's role, or {@code ""} for everyone; matched without regard to case
+     * @param addedBy  who adds it, or {@code null} for the console
+     */
+    @NotNull AddAccessResult addPlotAccess(@NotNull String worldGuardRegionId, @NotNull UUID worldId,
+                                           @NotNull Party.Account account, @NotNull String roleName,
+                                           @Nullable UUID addedBy);
+
+    /** @return whether the region had this entry */
+    boolean removePlotAccess(@NotNull String worldGuardRegionId, @NotNull UUID worldId,
+                             @NotNull Party.Account account, @NotNull String roleName);
+
+    /** The region's entries and records; empty when it is not registered. */
+    @NotNull PlotAccessState plotAccess(@NotNull String worldGuardRegionId, @NotNull UUID worldId);
+
+    /**
+     * Who may build on a region because of an account.
+     *
+     * @param titleHolder the freehold's titleholder, or {@code null} when it has none or is no freehold
+     * @param entries     the accounts and roles let in, oldest first
+     * @param recorded    the WorldGuard members Realty added because of an entry
+     */
+    record PlotAccessState(@Nullable Party titleHolder, @NotNull List<PlotAccessEntity> entries,
+                           @NotNull Set<UUID> recorded) {
+    }
+
+    /** Every region that an account or group holds, or that has an entry or a recorded member. */
+    @NotNull List<SyncedPlot> listSyncedPlots();
+
+    record SyncedPlot(@NotNull String regionId, @NotNull UUID worldId, @NotNull PlotAccessState access) {
+    }
+
+    /** Records the members Realty adds to a region because of an entry, and forgets others. */
+    void recordAccessMembers(@NotNull String worldGuardRegionId, @NotNull UUID worldId,
+                             @NotNull Set<UUID> added, @NotNull Set<UUID> forgotten);
+
+    /** Removes every entry and record of a region, as when its members are cleared. */
+    void clearPlotAccess(@NotNull String worldGuardRegionId, @NotNull UUID worldId);
 
     // --- Schematics ---
 
