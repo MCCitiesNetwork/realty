@@ -71,6 +71,14 @@ public record ActorContext(@Nullable UUID player,
         return this.bypass || this.reassigns.contains(party);
     }
 
+    /**
+     * Whether the actor may spend {@code party}'s money. The bypass plays no part: holding an admin
+     * permission is not consent to use a party's funds.
+     */
+    public boolean maySpend(@NotNull Party party) {
+        return this.reassigns.contains(party);
+    }
+
     private static @NotNull Set<Party> withPlayer(@NotNull Set<Party> parties, @Nullable UUID player) {
         if (player == null) {
             return Set.copyOf(parties);

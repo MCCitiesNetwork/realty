@@ -52,4 +52,14 @@ class ActorContextTest {
         Assertions.assertEquals(Set.of(Party.personal(player)), ctx.manages());
         Assertions.assertThrows(UnsupportedOperationException.class, () -> ctx.manages().add(GOV));
     }
+
+    @Test
+    void bypass_neverLetsAnAdminSpend() {
+        Party account = Party.account(5, AccountKind.BUSINESS);
+        UUID admin = UUID.randomUUID();
+        Assertions.assertFalse(ActorContext.player(admin, true).maySpend(account));
+        Assertions.assertTrue(ActorContext.player(admin, true).maySpend(Party.personal(admin)));
+        Assertions.assertFalse(new ActorContext(admin, Set.of(account), Set.of(), false).maySpend(account));
+        Assertions.assertTrue(new ActorContext(admin, Set.of(account), Set.of(account), false).maySpend(account));
+    }
 }

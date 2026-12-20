@@ -45,7 +45,7 @@ public final class FeeCalculator {
 
     /**
      * @param price       the sale price.
-     * @param buyer       the buyer; fees to the buyer are skipped.
+     * @param buyer       the buyer; fees to the buyer, or to one who shares their money, are skipped.
      * @param levy        the levy to charge, or {@code null} for none.
      * @param regionTags  the region's tags, lower-cased.
      * @param buyerPlots  how many plots the buyer holds.
@@ -78,7 +78,7 @@ public final class FeeCalculator {
         }
 
         for (Candidate c : candidates) {
-            if (!(c.percent > 0) || c.recipient.equals(buyer)) {
+            if (!(c.percent > 0) || c.recipient.sharesWallet(buyer)) {
                 continue;
             }
             BigDecimal amount = priceAmount.multiply(BigDecimal.valueOf(c.percent))
