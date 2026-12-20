@@ -30,6 +30,16 @@ class AccountNamesEndpointTest {
     }
 
     @Test
+    void firms_areNamedAfterTheFirm_notTheAccount() {
+        JavalinTest.test(TestServers.standard().javalin(), (server, client) -> {
+            Response response = client.post("/accounts/firms", "{\"ids\":[7,42]}", AccountNamesEndpointTest::auth);
+            Assertions.assertEquals(200, response.code());
+            Assertions.assertEquals("{\"accounts\":[{\"id\":7,\"name\":\"Acme\"},{\"id\":42,\"name\":null}]}",
+                    response.body().string());
+        });
+    }
+
+    @Test
     void unknownAccount_hasANullName() {
         JavalinTest.test(TestServers.standard().javalin(), (server, client) -> {
             Response response = client.post("/accounts/names", "{\"ids\":[77]}", AccountNamesEndpointTest::auth);

@@ -244,7 +244,7 @@ class RegionQueryRoutesTest {
                     "{\"owners\":{\"players\":[{\"kind\":\"personal\",\"id\":\"" + ALICE + "\",\"name\":\"Alice\"}],"
                             + "\"playerNames\":[],\"groups\":[\"staff\"]},"
                             + "\"members\":{\"players\":[{\"kind\":\"personal\",\"id\":\"" + BOB + "\",\"name\":\"Bob\"}],"
-                            + "\"playerNames\":[\"legacyname\"],\"groups\":[]}}",
+                            + "\"playerNames\":[\"legacyname\"],\"groups\":[]},\"access\":[]}",
                     response.body().string());
         });
     }

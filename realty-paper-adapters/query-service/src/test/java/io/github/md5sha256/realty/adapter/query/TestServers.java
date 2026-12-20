@@ -162,7 +162,17 @@ final class TestServers {
     /** Knows account 42 as {@code GovSecurity} and account 5 under a name that needs JSON escaping. */
     static @NotNull AccountNameService twoAccounts() {
         Map<Integer, String> names = Map.of(42, "GovSecurity", 5, "Bob \"the\" <b>Builder</b>");
-        return accountId -> CompletableFuture.completedFuture(Optional.ofNullable(names.get(accountId)));
+        return new AccountNameService() {
+            @Override
+            public @NotNull CompletableFuture<Optional<String>> nameOf(int accountId) {
+                return CompletableFuture.completedFuture(Optional.ofNullable(names.get(accountId)));
+            }
+
+            @Override
+            public @NotNull CompletableFuture<Optional<String>> firmNameOf(int accountId) {
+                return CompletableFuture.completedFuture(accountId == 7 ? Optional.of("Acme") : Optional.empty());
+            }
+        };
     }
 
     static @NotNull QueryServiceServer standard() {

@@ -464,7 +464,7 @@ public final class Realty extends JavaPlugin {
                 () -> this.settings.get().terminationNoticeSeconds(),
                 () -> this.settings.get().subregionMinVolume(), safeLocationFinder,
                 this.playerNameService,
-                new TreasuryAccountNameService(this.treasury, this.executorState.dbExec()),
+                new TreasuryAccountNameService(this.treasury, this.firmStaff, this.executorState.dbExec()),
                 this.actorContexts, this.titleOwners, this.eventDispatch, this.holdingAccount, this.settlement,
                 worldGuardRegionRemoval,
                 regionContainer,

@@ -157,7 +157,15 @@ public final class HttpModuleClient implements ModuleClient {
 
     @Override
     public @NotNull Map<Integer, String> accountNames(@NotNull Collection<Integer> accountIds) {
-        String path = "/accounts/names";
+        return namesByAccount("/accounts/names", accountIds);
+    }
+
+    @Override
+    public @NotNull Map<Integer, String> firmNames(@NotNull Collection<Integer> accountIds) {
+        return namesByAccount("/accounts/firms", accountIds);
+    }
+
+    private @NotNull Map<Integer, String> namesByAccount(@NotNull String path, @NotNull Collection<Integer> accountIds) {
         try {
             List<Integer> distinct = new ArrayList<>(new LinkedHashSet<>(accountIds));
             if (distinct.isEmpty()) {

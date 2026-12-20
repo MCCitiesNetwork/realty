@@ -283,7 +283,7 @@ public final class RealtyRestServer {
         routes.get("/v1/regions/at", regionsAtHandler::handle);
 
         RegionMembersHandler regionMembersHandler =
-                new RegionMembersHandler(this.database, this.worldLookup, this.moduleClient);
+                new RegionMembersHandler(this.backend, this.database, this.worldLookup, this.moduleClient);
         routes.get("/v1/region/members", regionMembersHandler::handle);
 
         ResourcePackHandler resourcePackHandler = new ResourcePackHandler(this.moduleClient);

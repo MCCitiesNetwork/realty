@@ -12,8 +12,12 @@ import java.util.List;
  * which carry no id at all and so cannot be a {@link PartyRef}; {@code groups} are permission
  * groups, which are not players. Flattening them would report a legacy-configured region as
  * having no owners.</p>
+ *
+ * <p>This is served without a login, so the people of an account are left out: the owners' players
+ * when an account holds the title, and the members let in through an entry. {@code access} lists the
+ * entries themselves, as a player types them, such as {@code bus:Acme/Architect}.</p>
  */
-public record RegionMembersResponse(@NotNull Party owners, @NotNull Party members) {
+public record RegionMembersResponse(@NotNull Party owners, @NotNull Party members, @NotNull List<String> access) {
 
     public record Party(@NotNull List<PartyRef> players,
                         @NotNull List<String> playerNames,
