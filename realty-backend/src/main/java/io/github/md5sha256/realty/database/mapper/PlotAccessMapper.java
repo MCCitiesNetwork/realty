@@ -34,4 +34,7 @@ public interface PlotAccessMapper {
 
     /** Every region that an account or group holds, or that has an entry or a recorded member. */
     @NotNull List<SyncedPlotRow> selectSyncedPlots();
+
+    /** Deletes the account's entries on a region, whatever their role. */
+    int deleteByAccount(int realtyRegionId, int accountId);
 }

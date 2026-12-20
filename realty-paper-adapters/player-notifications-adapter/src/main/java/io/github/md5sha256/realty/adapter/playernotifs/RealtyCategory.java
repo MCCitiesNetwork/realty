@@ -103,6 +103,7 @@ public enum RealtyCategory {
             Map.ofEntries(
                     Map.entry("notification.region-bought", "Region sold"),
                     Map.entry("notification.ownership-transferred", "Ownership transferred"),
+                    Map.entry("notification.firm-closed", "Firm closed"),
                     Map.entry("notification.refund-paid", "Refund paid"),
                     Map.entry("notification.sale-proceeds", "Sale proceeds"),
                     Map.entry("notification.sale-proceeds-no-fees", "Sale proceeds, no fees"),

@@ -5,6 +5,7 @@ import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -80,4 +81,11 @@ public interface MariaLevyChoiceMapper extends LevyChoiceMapper {
             """)
     @NotNull List<String> selectAllChosenLevyNames();
 
+    @Override
+    @Update("""
+            UPDATE AuthorityLevy
+            SET authorityPartyId = #{toPartyId}
+            WHERE authorityPartyId = #{fromPartyId}
+            """)
+    int updateAuthority(@Param("fromPartyId") int fromPartyId, @Param("toPartyId") int toPartyId);
 }

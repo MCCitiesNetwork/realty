@@ -57,6 +57,7 @@ class PlotAccessSyncTest {
     private FirmStaff.Result staff = staff(Map.of(STEVE, "Architect"));
     /** Runs when a region's turn comes, before its operation. */
     private Runnable beforeTurn = () -> { };
+    private Supplier<CompletableFuture<Void>> closedFirms = () -> CompletableFuture.completedFuture(null);
     private PlotAccessSync sync;
 
     @BeforeEach
@@ -97,7 +98,7 @@ class PlotAccessSyncTest {
                 return operation.apply(region);
             }
         };
-        return new PlotAccessSync(backend, () -> new AccessSources(new TitleOwners(treasury), accountId -> staff),
+        return new PlotAccessSync(backend, () -> closedFirms.get(), () -> new AccessSources(new TitleOwners(treasury), accountId -> staff),
                 (worldId, regionId) -> regions.containsKey(regionId)
                         ? new WorldGuardRegion(regions.get(regionId), world) : null,
                 queue, dbExecutor, Runnable::run, () -> 10, logger);
@@ -289,6 +290,31 @@ class PlotAccessSyncTest {
 
         Assertions.assertTrue(sync.run().isCompletedExceptionally());
         Assertions.assertEquals(0, run().checked());
+    }
+
+    @Test
+    void closedFirmsPassTheirPlotsOn_beforeTheRunReadsThem() {
+        ProtectedRegion region = plot("plot", ACME, List.of(), Set.of());
+        region.getOwners().addPlayer(ANNA);
+        closedFirms = () -> {
+            stored.put("plot", new PlotAccessState(Party.personal(ANNA), List.of(), Set.of()));
+            return CompletableFuture.completedFuture(null);
+        };
+
+        Assertions.assertEquals(0, run().changed());
+
+        Assertions.assertEquals(Set.of(ANNA), region.getOwners().getUniqueIds());
+    }
+
+    @Test
+    void closedFirmsThatCannotBeRead_doNotStopTheSync() {
+        ProtectedRegion region = plot("plot", ACME, List.of(), Set.of());
+        closedFirms = () -> CompletableFuture.failedFuture(new IllegalStateException("down"));
+
+        Assertions.assertEquals(1, run().changed());
+
+        Assertions.assertEquals(Set.of(BOSS), region.getOwners().getUniqueIds());
+        Assertions.assertEquals(1, warnings.size());
     }
 
     @Test

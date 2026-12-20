@@ -28,4 +28,6 @@ public interface LevyChoiceMapper {
     /** Every levy name chosen anywhere, each once. */
     @NotNull List<String> selectAllChosenLevyNames();
 
+    /** Moves an authority's levy to an authority that has none. */
+    int updateAuthority(int fromPartyId, int toPartyId);
 }

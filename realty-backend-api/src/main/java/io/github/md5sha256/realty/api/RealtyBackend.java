@@ -2011,6 +2011,43 @@ public interface RealtyBackend {
     /** Removes every entry and record of a region, as when its members are cleared. */
     void clearPlotAccess(@NotNull String worldGuardRegionId, @NotNull UUID worldId);
 
+    // --- Closed firms ---
+
+    /**
+     * Every business account that a title, lease, authority, levy, standing fee, purchase, unpaid fee
+     * line, refund or access entry names. One that only history names is left out.
+     */
+    @NotNull List<Party.Account> listBusinessAccountsInUse();
+
+    /** Every region on which {@link #succeedParty} has something of the account's to pass on. */
+    @NotNull List<RegionRef> regionsNaming(@NotNull Party.Account account);
+
+    record RegionRef(@NotNull String regionId, @NotNull UUID worldId) {
+    }
+
+    /**
+     * Passes a closed firm's place on one region to its proprietor: titles, leases, authority and
+     * standing fees become the proprietor's, the firm's purchases are withdrawn and its access entries
+     * deleted. Price, listing, agents and offers received stay. When the proprietor becomes the seller,
+     * their own purchases there are withdrawn too. Repeating it changes nothing.
+     *
+     * <p>Nothing happens while a purchase to withdraw has an instalment under way or is paid in full,
+     * or while its refund has no holding account to come from. Try again later.</p>
+     */
+    @NotNull Succession succeedParty(@NotNull String worldGuardRegionId, @NotNull UUID worldId,
+                                     @NotNull Party.Account from, @NotNull Party.Personal to);
+
+    /** What passed on one region. */
+    record Succession(boolean title, boolean landlord, boolean authority, boolean accessEntries) {
+        public static final Succession NOTHING = new Succession(false, false, false, false);
+    }
+
+    /**
+     * Passes on what no region holds: the levy chosen as an authority, unpaid fee lines and pending
+     * refunds. One whose transfer is under way is left alone, so repeat it later.
+     */
+    void succeedPartyElsewhere(@NotNull Party.Account from, @NotNull Party.Personal to);
+
     // --- Schematics ---
 
     /**

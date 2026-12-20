@@ -680,6 +680,7 @@ notification:
         passed. You had paid nothing, so nothing is refunded.
     offer-payment-expired-refunded: <prefix> Your payment deadline for <yellow><region></yellow>
         passed. <green>$<amount></green> was refunded.
+    firm-closed: '<prefix> <yellow><firm></yellow> has closed. Plots passed to you: <green><count></green>.'
     refund-paid: <prefix> Your pending refund of <green>$<amount></green> for <yellow><region></yellow>
         has now been paid.
     bid-refund-pending: <prefix> Your payment deadline for <yellow><region></yellow> passed.

@@ -69,6 +69,7 @@ public final class PlotAccessSync {
     }
 
     private final RealtyBackend backend;
+    private final Supplier<CompletableFuture<Void>> closedFirms;
     private final Supplier<AccessSources> sources;
     private final BiFunction<UUID, String, @Nullable WorldGuardRegion> worldGuard;
     private final RegionQueue queue;
@@ -84,17 +85,20 @@ public final class PlotAccessSync {
     private Set<String> lastProblems = Set.of();
 
     /**
+     * @param closedFirms        passes on the plots of closed firms, before each run reads who holds what
      * @param sources            gives the reader for one run
      * @param worldGuard         finds a region by world and id on the main thread, or gives {@code null}
      * @param mainThreadExecutor runs each task on a later tick, so that one run is spread over several
      * @param regionsPerTick     how many regions to compare in one tick
      */
-    public PlotAccessSync(@NotNull RealtyBackend backend, @NotNull Supplier<AccessSources> sources,
+    public PlotAccessSync(@NotNull RealtyBackend backend, @NotNull Supplier<CompletableFuture<Void>> closedFirms,
+                          @NotNull Supplier<AccessSources> sources,
                           @NotNull BiFunction<UUID, String, @Nullable WorldGuardRegion> worldGuard,
                           @NotNull RegionQueue queue, @NotNull Executor dbExecutor,
                           @NotNull Executor mainThreadExecutor, @NotNull IntSupplier regionsPerTick,
                           @NotNull Logger logger) {
         this.backend = backend;
+        this.closedFirms = closedFirms;
         this.sources = sources;
         this.worldGuard = worldGuard;
         this.queue = queue;
@@ -128,7 +132,11 @@ public final class PlotAccessSync {
     private void start(@NotNull CompletableFuture<SyncReport> run) {
         CompletableFuture<SyncReport> work;
         try {
-            work = syncAll();
+            work = this.closedFirms.get().exceptionally(ex -> {
+                this.logger.log(Level.WARNING, "Could not pass on the plots of closed firms; it will be tried again",
+                        ex);
+                return null;
+            }).thenCompose(ignored -> syncAll());
         } catch (RuntimeException ex) {
             work = CompletableFuture.failedFuture(ex);
         }

@@ -5,6 +5,7 @@ import io.github.md5sha256.realty.database.entity.FreeholdContractBid;
 import io.github.md5sha256.realty.database.mapper.FreeholdContractBidMapper;
 import org.apache.ibatis.annotations.Arg;
 import org.apache.ibatis.annotations.ConstructorArgs;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
@@ -103,4 +104,19 @@ public interface MariaFreeholdContractBidMapper extends FreeholdContractBidMappe
             )
             """)
     int performContractBid(@Param("bid") @NotNull FreeholdContractBid bid, @Param("bidderPartyId") int bidderPartyId);
+
+    @Override
+    @Delete("""
+            DELETE scb
+            FROM FreeholdContractBid scb
+            INNER JOIN FreeholdContractAuction sca ON sca.freeholdContractAuctionId = scb.freeholdContractAuctionId
+            INNER JOIN RealtyRegion rr ON rr.realtyRegionId = sca.realtyRegionId
+            WHERE rr.worldGuardRegionId = #{worldGuardRegionId}
+            AND rr.worldId = #{worldId}
+            AND sca.ended = FALSE
+            AND scb.bidderPartyId = #{bidderPartyId}
+            """)
+    int deleteByBidder(@Param("worldGuardRegionId") @NotNull String worldGuardRegionId,
+                       @Param("worldId") @NotNull UUID worldId,
+                       @Param("bidderPartyId") int bidderPartyId);
 }

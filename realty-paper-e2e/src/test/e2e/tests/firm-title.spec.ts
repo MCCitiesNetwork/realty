@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { test, expect, waitUntil, type PlayerWrapper, type ServerWrapper } from '@plugwright/runner';
-import { accountId, firm, firmAccount, reply } from './support/economy.js';
+import { accountId, firm, firmAccount, firmOf, reply } from './support/economy.js';
 import { database, freehold, rte, settled } from './support/realty.js';
 
 /*
@@ -85,4 +85,28 @@ test('a plot cannot be given to a firm the player does not manage', async ({ ser
 
     expect(await titleAccount(region)).toBe(null);
     expect((await people(server, region)).owners).toBe(player.bot.player.uuid);
+});
+
+test('when a firm is disbanded its plots and leases pass to its proprietor', async ({ server, player, createPlayer }) => {
+    await player.makeOp();
+    const name = `Shut${RUN}`, region = `e2efs${RUN}`, lot = `e2efl${RUN}`, boss = player.bot.player.uuid;
+    await firm(player, name);
+    const { firmId } = await firmOf(name);
+    await freehold(server, region, 30400, 0, 30410, 10);
+    await reply(player, `/realty transfer bus:${name} ${region}`, 'transferred');
+    await rte(server, `wgregion ${lot} 30420 0 30430 10`);
+    await reply(player, `/realty register leasehold 1 1d 3 ${lot} --landlord bus:${name}`, 'registered successfully');
+
+    await rte(server, `disband ${firmId} ${boss}`);
+    expect(await settled(server, `disband:${firmId}`)).toBe('disbanded');
+    await reply(player, '/realty sync', /Checked \d+ plots/);
+
+    expect(await titleAccount(region)).toBe(null);
+    expect(await people(server, region)).toEqual({ owners: boss, ownerGroups: '' });
+    await reply(player, `/realty info ${lot}`, player.username);
+
+    // Nothing can be paid to the firm's archived account, so this would fail if it were still landlord.
+    const tenant = await createPlayer({ username: `Ten${RUN}` });
+    await tenant.makeOp();
+    await reply(tenant, `/realty rent ${lot}`, 'now leasing');
 });

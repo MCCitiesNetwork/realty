@@ -116,4 +116,15 @@ public interface MariaPendingRefundMapper extends PendingRefundMapper {
             """)
     int markFailed(@Param("pendingRefundId") int pendingRefundId, @Param("error") @NotNull String error);
 
+    @Override
+    @Update("""
+            UPDATE PendingRefund
+            SET buyerPartyId = #{toPartyId},
+                placedBy = #{toPlayer},
+                attempts = 0
+            WHERE buyerPartyId = #{fromPartyId}
+            AND status = 'pending'
+            """)
+    int updatePendingBuyer(@Param("fromPartyId") int fromPartyId, @Param("toPartyId") int toPartyId,
+                           @Param("toPlayer") @NotNull UUID toPlayer);
 }

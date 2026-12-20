@@ -19,4 +19,6 @@ public interface FreeholdContractBidMapper {
     /** @param bidderPartyId the party id of {@code bid.bidder()} */
     int performContractBid(@NotNull FreeholdContractBid bid, int bidderPartyId);
 
+    /** Withdraws every bid the party made on the region's running auction. */
+    int deleteByBidder(@NotNull String worldGuardRegionId, @NotNull UUID worldId, int bidderPartyId);
 }

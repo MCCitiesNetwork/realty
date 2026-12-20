@@ -113,4 +113,12 @@ public interface MariaPlotAccessMapper extends PlotAccessMapper {
             @Arg(column = "titleHolderPartyId", javaType = Integer.class)
     })
     @NotNull List<SyncedPlotRow> selectSyncedPlots();
+
+    @Override
+    @Delete("""
+            DELETE FROM PlotAccess
+            WHERE realtyRegionId = #{realtyRegionId}
+            AND accountId = #{accountId}
+            """)
+    int deleteByAccount(@Param("realtyRegionId") int realtyRegionId, @Param("accountId") int accountId);
 }

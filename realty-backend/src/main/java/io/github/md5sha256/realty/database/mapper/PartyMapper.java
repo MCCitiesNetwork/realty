@@ -2,6 +2,7 @@ package io.github.md5sha256.realty.database.mapper;
 
 import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.Party;
+import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.database.entity.GroupMapping;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -65,4 +66,17 @@ public interface PartyMapper {
 
     /** Every group that has an account, ordered by group name. */
     @NotNull List<GroupMapping> selectGroupMappings();
+
+    /**
+     * Every business account that something current names: a contract, an authority's levy, a standing
+     * fee, a purchase, a fee line or refund not yet paid, or an access entry. Ordered by account id.
+     */
+    @NotNull List<Party.Account> selectBusinessAccountsInUse();
+
+    /**
+     * Every region where a contract, a standing fee, a purchase or an access entry names the account.
+     *
+     * @param partyId the account's party, or {@code null} when it has none and only entries can name it
+     */
+    @NotNull List<RealtyBackend.RegionRef> selectRegionsNaming(@Nullable Integer partyId, int accountId);
 }

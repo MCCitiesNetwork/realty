@@ -45,4 +45,9 @@ public interface RegionFeeMapper {
     /** Withdraws approval from the region's seller-side fees, except those set under {@code keepRole}. */
     int unapproveSellerFeesNotOfRole(int realtyRegionId, @NotNull String keepRole);
 
+    /** Removes the fee paid to {@code fromPartyId} if {@code toPartyId} is paid one on the region too. */
+    int deleteWhereBothPaid(int realtyRegionId, int fromPartyId, int toPartyId);
+
+    /** Pays the region's fee for {@code fromPartyId} to {@code toPartyId}, with its terms unchanged. */
+    int updateRecipient(int realtyRegionId, int fromPartyId, int toPartyId);
 }

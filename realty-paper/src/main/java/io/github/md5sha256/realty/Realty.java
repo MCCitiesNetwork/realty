@@ -9,6 +9,7 @@ import com.sk89q.worldguard.WorldGuard;
 import com.sk89q.worldguard.protection.regions.RegionContainer;
 import io.github.md5sha256.realty.access.AccessNames;
 import io.github.md5sha256.realty.access.AccessSources;
+import io.github.md5sha256.realty.access.FirmClosure;
 import io.github.md5sha256.realty.access.PlotAccessEditor;
 import io.github.md5sha256.realty.access.PlotAccessResolver;
 import io.github.md5sha256.realty.access.PlotAccessSync;
@@ -242,6 +243,8 @@ public final class Realty extends JavaPlugin {
     /** Reads a firm's staff; {@link FirmStaff#NONE} without Treasury. */
     private FirmStaff firmStaff;
     private TitleOwners titleOwners;
+    /** {@code null} without Treasury, when no account holds anything. */
+    private @Nullable FirmClosure firmClosure;
     private PlotAccessSync plotAccessSync;
     /** Starts {@link #plotAccessSync} every {@code plot-access-sync-seconds}. Guarded by {@code this}. */
     private @Nullable BukkitTask plotAccessTimer;
@@ -460,7 +463,12 @@ public final class Realty extends JavaPlugin {
                 new WorldGuardRegionRename(regionContainer, getLogger()),
                 new WorldGuardRegionRedefine(regionContainer, getLogger()),
                 this.captureRegistry, this.captureCooldown, getLogger());
-        this.plotAccessSync = new PlotAccessSync(this.logic,
+        this.firmClosure = this.treasury == null ? null : new FirmClosure(this.logic, this.treasury, this.firmStaff,
+                (worldId, regionId) -> WorldGuardRegionResolver.resolve(getServer(), worldId, regionId),
+                this.paperApi, this.paperApi::redrawFromStore, this.partyNames::accountName, this.messageContainer,
+                this.eventDispatch::fireSync, this.executorState.dbExec(), this.executorState.mainThreadExec(),
+                getLogger());
+        this.plotAccessSync = new PlotAccessSync(this.logic, this::passOnClosedFirms,
                 () -> new AccessSources(this.titleOwners, this.firmStaff),
                 (worldId, regionId) -> WorldGuardRegionResolver.resolve(getServer(), worldId, regionId),
                 this.paperApi, this.executorState.dbExec(), this.executorState.mainThreadExec(),
@@ -907,6 +915,11 @@ public final class Realty extends JavaPlugin {
         // Not before now: Business enables after Realty.
         syncPlotAccess();
         restartPlotAccessTimer();
+    }
+
+    private @NotNull CompletableFuture<Void> passOnClosedFirms() {
+        FirmClosure closure = this.firmClosure;
+        return closure == null ? CompletableFuture.completedFuture(null) : closure.passOn();
     }
 
     private void syncPlotAccess() {

@@ -69,4 +69,9 @@ public interface SaleFeeMapper {
     /** Records a failed payout: the line becomes {@code failed}, with one more attempt counted. */
     int markFailed(int saleFeeId, @NotNull String error);
 
+    /**
+     * Pays every line owed to {@code fromPartyId} to {@code toPartyId}, with its attempts counted
+     * afresh. A line being paid is left alone, as its transfer may be under way.
+     */
+    int updateUnpaidRecipient(int fromPartyId, int toPartyId);
 }

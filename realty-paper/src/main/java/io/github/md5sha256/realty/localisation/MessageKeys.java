@@ -736,6 +736,7 @@ public final class MessageKeys {
     public static final String NOTIFICATION_SALE_PAYOUT = "notification.sale-payout";
     public static final String NOTIFICATION_SALE_PROCEEDS = "notification.sale-proceeds";
     public static final String NOTIFICATION_SALE_PROCEEDS_NO_FEES = "notification.sale-proceeds-no-fees";
+    public static final String NOTIFICATION_FIRM_CLOSED = "notification.firm-closed";
     public static final String NOTIFICATION_REFUND_PAID = "notification.refund-paid";
     public static final String NOTIFICATION_FEE_AWAITING_APPROVAL = "notification.fee-awaiting-approval";
 
