@@ -348,12 +348,12 @@ help:
         Cancel a scheduled termination</grey>
     ownership:
     - <prefix> Ownership
-    - <dark_grey>►</dark_grey> <green>/realty buy <region></green> <grey>- Buy a region
-        at the listed price</grey>
-    - <dark_grey>►</dark_grey> <green>/realty add <name> <region></green> <grey>-
-        Let a player, firm (bus:Acme), role (bus:Acme/Architect) or group (grp:name) build on a region</grey>
-    - <dark_grey>►</dark_grey> <green>/realty remove <name> <region></green> <grey>-
-        Remove a player, firm, role or group from a region</grey>
+    - <dark_grey>►</dark_grey> <green>/realty buy <region> [--as <name>]</green> <grey>- Buy a region
+        at the listed price; --as bus:Acme pays from that account and gives it the title</grey>
+    - <dark_grey>►</dark_grey> <green>/realty add <name> [region]</green> <grey>-
+        Let a player, firm (bus:Acme), firm role (bus:Acme/Architect), government account (gov:Interior) or group (grp:builders) build on a region</grey>
+    - <dark_grey>►</dark_grey> <green>/realty remove <name> [region]</green> <grey>-
+        Remove a player, firm, firm role, government account or group from a region</grey>
     basics:
     - <prefix> Basic Commands
     - <dark_grey>►</dark_grey> <green>/realty help</green> <grey>- Show help categories</grey>
@@ -361,8 +361,8 @@ help:
         region info</grey>
     - <dark_grey>►</dark_grey> <green>/realty list [owned|authority|landlord|rented] [name] [--page <page>]</green>
         <grey>- List your regions, or those of a player, account or group</grey>
-    - <dark_grey>►</dark_grey> <green>/realty buy <region></green> <grey>- Buy a region
-        at the listed price</grey>
+    - <dark_grey>►</dark_grey> <green>/realty buy <region> [--as <name>]</green> <grey>- Buy a region
+        at the listed price; --as bus:Acme pays from that account and gives it the title</grey>
     - <dark_grey>►</dark_grey> <green>/realty rent <region></green> <grey>- Rent a
         region</grey>
     - <dark_grey>►</dark_grey> <green>/realty extend <region></green> <grey>- extend
@@ -373,10 +373,10 @@ help:
         a lease to end after notice</grey>
     - <dark_grey>►</dark_grey> <green>/realty terminate cancel <region></green> <grey>-
         Cancel a scheduled termination</grey>
-    - <dark_grey>►</dark_grey> <green>/realty add <name> <region></green> <grey>-
-        Let a player, firm (bus:Acme), role (bus:Acme/Architect) or group (grp:name) build on a region</grey>
-    - <dark_grey>►</dark_grey> <green>/realty remove <name> <region></green> <grey>-
-        Remove a player, firm, role or group from a region</grey>
+    - <dark_grey>►</dark_grey> <green>/realty add <name> [region]</green> <grey>-
+        Let a player, firm (bus:Acme), firm role (bus:Acme/Architect), government account (gov:Interior) or group (grp:builders) build on a region</grey>
+    - <dark_grey>►</dark_grey> <green>/realty remove <name> [region]</green> <grey>-
+        Remove a player, firm, firm role, government account or group from a region</grey>
     offers:
     - <prefix> Offer Commands
     - <dark_grey>►</dark_grey> <yellow>/realty offer send <price> <region></yellow>
@@ -385,14 +385,16 @@ help:
         received on your regions</grey>
     - <dark_grey>►</dark_grey> <yellow>/realty offer outbox</yellow> <grey>- View
         offers you have sent</grey>
-    - <dark_grey>►</dark_grey> <yellow>/realty offer accept <player> <region></yellow>
+    - <dark_grey>►</dark_grey> <yellow>/realty offer accept <name> <region></yellow>
         <grey>- Accept an offer</grey>
-    - <dark_grey>►</dark_grey> <yellow>/realty offer reject <player> <region></yellow>
+    - <dark_grey>►</dark_grey> <yellow>/realty offer reject <name> <region></yellow>
         <grey>- Reject an offer</grey>
     - <dark_grey>►</dark_grey> <yellow>/realty offer pay <amount> <region></yellow>
         <grey>- Pay for an accepted offer</grey>
     - <dark_grey>►</dark_grey> <yellow>/realty offer withdraw <region></yellow> <grey>-
         Withdraw your offer</grey>
+    - <dark_grey>►</dark_grey> <grey>Add --as bus:Acme to send, pay or withdraw for a firm, account
+        or group you may spend for.</grey>
     auctions:
     - <prefix> Auction Commands
     - <dark_grey>►</dark_grey> <gold>/realty auction <bidduration> <paymentduration>
@@ -403,20 +405,24 @@ help:
         <grey>- Pay for a winning bid</grey>
     - <dark_grey>►</dark_grey> <gold>/realty auction cancel <region></gold> <grey>-
         Cancel an auction</grey>
+    - <dark_grey>►</dark_grey> <grey>Add --as bus:Acme to bid or pay for a firm, account or group
+        you may spend for.</grey>
     admin:
     - <prefix> Administrative Commands
     - <dark_grey>►</dark_grey> <red>/realty create freehold <name> [--price <price>]
-        [--titleholder <player>] [--authority <name>]</red> <grey>- Create a freehold</grey>
+        [--titleholder <name>] [--authority <name>]</red> <grey>- Create a freehold</grey>
     - <dark_grey>►</dark_grey> <red>/realty create leasehold <region> <price> <period> <maxextensions>
         [--landlord <name>]</red> <grey>- Create a leasehold, with extensions
         up to your extension cap</grey>
     - <dark_grey>►</dark_grey> <red>/realty delete <region> [includeworldguard]</red>
         <grey>- Delete a region</grey>
     - <dark_grey>►</dark_grey> <red>/realty reload</red> <grey>- Reload configuration</grey>
+    - <dark_grey>►</dark_grey> <red>/realty sync</red> <grey>- Check now who may build on each plot
+        through a firm or account</grey>
     - <dark_grey>►</dark_grey> <red>/realty set authority <name> [region]</red>
         <gray>- Set freehold authority</gray>
     - <dark_grey>►</dark_grey> <red>/realty group map <group> <account></red>
-        <grey>- Give a permission group an account, so it can be a landlord or authority</grey>
+        <grey>- Give a permission group an account, so it can be a titleholder, landlord or authority</grey>
     - <dark_grey>►</dark_grey> <red>/realty group unmap <group></red> <grey>- Remove a group's
         account</grey>
     - <dark_grey>►</dark_grey> <red>/realty group list</red> <grey>- List groups and their
