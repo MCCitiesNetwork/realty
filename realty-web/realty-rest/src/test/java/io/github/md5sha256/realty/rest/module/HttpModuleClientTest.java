@@ -98,6 +98,12 @@ class HttpModuleClientTest {
     }
 
     @Test
+    void firmNames_aModuleWithoutTheRoute_namesNone() {
+        JavalinTest.test(FakeModule.malformedIdApp(), (server, http) -> Assertions.assertEquals(Map.of(),
+                client(server.port(), FakeModule.SECRET, Duration.ofSeconds(2)).firmNames(List.of(7))));
+    }
+
+    @Test
     void accountNames_moduleDown_isEmpty() {
         HttpModuleClient client = client(1, FakeModule.SECRET, Duration.ofMillis(500));
         Assertions.assertTrue(client.accountNames(List.of(42)).isEmpty());

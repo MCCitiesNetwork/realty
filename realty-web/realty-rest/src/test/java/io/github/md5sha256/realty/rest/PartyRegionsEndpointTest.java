@@ -52,6 +52,21 @@ class PartyRegionsEndpointTest {
     }
 
     @Test
+    void firm_listsTheLandItOwns() {
+        Party.Account firm = Party.account(7, AccountKind.BUSINESS);
+        TestServers.PartyStub stub = new TestServers.PartyStub();
+        stub.lists.put(firm, new RealtyBackend.ListResult(1, 0, 0, 0,
+                List.of(region("head_office")), List.of(), List.of(), List.of()));
+        JavalinTest.test(TestServers.withPartyHoldings(stub, 100).javalin(), (server, client) -> {
+            String all = client.get("/v1/parties/business/7/regions").body().string();
+            Assertions.assertTrue(all.contains("\"owned\":[{\"worldGuardRegionId\":\"head_office\""), all);
+            String owned = client.get("/v1/parties/business/7/regions?category=owned").body().string();
+            Assertions.assertTrue(owned.contains("\"regions\":[{\"worldGuardRegionId\":\"head_office\""), owned);
+            Assertions.assertEquals(List.of(firm, firm), stub.asked);
+        });
+    }
+
+    @Test
     void personal_matchesThePlayersRoute() {
         TestServers.PartyStub stub = new TestServers.PartyStub();
         stub.lists.put(Party.personal(PLAYER), new RealtyBackend.ListResult(1, 1, 1, 0,

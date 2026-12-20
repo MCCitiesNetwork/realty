@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.database;
 
+import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.database.entity.PlotOwnerCount;
@@ -51,6 +52,18 @@ class OwnersLeaderboardQueryTest extends AbstractDatabaseTest {
         Assertions.assertEquals(3, rows.size());
         Assertions.assertEquals(Party.personal(ALICE), rows.get(0).titleHolder());
         Assertions.assertEquals(3, rows.get(0).plotCount());
+    }
+
+    @Test
+    void anAccountIsRankedAmongThePlayers() {
+        Party.Account firm = Party.account(7, AccountKind.BUSINESS);
+        for (int i = 0; i < 4; i++) {
+            Assertions.assertTrue(logic.createFreehold("firm_" + i, WORLD_ID, null, Party.personal(AUTHORITY), firm));
+        }
+        PlotOwnerCount first = page(50, 0).getFirst();
+        Assertions.assertEquals(firm, first.titleHolder());
+        Assertions.assertEquals(4, first.plotCount());
+        Assertions.assertEquals(4, distinctOwners());
     }
 
     @Test

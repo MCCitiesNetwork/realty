@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.rest;
 
+import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.database.entity.PlotOwnerCount;
 import io.javalin.testtools.JavalinTest;
@@ -29,6 +30,16 @@ class OwnersLeaderboardEndpointTest {
                     "expected the query's ranking to survive: " + body);
             Assertions.assertTrue(body.contains("\"plotCount\":12"), body);
             Assertions.assertTrue(body.contains("\"plotCount\":5"), body);
+        });
+    }
+
+    @Test
+    void aFirmIsRankedWithItsKindAndAccountId() {
+        RealtyRestServer server = TestServers.withOwnerCounts(
+                List.of(new PlotOwnerCount(1, Party.account(7, AccountKind.BUSINESS), 12)), 1, Map.of());
+        JavalinTest.test(server.javalin(), (jsonServer, client) -> {
+            String body = client.get("/v1/leaderboard/owners").body().string();
+            Assertions.assertTrue(body.contains("\"player\":{\"kind\":\"business\",\"id\":\"7\",\"name\":null}"), body);
         });
     }
 
