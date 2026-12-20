@@ -264,6 +264,43 @@ class SaleFeeLogicTest extends AbstractDatabaseTest {
     }
 
     @Test
+    void titleChange_deletesAFirmsFee_whoeverSetIt() {
+        Party firm = Party.account(77, AccountKind.BUSINESS);
+        ActorContext authorizer = new ActorContext(TITLE_HOLDER, Set.of(firm), Set.of(firm), false);
+        String regionId = freehold(TITLE_HOLDER);
+        Assertions.assertInstanceOf(SetTitleHolderResult.Success.class,
+                logic.transferTitleHolder(regionId, WORLD_ID, firm));
+        logic.setFee(regionId, WORLD_ID, authorizer, 3, FeeSide.SELLER, false);
+        Assertions.assertEquals("titleholder", feeTo(regionId, firm).role());
+
+        logic.transferTitleHolder(regionId, WORLD_ID, NEW_HOLDER);
+
+        Assertions.assertEquals(List.of(), logic.listFees(regionId, WORLD_ID));
+    }
+
+    @Test
+    void titleChange_keepsApproval_whenTheNewHolderReceivesTheFee() {
+        String regionId = freehold(TITLE_HOLDER);
+        logic.setFee(regionId, WORLD_ID, MANAGER, 1, FeeSide.SELLER, true);
+        logic.approveFee(regionId, WORLD_ID, player(TITLE_HOLDER), GOV);
+
+        logic.transferTitleHolder(regionId, WORLD_ID, GOV);
+
+        Assertions.assertTrue(feeTo(regionId, GOV).approved(), "the new seller is who it is paid to");
+    }
+
+    @Test
+    void titleChange_toAFirm_unapprovesOtherSellerFees() {
+        String regionId = freehold(TITLE_HOLDER);
+        logic.setFee(regionId, WORLD_ID, MANAGER, 1, FeeSide.SELLER, true);
+        logic.approveFee(regionId, WORLD_ID, player(TITLE_HOLDER), GOV);
+
+        logic.transferTitleHolder(regionId, WORLD_ID, Party.account(77, AccountKind.BUSINESS));
+
+        Assertions.assertFalse(feeTo(regionId, GOV).approved());
+    }
+
+    @Test
     void transferTitle_toNobody_keepsAuthorityFeesApproved() {
         String regionId = freehold(TITLE_HOLDER);
         logic.setFee(regionId, WORLD_ID, MANAGER, 1, FeeSide.SELLER, true);

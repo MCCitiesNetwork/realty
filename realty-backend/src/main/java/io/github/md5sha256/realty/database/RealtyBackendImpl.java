@@ -982,7 +982,7 @@ public class RealtyBackendImpl implements RealtyBackend {
                         titleHolderPartyId, authorityPartyId, historyPrice);
             }
             onTitleChanged(wrapper, requireRealtyRegionId(wrapper, worldGuardRegionId, worldId),
-                    Party.playerUuidOf(previousTitleHolder).orElse(null), Party.playerUuidOf(titleHolder).orElse(null));
+                    previousTitleHolder, titleHolder);
             wrapper.session().commit();
             return new SetTitleHolderResult.Success(previousTitleHolder);
         }
@@ -1039,7 +1039,7 @@ public class RealtyBackendImpl implements RealtyBackend {
                         titleHolderPartyId(wrapper, freehold), namedPartyId(wrapper, freehold.authority()), historyPrice);
             }
             onTitleChanged(wrapper, requireRealtyRegionId(wrapper, worldGuardRegionId, worldId),
-                    Party.playerUuidOf(previousTitleHolder).orElse(null), Party.playerUuidOf(titleHolder).orElse(null));
+                    previousTitleHolder, titleHolder);
             wrapper.session().commit();
             return new SetTitleHolderResult.Success(previousTitleHolder);
         }
@@ -1238,8 +1238,7 @@ public class RealtyBackendImpl implements RealtyBackend {
             // The clean-up executeBuy leaves undone, because rollbackBuy cannot put deleted fees back.
             if (realtyRegionId != null) {
                 deleteAgentFees(wrapper, realtyRegionId);
-                onTitleChanged(wrapper, realtyRegionId, Party.playerUuidOf(seller).orElse(null),
-                        Party.playerUuidOf(buyer).orElse(null));
+                onTitleChanged(wrapper, realtyRegionId, seller, buyer);
             }
             // Forced: the fee lines are INSERT ... RETURNING statements mapped as selects, and
             // MyBatis does not commit a session it believes only read.
@@ -2940,8 +2939,7 @@ public class RealtyBackendImpl implements RealtyBackend {
             wrapper.freeholdContractSanctionedAuctioneerMapper().deleteAllByRegion(worldGuardRegionId, worldId);
             int realtyRegionId = requireRealtyRegionId(wrapper, worldGuardRegionId, worldId);
             deleteAgentFees(wrapper, realtyRegionId);
-            onTitleChanged(wrapper, realtyRegionId, freehold.titleHolderId(),
-                    Party.playerUuidOf(offerer).orElse(null));
+            onTitleChanged(wrapper, realtyRegionId, freehold.titleHolderParty(), offerer);
             wrapper.freeholdHistoryMapper().insert(worldGuardRegionId, worldId, HistoryEventType.OFFER_BUY.name(),
                     offererPartyId, namedPartyId(wrapper, freehold.authority()), payment.offerPrice());
             wrapper.session().commit();
@@ -3113,8 +3111,7 @@ public class RealtyBackendImpl implements RealtyBackend {
             wrapper.freeholdContractSanctionedAuctioneerMapper().deleteAllByRegion(worldGuardRegionId, worldId);
             int realtyRegionId = requireRealtyRegionId(wrapper, worldGuardRegionId, worldId);
             deleteAgentFees(wrapper, realtyRegionId);
-            onTitleChanged(wrapper, realtyRegionId, freehold.titleHolderId(),
-                    Party.playerUuidOf(bidder).orElse(null));
+            onTitleChanged(wrapper, realtyRegionId, freehold.titleHolderParty(), bidder);
             wrapper.freeholdHistoryMapper().insert(worldGuardRegionId, worldId, HistoryEventType.AUCTION_BUY.name(),
                     bidderPartyId, namedPartyId(wrapper, freehold.authority()), payment.bidPrice());
             wrapper.session().commit();
@@ -4240,27 +4237,26 @@ public class RealtyBackendImpl implements RealtyBackend {
 
     /**
      * Clears the fees a change of titleholder leaves without their basis, in the caller's
-     * transaction: the previous titleholder's fees go, and the seller-paid fees the new seller
-     * did not set wait for the new seller's approval. When nobody holds the title afterwards, the
+     * transaction: the titleholder's fees go, and the seller-paid fees the new seller neither set nor
+     * receives wait for the new seller's approval. When nobody holds the title afterwards, the
      * authority is the seller, so the fees it receives stay approved.
      */
     private static void onTitleChanged(@NotNull SqlSessionWrapper wrapper,
                                        int realtyRegionId,
-                                       @Nullable UUID previous,
-                                       @Nullable UUID next) {
+                                       @Nullable Party previous,
+                                       @Nullable Party next) {
         if (Objects.equals(previous, next)) {
             return;
         }
         RegionFeeMapper fees = wrapper.regionFeeMapper();
-        if (previous != null) {
-            fees.deleteBySetByAndRole(realtyRegionId, previous, ROLE_TITLEHOLDER);
-        }
-        if (next != null) {
-            fees.unapproveSellerFeesNotSetBy(realtyRegionId, next);
+        // By role alone: an account's fee was set by a person who is not the titleholder.
+        fees.deleteByRole(realtyRegionId, ROLE_TITLEHOLDER);
+        if (next == null) {
+            // A fee set under the authority role is always paid to the authority, now the seller.
+            fees.unapproveSellerFeesNotOfRole(realtyRegionId, ROLE_AUTHORITY);
             return;
         }
-        // A fee set under the authority role is always paid to the authority.
-        fees.unapproveSellerFeesNotOfRole(realtyRegionId, ROLE_AUTHORITY);
+        fees.unapproveSellerFees(realtyRegionId, namedPartyId(wrapper, next), Party.playerUuidOf(next).orElse(null));
     }
 
     /** Deletes every agent's fee on the region, when all its agents are cleared. */
