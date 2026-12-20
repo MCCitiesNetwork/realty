@@ -43,7 +43,7 @@ class DefaultPartiesTest {
     private static Settings settings(PartySetting authority, PartySetting landlord, PartySetting titleholder,
                                      PartySetting escrow) {
         return new Settings(authority, landlord, titleholder, escrow, new SimpleDateFormat("yyyy"),
-                0, 0, 0, 0, List.of(), null, 0, 0, 0, 0, null);
+                0, 0, 0, 0, List.of(), null, 0, 0, 0, 0, null, 300);
     }
 
     private void govResolves() {

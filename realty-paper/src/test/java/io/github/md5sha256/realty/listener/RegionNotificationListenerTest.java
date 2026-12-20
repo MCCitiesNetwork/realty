@@ -97,7 +97,7 @@ class RegionNotificationListenerTest {
         logger.setUseParentHandlers(false);
         ExecutorService sameThread = MoreExecutors.newDirectExecutorService();
         Settings settings = new Settings(null, null, null, null, new SimpleDateFormat("yyyy"),
-                0, 0, 0, 0, List.of(), null, 0, 0, 0, 0, AccountManagers.MEMBERS);
+                0, 0, 0, 0, List.of(), null, 0, 0, 0, 0, AccountManagers.MEMBERS, 300);
         listener = new RegionNotificationListener(events, ShippedMessages.load(),
                 new PartyNames(server, null, Clock.systemUTC()),
                 new PartyRecipients(server, treasury, vaultPermission, new AtomicReference<>(settings)),

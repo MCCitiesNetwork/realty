@@ -6,6 +6,7 @@ import com.sk89q.worldguard.protection.managers.RegionManager;
 import com.sk89q.worldguard.protection.regions.ProtectedCuboidRegion;
 import com.sk89q.worldguard.protection.regions.ProtectedRegion;
 import com.sk89q.worldguard.protection.regions.RegionContainer;
+import io.github.md5sha256.realty.access.RegionQueue;
 import io.github.md5sha256.realty.access.TitleOwners;
 import io.github.md5sha256.realty.api.event.AuctionBidEvent;
 import io.github.md5sha256.realty.api.event.AuctionBidPlacedEvent;
@@ -88,7 +89,7 @@ import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-public class RealtyPaperApiImpl implements RealtyPaperApi {
+public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
 
     private final Server server;
     private final RealtyBackend realtyApi;
@@ -288,6 +289,12 @@ public class RealtyPaperApiImpl implements RealtyPaperApi {
                 () -> reread(region, gone, operation));
     }
 
+    @Override
+    public <T> @NotNull CompletableFuture<T> inTurn(@NotNull WorldGuardRegion region, @NotNull Supplier<T> gone,
+            @NotNull Function<WorldGuardRegion, CompletableFuture<T>> operation) {
+        return serializeRegion(region, gone, operation);
+    }
+
     /**
      * Runs {@code operation} with the region as WorldGuard has it now, or gives {@code gone} when
      * WorldGuard no longer has it. For an operation that already holds the region's queue.
@@ -341,9 +348,34 @@ public class RealtyPaperApiImpl implements RealtyPaperApi {
     private record TitleWritten<T>(@NotNull T result, @NotNull Map<String, String> placeholders,
                                    @NotNull TitleOwners.Owners owners) {}
 
-    /** Reads what the world must show once {@code holder} has the title. Runs on the database executor. */
+    /**
+     * For a title that has moved for good: ends the last holder's plot access and reads what the world
+     * must show. Runs on the database executor.
+     */
     private <T> @NotNull TitleWritten<T> titleWritten(@NotNull T result, @NotNull String regionId,
                                                       @NotNull UUID worldId, @Nullable Party holder) {
+        clearAccess(regionId, worldId);
+        return titleRead(result, regionId, worldId, holder);
+    }
+
+    /**
+     * Deletes the region's access entries, so that the next sync does not let the last holder's people
+     * back in. Every path that clears a region's members calls this too, once what it does can no longer
+     * be rolled back. Runs on the database executor.
+     */
+    private void clearAccess(@NotNull String regionId, @NotNull UUID worldId) {
+        try {
+            realtyApi.clearPlotAccess(regionId, worldId);
+        } catch (RuntimeException ex) {
+            // What the caller did has been stored, so it must still be shown in the world.
+            logger.log(Level.SEVERE, "The members of " + regionId + " were cleared, but its access entries could"
+                    + " not be deleted. Remove them with /realty remove, or the next sync lets those people in.", ex);
+        }
+    }
+
+    /** {@link #titleWritten} for a title that may still be taken back, so nobody's access ends yet. */
+    private <T> @NotNull TitleWritten<T> titleRead(@NotNull T result, @NotNull String regionId,
+                                                   @NotNull UUID worldId, @Nullable Party holder) {
         return new TitleWritten<>(result, realtyApi.getRegionPlaceholders(regionId, worldId),
                 titleOwners.of(holder));
     }
@@ -387,7 +419,7 @@ public class RealtyPaperApiImpl implements RealtyPaperApi {
         return serializeRegion(region, () -> new BuyResult.NoFreeholdContract(regionId), current -> CompletableFuture.supplyAsync(() -> {
             RealtyBackend.BuyResult result = realtyApi.executeBuy(regionId, worldId, buyer, bypassConflict);
             return result instanceof RealtyBackend.BuyResult.Success
-                    ? titleWritten(result, regionId, worldId, Party.personal(buyerId))
+                    ? titleRead(result, regionId, worldId, Party.personal(buyerId))
                     : nothingWritten(result);
         }, executorState.dbExec()).thenComposeAsync(written -> switch (written.result()) {
             case RealtyBackend.BuyResult.Success success ->
@@ -441,8 +473,10 @@ public class RealtyPaperApiImpl implements RealtyPaperApi {
         BuyResult success = new BuyResult.Success(price, regionId, reserved.titleHolder(), fees);
         // Within the region's turn, so nothing acts on it before its fees are cleaned up.
         return CompletableFuture.runAsync(
-                () -> realtyApi.recordBuyFees(regionId, worldId, Party.personal(buyerId), buyerId, seller, fees),
-                executorState.dbExec()
+                () -> {
+                    clearAccess(regionId, worldId);
+                    realtyApi.recordBuyFees(regionId, worldId, Party.personal(buyerId), buyerId, seller, fees);
+                }, executorState.dbExec()
         ).handle((ignored, ex) -> {
             if (ex != null) {
                 // The money has moved and the buyer owns the region; only the record is missing.
@@ -621,9 +655,10 @@ public class RealtyPaperApiImpl implements RealtyPaperApi {
         regionProfileService.applyFlags(region, RegionState.LEASED, placeholders);
         signTextApplicator.updateLoadedSigns(region.world(), regionId,
                 RegionState.LEASED, placeholders);
-        return CompletableFuture.completedFuture(
-                new RentResult.Success(price, reserved.durationSeconds(),
-                        regionId, reserved.landlord()));
+        RentResult success = new RentResult.Success(price, reserved.durationSeconds(),
+                regionId, reserved.landlord());
+        return CompletableFuture.runAsync(() -> clearAccess(regionId, worldId), executorState.dbExec())
+                .thenApply(ignored -> success);
     }
 
     private @NotNull CompletableFuture<Void> rollbackRentAsync(@NotNull String regionId,
@@ -692,8 +727,9 @@ public class RealtyPaperApiImpl implements RealtyPaperApi {
         regionProfileService.applyFlags(region, RegionState.FOR_LEASE, placeholders);
         signTextApplicator.updateLoadedSigns(region.world(), regionId,
                 RegionState.FOR_LEASE, placeholders);
-        return CompletableFuture.completedFuture(
-                new UnrentResult.Success(refund, regionId, success.landlord()));
+        UnrentResult ended = new UnrentResult.Success(refund, regionId, success.landlord());
+        return CompletableFuture.runAsync(() -> clearAccess(regionId, worldId), executorState.dbExec())
+                .thenApply(ignored -> ended);
     }
 
     private @NotNull CompletableFuture<Void> rollbackUnrentAsync(@NotNull String regionId,
@@ -1393,6 +1429,7 @@ public class RealtyPaperApiImpl implements RealtyPaperApi {
         return serializeRegion(region, () -> new SetTenantResult.NoLeaseholdContract(regionId), current -> CompletableFuture.supplyAsync(() -> {
             RealtyBackend.SetTenantResult result = realtyApi.setTenant(regionId, worldId, tenantId, ctx, vacantOnly);
             if (result instanceof RealtyBackend.SetTenantResult.Success) {
+                clearAccess(regionId, worldId);
                 Map<String, String> placeholders = realtyApi.getRegionPlaceholders(regionId, worldId);
                 return Map.entry(result, placeholders);
             }
@@ -1444,7 +1481,11 @@ public class RealtyPaperApiImpl implements RealtyPaperApi {
         return serializeRegion(region, () -> new SetLandlordResult.NoLeaseholdContract(regionId), current -> CompletableFuture.supplyAsync(() -> {
             RealtyBackend.SetLandlordResult result =
                     realtyApi.setLandlord(regionId, worldId, landlord, ctx, vacantOnly);
-            return shown(result, result instanceof RealtyBackend.SetLandlordResult.Success, regionId, worldId);
+            boolean written = result instanceof RealtyBackend.SetLandlordResult.Success;
+            if (written) {
+                clearAccess(regionId, worldId);
+            }
+            return shown(result, written, regionId, worldId);
         }, executorState.dbExec()).thenApplyAsync(shown -> switch (shown.result()) {
             case RealtyBackend.SetLandlordResult.Success success -> {
                 current.region().getMembers().clear();
@@ -2003,7 +2044,10 @@ public class RealtyPaperApiImpl implements RealtyPaperApi {
     private @NotNull CompletableFuture<Void> releaseInTurn(@NotNull String regionId, @NotNull EndedLease lease) {
         UUID worldId = lease.worldId();
         // A failed read only skips the redraw; the lease is still released, settled and reported.
-        return CompletableFuture.supplyAsync(() -> readStoredState(regionId, worldId), executorState.dbExec())
+        return CompletableFuture.supplyAsync(() -> {
+                    clearAccess(regionId, worldId);
+                    return readStoredState(regionId, worldId);
+                }, executorState.dbExec())
                 .thenApplyAsync(stored -> {
                     settle(lease, regionId);
                     ifInWorldGuard(regionId, worldId, "The lease of " + regionId + " ended", region -> {

@@ -269,6 +269,9 @@ permissions:
   realty.command.unset.tenant.others:
     description: Allows using /realty unset tenant on regions you do not hold
     default: op
+  realty.command.sync:
+    description: Allows using /realty sync
+    default: op
   realty.command.reload:
     description: Allows using /realty reload
     default: op

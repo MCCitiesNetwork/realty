@@ -33,6 +33,10 @@ public final class MessageKeys {
     public static final String PARTY_AMBIGUOUS_NAME = "party.ambiguous-name";
     public static final String PARTY_NOT_FOUND = "party.not-found";
     public static final String PARTY_INVALID_ID = "party.invalid-id";
+    public static final String SYNC_STARTED = "sync.started";
+    public static final String SYNC_FINISHED = "sync.finished";
+    public static final String SYNC_PROBLEM = "sync.problem";
+
     public static final String ACCESS_UNKNOWN_ROLE = "access.unknown-role";
     public static final String ACCESS_ROLE_NEEDS_PREFIX = "access.role-needs-prefix";
     public static final String ACCESS_BUSINESS_REQUIRED = "access.business-required";

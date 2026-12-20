@@ -228,6 +228,7 @@ class RealtyPaperApiImplTest {
                 "Auction Bid Payment (final): " + REGION_ID, BUYER_ID);
         order.verify(realtyApi).finalizeBidPurchase(REGION_ID, WORLD_ID, BUYER);
         Assertions.assertTrue(protectedRegion.getOwners().contains(BUYER_ID));
+        verify(realtyApi).clearPlotAccess(REGION_ID, WORLD_ID);
     }
 
     @Test
@@ -260,7 +261,7 @@ class RealtyPaperApiImplTest {
         lenient().when(treasury.getAuthorizers(org.mockito.ArgumentMatchers.anyInt())).thenReturn(List.of());
         ActorContexts actorContexts = new ActorContexts(treasury, null,
                 new AtomicReference<>(new Settings(null, null, null, null, new SimpleDateFormat("yyyy"),
-                        0, 0, 0, 0, List.of(), null, 0, 0, 0, 0, AccountManagers.MEMBERS)),
+                        0, 0, 0, 0, List.of(), null, 0, 0, 0, 0, AccountManagers.MEMBERS, 300)),
                 realtyApi);
         api = new RealtyPaperApiImpl(server, realtyApi, economyProvider, executorState, database,
                 regionProfileService, signTextApplicator, signCache, () -> 604800, () -> MIN_VOLUME,
@@ -437,6 +438,7 @@ class RealtyPaperApiImplTest {
             Assertions.assertEquals(500.0, insufficient.balance());
             // Handed the reservation itself, so it can put back everything that was taken.
             verify(realtyApi).rollbackBuy(REGION_ID, WORLD_ID, BUYER, RESERVED);
+            verify(realtyApi, never()).clearPlotAccess(any(), any());
         }
 
         @Test
@@ -455,6 +457,7 @@ class RealtyPaperApiImplTest {
             Assertions.assertInstanceOf(RealtyPaperApi.BuyResult.PaymentFailed.class, result);
             // Handed the reservation itself, so it can put back everything that was taken.
             verify(realtyApi).rollbackBuy(REGION_ID, WORLD_ID, BUYER, RESERVED);
+            verify(realtyApi, never()).clearPlotAccess(any(), any());
         }
 
         @Test
@@ -486,6 +489,7 @@ class RealtyPaperApiImplTest {
             verify(signTextApplicator).updateLoadedSigns(eq(world), eq(REGION_ID),
                     eq(RegionState.SOLD), any());
             verify(realtyApi, never()).rollbackBuy(any(), any(), any(), any());
+            verify(realtyApi).clearPlotAccess(REGION_ID, WORLD_ID);
         }
 
         @Test
@@ -588,7 +592,7 @@ class RealtyPaperApiImplTest {
                     new ActorContexts(treasury, null,
                             new AtomicReference<>(new Settings(null, null, null, null,
                                     new SimpleDateFormat("yyyy"), 0, 0, 0, 0, List.of(), null,
-                                    0, 0, 0, 0, AccountManagers.MEMBERS)),
+                                    0, 0, 0, 0, AccountManagers.MEMBERS, 300)),
                             realtyApi), new TitleOwners(treasury), events, holding, settlement, regionRemoval,
                     regionContainer, regionRename, regionRedefine, captureRegistry, captureCooldown, LOG);
         }
@@ -826,6 +830,7 @@ class RealtyPaperApiImplTest {
             Assertions.assertInstanceOf(RealtyPaperApi.RentResult.PaymentFailed.class, result);
             verify(realtyApi).rollbackRent(REGION_ID, WORLD_ID, TENANT_ID, LET);
             Assertions.assertFalse(protectedRegion.getOwners().contains(TENANT_ID));
+            verify(realtyApi, never()).clearPlotAccess(any(), any());
         }
 
         @Test
@@ -844,6 +849,7 @@ class RealtyPaperApiImplTest {
             Assertions.assertInstanceOf(RealtyPaperApi.RentResult.Success.class, result);
             Assertions.assertTrue(protectedRegion.getOwners().contains(TENANT_ID));
             verify(regionProfileService).applyFlags(eq(wgRegion), eq(RegionState.LEASED), any());
+            verify(realtyApi).clearPlotAccess(REGION_ID, WORLD_ID);
         }
 
         @Test
@@ -941,6 +947,7 @@ class RealtyPaperApiImplTest {
             Assertions.assertEquals(0, protectedRegion.getOwners().size());
             Assertions.assertEquals(0, protectedRegion.getMembers().size());
             verify(regionProfileService).applyFlags(eq(wgRegion), eq(RegionState.FOR_LEASE), any());
+            verify(realtyApi).clearPlotAccess(REGION_ID, WORLD_ID);
         }
 
         @Test
@@ -963,6 +970,7 @@ class RealtyPaperApiImplTest {
             verify(realtyApi, never()).rentRegion(any(), any(), any());
             Assertions.assertTrue(protectedRegion.getOwners().contains(TENANT_ID),
                     "the tenancy goes on, so the tenant keeps the region");
+            verify(realtyApi, never()).clearPlotAccess(any(), any());
         }
 
         @Test
@@ -1380,6 +1388,7 @@ class RealtyPaperApiImplTest {
                     RealtyPaperApi.SetTitleHolderResult.Success.class, result);
             Assertions.assertTrue(protectedRegion.getOwners().contains(BUYER_ID));
             verify(regionProfileService).applyFlags(eq(wgRegion), eq(RegionState.SOLD), any());
+            verify(realtyApi).clearPlotAccess(REGION_ID, WORLD_ID);
         }
 
         @Test
@@ -1461,6 +1470,7 @@ class RealtyPaperApiImplTest {
             Assertions.assertTrue(protectedRegion.getMembers().contains(member));
             verify(regionProfileService, never()).applyFlags(any(), any(), any());
             verify(signTextApplicator, never()).updateLoadedSigns(any(), any(), any(), any());
+            verify(realtyApi, never()).clearPlotAccess(any(), any());
         }
     }
 
@@ -1649,7 +1659,7 @@ class RealtyPaperApiImplTest {
                     new ActorContexts(treasury, null,
                             new AtomicReference<>(new Settings(null, null, null, null,
                                     new SimpleDateFormat("yyyy"), 0, 0, 0, 0, List.of(), null,
-                                    0, 0, 0, 0, AccountManagers.MEMBERS)),
+                                    0, 0, 0, 0, AccountManagers.MEMBERS, 300)),
                             realtyApi), new TitleOwners(treasury), events, holding, settlement, regionRemoval,
                     regionContainer, regionRename, regionRedefine, captureRegistry, captureCooldown, LOG);
             when(realtyApi.setPrice(REGION_ID, WORLD_ID, 5000.0, BUYER_CTX, true))
@@ -1795,6 +1805,7 @@ class RealtyPaperApiImplTest {
                     RealtyPaperApi.SetTenantResult.Success.class, result);
             Assertions.assertTrue(protectedRegion.getOwners().contains(TENANT_ID));
             verify(regionProfileService).applyFlags(eq(wgRegion), eq(RegionState.LEASED), any());
+            verify(realtyApi).clearPlotAccess(REGION_ID, WORLD_ID);
         }
 
         @Test
@@ -1815,6 +1826,7 @@ class RealtyPaperApiImplTest {
             Assertions.assertEquals(TENANT, success.previousTenant());
             Assertions.assertEquals(0, protectedRegion.getOwners().size());
             verify(regionProfileService).applyFlags(eq(wgRegion), eq(RegionState.FOR_LEASE), any());
+            verify(realtyApi).clearPlotAccess(REGION_ID, WORLD_ID);
         }
 
         @Test
@@ -1878,6 +1890,7 @@ class RealtyPaperApiImplTest {
             Assertions.assertTrue(protectedRegion.getOwners().contains(TENANT_ID));
             verify(regionProfileService, never()).applyFlags(any(), any(), any());
             verify(signTextApplicator, never()).updateLoadedSigns(any(), any(), any(), any());
+            verify(realtyApi, never()).clearPlotAccess(any(), any());
         }
 
         @Test
@@ -1928,6 +1941,7 @@ class RealtyPaperApiImplTest {
             Assertions.assertEquals(0, protectedRegion.getMembers().size());
             verify(regionProfileService).applyFlags(wgRegion, RegionState.FOR_LEASE, stored);
             verify(signTextApplicator).updateLoadedSigns(world, REGION_ID, RegionState.FOR_LEASE, stored);
+            verify(realtyApi).clearPlotAccess(REGION_ID, WORLD_ID);
         }
 
         @Test
@@ -1960,6 +1974,7 @@ class RealtyPaperApiImplTest {
                     RealtyPaperApi.SetLandlordResult.Occupied.class, result);
             Assertions.assertEquals(REGION_ID, occupied.regionId());
             Assertions.assertTrue(protectedRegion.getMembers().contains(member));
+            verify(realtyApi, never()).clearPlotAccess(any(), any());
         }
 
         @Test
@@ -2392,7 +2407,7 @@ class RealtyPaperApiImplTest {
                     new ActorContexts(treasury, null,
                             new AtomicReference<>(new Settings(null, null, null, null,
                                     new SimpleDateFormat("yyyy"), 0, 0, 0, 0, List.of(), null,
-                                    0, 0, 0, 0, AccountManagers.MEMBERS)),
+                                    0, 0, 0, 0, AccountManagers.MEMBERS, 300)),
                             realtyApi), new TitleOwners(treasury),
                     events, none, new SaleSettlement(economyProvider, realtyApi, none, events, LOG), regionRemoval,
                     regionContainer, regionRename, regionRedefine, captureRegistry, captureCooldown, LOG);
@@ -4423,6 +4438,7 @@ class RealtyPaperApiImplTest {
             // Only the tenant stops owning it; an owner the lease did not add stays.
             Assertions.assertTrue(protectedRegion.getOwners().contains(LANDLORD_ID));
             Assertions.assertFalse(protectedRegion.getOwners().contains(TENANT_ID));
+            verify(realtyApi).clearPlotAccess(REGION_ID, WORLD_ID);
         }
 
         @Test
@@ -4442,6 +4458,7 @@ class RealtyPaperApiImplTest {
             Assertions.assertEquals(0, protectedRegion.getMembers().size());
             Assertions.assertTrue(protectedRegion.getOwners().contains(LANDLORD_ID));
             Assertions.assertFalse(protectedRegion.getOwners().contains(TENANT_ID));
+            verify(realtyApi).clearPlotAccess(REGION_ID, WORLD_ID);
         }
 
         @Test

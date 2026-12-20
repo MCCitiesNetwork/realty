@@ -7,6 +7,8 @@ import com.minecraftcitiesnetwork.pluginInfrastructure.modules.ModuleLoader;
 import com.minecraftcitiesnetwork.pluginInfrastructure.util.DateFormatter;
 import com.sk89q.worldguard.WorldGuard;
 import com.sk89q.worldguard.protection.regions.RegionContainer;
+import io.github.md5sha256.realty.access.AccessSources;
+import io.github.md5sha256.realty.access.PlotAccessSync;
 import io.github.md5sha256.realty.access.TitleOwners;
 import io.github.md5sha256.realty.api.ChunkSignBatcher;
 import io.github.md5sha256.realty.api.CurrencyFormatter;
@@ -71,6 +73,7 @@ import io.github.md5sha256.realty.command.SetCommandGroup;
 import io.github.md5sha256.realty.command.SignCommand;
 import io.github.md5sha256.realty.command.SubregionCommandGroup;
 import io.github.md5sha256.realty.command.SubregionDialog;
+import io.github.md5sha256.realty.command.SyncCommand;
 import io.github.md5sha256.realty.command.TagCommandGroup;
 import io.github.md5sha256.realty.command.TeleportCommand;
 import io.github.md5sha256.realty.command.TerminateCommand;
@@ -89,6 +92,7 @@ import io.github.md5sha256.realty.database.RealtyBackendImpl;
 import io.github.md5sha256.realty.database.SqlSessionWrapper;
 import io.github.md5sha256.realty.database.maria.MariaDatabase;
 import io.github.md5sha256.realty.economy.BusinessFirmLookup;
+import io.github.md5sha256.realty.economy.BusinessFirmStaff;
 import io.github.md5sha256.realty.economy.EconomyProvider;
 import io.github.md5sha256.realty.economy.FirmLookupRegisteredListener;
 import io.github.md5sha256.realty.economy.HoldingAccount;
@@ -109,6 +113,7 @@ import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.notify.PartyRecipients;
 import io.github.md5sha256.realty.party.FirmLookup;
+import io.github.md5sha256.realty.party.FirmStaff;
 import io.github.md5sha256.realty.party.PartyResolver;
 import io.github.md5sha256.realty.schematic.CaptureCooldown;
 import io.github.md5sha256.realty.schematic.CaptureRegistry;
@@ -143,6 +148,7 @@ import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitScheduler;
+import org.bukkit.scheduler.BukkitTask;
 import org.incendo.cloud.Command;
 import org.incendo.cloud.execution.ExecutionCoordinator;
 import org.incendo.cloud.paper.PaperCommandManager;
@@ -231,6 +237,12 @@ public final class Realty extends JavaPlugin {
     private Database database;
     private SignTextApplicator signTextApplicator;
     private RealtyPaperApiImpl paperApi;
+    /** Reads a firm's staff; {@link FirmStaff#NONE} without Treasury. */
+    private FirmStaff firmStaff;
+    private TitleOwners titleOwners;
+    private PlotAccessSync plotAccessSync;
+    /** Starts {@link #plotAccessSync} every {@code plot-access-sync-seconds}. Guarded by {@code this}. */
+    private @Nullable BukkitTask plotAccessTimer;
     private RealtyEventDispatch eventDispatch;
     private ModuleLifecycleManager<Realty> moduleManager;
     private boolean failedLoad = false;
@@ -431,6 +443,8 @@ public final class Realty extends JavaPlugin {
         RegionContainer regionContainer = WorldGuard.getInstance().getPlatform().getRegionContainer();
         WorldGuardRegionRemoval worldGuardRegionRemoval = new WorldGuardRegionRemoval(
                 regionContainer, this.regionProfileService, getLogger());
+        this.titleOwners = new TitleOwners(this.treasury);
+        this.firmStaff = this.treasury != null ? new BusinessFirmStaff(getServer()) : FirmStaff.NONE;
         this.paperApi = new RealtyPaperApiImpl(
                 getServer(), this.logic, economyProvider, this.executorState, this.database,
                 this.regionProfileService, this.signTextApplicator, this.signCache,
@@ -438,12 +452,17 @@ public final class Realty extends JavaPlugin {
                 () -> this.settings.get().subregionMinVolume(), safeLocationFinder,
                 this.playerNameService,
                 new TreasuryAccountNameService(this.treasury, this.executorState.dbExec()),
-                this.actorContexts, new TitleOwners(this.treasury), this.eventDispatch, this.holdingAccount, this.settlement,
+                this.actorContexts, this.titleOwners, this.eventDispatch, this.holdingAccount, this.settlement,
                 worldGuardRegionRemoval,
                 regionContainer,
                 new WorldGuardRegionRename(regionContainer, getLogger()),
                 new WorldGuardRegionRedefine(regionContainer, getLogger()),
                 this.captureRegistry, this.captureCooldown, getLogger());
+        this.plotAccessSync = new PlotAccessSync(this.logic,
+                () -> new AccessSources(this.titleOwners, this.firmStaff),
+                (worldId, regionId) -> WorldGuardRegionResolver.resolve(getServer(), worldId, regionId),
+                this.paperApi, this.executorState.dbExec(), this.executorState.mainThreadExec(),
+                () -> this.settings.get().profileReapplyPerTick(), getLogger());
         reportStuckSalePayments();
         this.moduleManager = new ModuleLifecycleManager<>(this,
                 new ModuleLoader(getDataFolder().toPath().resolve("modules")),
@@ -883,6 +902,25 @@ public final class Realty extends JavaPlugin {
     private void onFirstTick() {
         this.firstTickRan = true;
         reresolveParties();
+        // Not before now: Business enables after Realty.
+        syncPlotAccess();
+        restartPlotAccessTimer();
+    }
+
+    private void syncPlotAccess() {
+        this.plotAccessSync.run().exceptionally(ex -> {
+            getLogger().log(Level.WARNING, "Could not sync who may build on each plot; it will be tried again", ex);
+            return null;
+        });
+    }
+
+    /** Starts the timer, or restarts it when the interval may have changed. */
+    private synchronized void restartPlotAccessTimer() {
+        if (this.plotAccessTimer != null) {
+            this.plotAccessTimer.cancel();
+        }
+        long ticks = Tick.tick().fromDuration(Duration.ofSeconds(this.settings.get().plotAccessSyncSeconds()));
+        this.plotAccessTimer = getServer().getScheduler().runTaskTimer(this, this::syncPlotAccess, ticks, ticks);
     }
 
     /**
@@ -1041,6 +1079,7 @@ public final class Realty extends JavaPlugin {
         this.taxSettings.set(loadTaxSettings());
         this.feeSettings.set(loadFeeSettings());
         reresolveParties();
+        restartPlotAccessTimer();
         reloadMessages();
         warnOrphanedTags();
         reloadModules();
@@ -1236,6 +1275,7 @@ public final class Realty extends JavaPlugin {
                         executorState, messageContainer, this.eventDispatch, this.partyNames),
                 new UnsetCommandGroup(paperApi, messageContainer, setRouter),
                 new ModuleCommandGroup(this.moduleManager, executorState, messageContainer),
+                new SyncCommand(this.plotAccessSync, messageContainer),
                 new ReloadCommand(executorState, () -> {
                     performReload();
                     return null;
