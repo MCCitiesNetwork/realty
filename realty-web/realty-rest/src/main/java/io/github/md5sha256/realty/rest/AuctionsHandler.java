@@ -69,9 +69,7 @@ final class AuctionsHandler {
         Set<UUID> worldIds = new HashSet<>();
         for (ActiveAuctionRow row : rows) {
             parties.add(Party.personal(row.auctioneerId()));
-            if (row.highestBidderId() != null) {
-                parties.add(Party.personal(row.highestBidderId()));
-            }
+            parties.add(row.highestBidder());
             worldIds.add(row.worldId());
         }
         PartyNames.Resolved names = PartyNames.resolve(this.moduleClient, parties);
@@ -118,19 +116,18 @@ final class AuctionsHandler {
 
     /**
      * The three highest-bid columns are null together, for an auction nobody has bid
-     * on. All three are tested rather than just the id so the record below cannot be
-     * built from a half-populated row.
+     * on. The price says whether there is a bid; one without a bidder or a time is a
+     * broken row, and fails rather than showing the auction as having no bid.
      */
     private static @Nullable AuctionsResponse.Bid toBid(@NotNull ActiveAuctionRow row,
                                                         @NotNull PartyNames.Resolved names) {
-        if (row.highestBidderId() == null || row.highestBidPrice() == null
-                || row.highestBidTime() == null) {
+        if (row.highestBidPrice() == null) {
             return null;
         }
         return new AuctionsResponse.Bid(
-                Objects.requireNonNull(names.ref(row.highestBidderId())),
+                Objects.requireNonNull(names.ref(row.highestBidder())),
                 row.highestBidPrice(),
-                IsoDates.format(row.highestBidTime()));
+                IsoDates.format(Objects.requireNonNull(row.highestBidTime())));
     }
 
     private static int totalPages(int totalCount, int pageSize) {

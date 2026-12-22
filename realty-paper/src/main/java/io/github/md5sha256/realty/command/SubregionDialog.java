@@ -3,6 +3,7 @@ package io.github.md5sha256.realty.command;
 import com.sk89q.worldedit.bukkit.BukkitAdapter;
 import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldguard.WorldGuard;
+import com.sk89q.worldguard.bukkit.WorldGuardPlugin;
 import com.sk89q.worldguard.protection.managers.RegionManager;
 import com.sk89q.worldguard.protection.regions.ProtectedRegion;
 import io.github.md5sha256.realty.api.CurrencyFormatter;
@@ -23,6 +24,7 @@ import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.settings.ConfigRegionTag;
 import io.github.md5sha256.realty.settings.RealtyTags;
 import io.github.md5sha256.realty.settings.Settings;
+import io.github.md5sha256.realty.util.PartyNames;
 import io.github.md5sha256.realty.wand.SubregionWandManager;
 import io.github.md5sha256.realty.wand.WandSelection;
 import io.papermc.paper.dialog.Dialog;
@@ -49,6 +51,8 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -95,6 +99,7 @@ public final class SubregionDialog {
     private final ActorContexts actors;
     private final RegionRights rights;
     private final RedefineReplies replies;
+    private final PartyNames partyNames;
     private final ConcurrentHashMap<UUID, SubregionState> playerStates = new ConcurrentHashMap<>();
 
     public SubregionDialog(@NotNull RealtyPaperApi api,
@@ -106,11 +111,13 @@ public final class SubregionDialog {
                            @NotNull MessageContainer messages,
                            @NotNull ActorContexts actors,
                            @NotNull RegionRights rights,
-                           @NotNull RedefineReplies replies) {
+                           @NotNull RedefineReplies replies,
+                           @NotNull PartyNames partyNames) {
         this.api = api;
         this.actors = actors;
         this.rights = rights;
         this.replies = replies;
+        this.partyNames = partyNames;
         this.executorState = executorState;
         this.database = database;
         this.wandManager = wandManager;
@@ -173,8 +180,10 @@ public final class SubregionDialog {
             CompletableFuture<List<String>> tags = blacklist.isEmpty()
                     ? CompletableFuture.completedFuture(List.of())
                     : api.getTagIdsByRegion(id, worldId);
-            CompletableFuture<Boolean> runs = rights.may(player, new WorldGuardRegion(candidate, world),
-                    candidate.getOwners().contains(player.getUniqueId()), RegionRights.Tier.MANAGE);
+            WorldGuardRegion parent = new WorldGuardRegion(candidate, world);
+            CompletableFuture<Boolean> runs = rights.may(player, parent,
+                    RegionRights.Owns.of(parent, WorldGuardPlugin.inst().wrapPlayer(player)),
+                    RegionRights.Tier.MANAGE);
             checks.add(freehold.thenCombine(tags, (contract, tagList) -> {
                 boolean blacklisted = false;
                 for (String tag : tagList) {
@@ -183,8 +192,10 @@ public final class SubregionDialog {
                         break;
                     }
                 }
-                return new CandidateCheck(id, contract, blacklisted, false);
-            }).thenCombine(runs, CandidateCheck::withRuns));
+                return new CandidateCheck(id, contract, blacklisted, false, null);
+            }).thenCombineAsync(runs,
+                    (check, playerRuns) -> check.decided(playerRuns, player.getUniqueId(), partyNames),
+                    executorState.dbExec()));
         }
 
         CompletableFuture.allOf(checks.toArray(new CompletableFuture[0]))
@@ -213,8 +224,7 @@ public final class SubregionDialog {
                         anyFreehold = true;
                         if (!result.blacklisted()) {
                             state.parentCandidates.add(result.id());
-                            state.landlords.put(result.id(), landlordOf(result.freehold().titleHolderParty(),
-                                    player.getUniqueId(), result.runs()));
+                            state.landlords.put(result.id(), result.landlord());
                         }
                     }
                     if (!anyRun) {
@@ -255,6 +265,25 @@ public final class SubregionDialog {
      */
     static @NotNull Party landlordOf(@Nullable Party titleHolder, @NotNull UUID creator, boolean creatorRunsPlot) {
         return titleHolder != null && creatorRunsPlot ? titleHolder : Party.personal(creator);
+    }
+
+    /**
+     * A subregion's landlord and the name to show for it.
+     *
+     * @param parentTitleHolder who held the parent's title when the landlord was decided
+     */
+    record Landlord(@NotNull Party party, @NotNull String name, @Nullable Party parentTitleHolder) {}
+
+    /** One line when every possible parent gives the same landlord; otherwise a line for each parent. */
+    static @NotNull String landlordText(@NotNull Map<String, Landlord> landlords) {
+        Set<String> names = new LinkedHashSet<>();
+        landlords.values().forEach(landlord -> names.add(landlord.name()));
+        if (names.size() == 1) {
+            return "Landlord: " + names.iterator().next();
+        }
+        List<String> lines = new ArrayList<>();
+        landlords.forEach((parentId, landlord) -> lines.add("Landlord in " + parentId + ": " + landlord.name()));
+        return String.join("\n", lines);
     }
 
     /**
@@ -515,7 +544,7 @@ public final class SubregionDialog {
         if (state.error != null) {
             body.add(DialogBody.plainMessage(state.error.colorIfAbsent(NamedTextColor.RED)));
         }
-        body.add(DialogBody.plainMessage(Component.text("Landlord: " + player.getName())));
+        body.add(DialogBody.plainMessage(Component.text(landlordText(state.landlords))));
         // The error is a one-shot for this reopen; don't keep it around for Back/Done navigation.
         state.error = null;
 
@@ -583,7 +612,8 @@ public final class SubregionDialog {
                 .append(Component.text("Renting out "))
                 .append(Component.text(state.name, NamedTextColor.AQUA))
                 .build()));
-        body.add(DialogBody.plainMessage(Component.text("Landlord: " + player.getName())));
+        body.add(DialogBody.plainMessage(Component.text(
+                "Landlord: " + state.landlords.get(state.parentId).name())));
         body.add(DialogBody.plainMessage(Component.text()
                 .append(Component.text("Price: "))
                 .append(Component.text(CurrencyFormatter.format(price), NamedTextColor.GREEN))
@@ -649,8 +679,9 @@ public final class SubregionDialog {
         int maxRenewals = resolveMaxRenewals(state);
         String name = state.name;
 
-        api.quickCreateSubregion(parentRegion, name, state.selection, price, durationSeconds,
-                        maxRenewals, state.landlords.get(state.parentId))
+        Landlord landlord = state.landlords.get(state.parentId);
+        api.quickCreateSubregion(parentRegion, name, state.selection, price, durationSeconds, maxRenewals,
+                        landlord.party(), current -> Objects.equals(current, landlord.parentTitleHolder()))
                 .thenAccept(result -> {
                     switch (result) {
                         case RealtyPaperApi.QuickCreateSubregionResult.Success s -> {
@@ -667,6 +698,9 @@ public final class SubregionDialog {
                         case RealtyPaperApi.QuickCreateSubregionResult.RegionExists re ->
                                 player.sendMessage(messages.messageFor(MessageKeys.SUBREGION_REGION_EXISTS,
                                         Placeholder.unparsed("region", re.regionId())));
+                        case RealtyPaperApi.QuickCreateSubregionResult.ParentTitleChanged changed ->
+                                player.sendMessage(messages.messageFor(MessageKeys.SUBREGION_PARENT_TITLE_CHANGED,
+                                        Placeholder.unparsed("region", changed.parentId())));
                         case RealtyPaperApi.QuickCreateSubregionResult.Error error ->
                                 player.sendMessage(messages.messageFor(MessageKeys.SUBREGION_CREATE_ERROR,
                                         Placeholder.unparsed("error", error.message())));
@@ -857,9 +891,16 @@ public final class SubregionDialog {
      * dialog explain exactly why no parent was usable.
      */
     private record CandidateCheck(@NotNull String id, @Nullable FreeholdContractEntity freehold,
-                                  boolean blacklisted, boolean runs) {
-        private @NotNull CandidateCheck withRuns(boolean playerRuns) {
-            return new CandidateCheck(id, freehold, blacklisted, playerRuns);
+                                  boolean blacklisted, boolean runs, @Nullable Landlord landlord) {
+        /** Adds whether the player runs the plot, and so who the landlord is. May read Treasury for a name. */
+        private @NotNull CandidateCheck decided(boolean playerRuns, @NotNull UUID player, @NotNull PartyNames names) {
+            if (freehold == null) {
+                return new CandidateCheck(id, null, blacklisted, playerRuns, null);
+            }
+            Party titleHolder = freehold.titleHolderParty();
+            Party party = landlordOf(titleHolder, player, playerRuns);
+            return new CandidateCheck(id, freehold, blacklisted, playerRuns,
+                    new Landlord(party, names.display(party), titleHolder));
         }
     }
 }

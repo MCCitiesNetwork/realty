@@ -535,6 +535,7 @@ public final class MessageKeys {
     public static final String SUBREGION_REGION_EXISTS = "subregion.region-exists";
     public static final String SUBREGION_INVALID_NAME = "subregion.invalid-name";
     public static final String SUBREGION_NO_FREEHOLD = "subregion.no-freehold";
+    public static final String SUBREGION_PARENT_TITLE_CHANGED = "subregion.parent-title-changed";
     public static final String SUBREGION_NOT_TITLEHOLDER = "subregion.not-titleholder";
     public static final String SUBREGION_EXCEEDS_BOUNDS = "subregion.exceeds-bounds";
     public static final String SUBREGION_OVERLAPS_SIBLING = "subregion.overlaps-sibling";

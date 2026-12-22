@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.command;
 
+import com.sk89q.worldguard.bukkit.WorldGuardPlugin;
 import io.github.md5sha256.realty.api.ExecutorState;
 import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.api.RealtyPaperApi;
@@ -68,8 +69,8 @@ public record AgentInviteWithdrawCommand(@NotNull Server server,
         }
         String regionId = region.region().getId();
         String inviteeName = partyNames.display(inviteeId);
-        boolean ownsInWorldGuard = region.region().getOwners().contains(player.getUniqueId());
-        rights.may(player, region, ownsInWorldGuard, RegionRights.Tier.DISPOSE).thenAcceptAsync(may -> {
+        RegionRights.Owns owns = RegionRights.Owns.of(region, WorldGuardPlugin.inst().wrapPlayer(player));
+        rights.may(player, region, owns, RegionRights.Tier.DISPOSE).thenAcceptAsync(may -> {
             if (!may) {
                 sender.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_WITHDRAW_NOT_FOUND,
                         Placeholder.unparsed("player", inviteeName),

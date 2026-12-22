@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.command;
 
+import com.sk89q.worldguard.bukkit.WorldGuardPlugin;
 import io.github.md5sha256.realty.api.ActorContext;
 import io.github.md5sha256.realty.api.ExecutorState;
 import io.github.md5sha256.realty.api.RealtyBackend;
@@ -25,11 +26,11 @@ import org.incendo.cloud.Command;
 import org.incendo.cloud.context.CommandContext;
 import org.incendo.cloud.paper.util.sender.Source;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.function.Function;
 
 /**
  * Handles {@code /realty agent invite <player> <region>}.
@@ -74,14 +75,19 @@ public record AgentInviteCommand(@NotNull Server server,
             return;
         }
         String regionId = region.region().getId();
-        boolean ownsInWorldGuard = region.region().getOwners().contains(player.getUniqueId());
-        rights.may(player, region, ownsInWorldGuard, RegionRights.Tier.DISPOSE).thenAcceptAsync(may -> {
-            if (!may) {
+        RegionRights.Owns owns = RegionRights.Owns.of(region, WorldGuardPlugin.inst().wrapPlayer(player));
+        Player onlineInvitee = server.getPlayer(inviteeId);
+        OfflinePlayer invitee = onlineInvitee != null ? onlineInvitee : server.getOfflinePlayer(inviteeId);
+        CompletableFuture.supplyAsync(() -> {
+            RegionRights.Decision inviter = rights.decide(player, false, region, owns, RegionRights.Tier.DISPOSE);
+            return new Checked(inviter, inviter.may() ? actors.forRegion(invitee, false, region) : null);
+        }, executorState.dbExec()).thenAcceptAsync(checked -> {
+            if (!checked.inviter().may()) {
                 sender.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_NOT_TITLEHOLDER,
                         Placeholder.unparsed("region", regionId)));
                 return;
             }
-            invite(player, region, inviteeId);
+            invite(player, region, inviteeId, checked.inviter().actor(), checked.invitee());
         }, executorState.mainThreadExec()).exceptionally(ex -> {
             Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
             sender.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_ERROR,
@@ -90,7 +96,11 @@ public record AgentInviteCommand(@NotNull Server server,
         });
     }
 
-    private void invite(@NotNull Player player, @NotNull WorldGuardRegion region, @NotNull UUID inviteeId) {
+    /** @param invitee {@code null} when the inviter was refused */
+    private record Checked(@NotNull RegionRights.Decision inviter, @Nullable ActorContext invitee) {}
+
+    private void invite(@NotNull Player player, @NotNull WorldGuardRegion region, @NotNull UUID inviteeId,
+                        @NotNull ActorContext inviter, @NotNull ActorContext invited) {
         String regionId = region.region().getId();
         UUID worldId = region.world().getUID();
         String inviteeName = partyNames.display(inviteeId);
@@ -102,15 +112,7 @@ public record AgentInviteCommand(@NotNull Server server,
         Player onlineInvitee = server.getPlayer(inviteeId);
         boolean bypassConflict = onlineInvitee != null
                 && onlineInvitee.hasPermission("realty.bypass.conflict-of-interest");
-        OfflinePlayer invitee = onlineInvitee != null ? onlineInvitee : server.getOfflinePlayer(inviteeId);
-        CompletableFuture<ActorContext> inviterContext = CompletableFuture.supplyAsync(
-                () -> actors.forRegion(player, false, region), executorState.dbExec());
-        CompletableFuture<ActorContext> inviteeContext = CompletableFuture.supplyAsync(
-                () -> actors.forRegion(invitee, false, region), executorState.dbExec());
-        inviterContext.thenCombineAsync(inviteeContext, (inviter, invited) -> api.inviteAgent(regionId, worldId,
-                        inviter, invited, bypassConflict), executorState.mainThreadExec())
-                .thenCompose(Function.identity())
-                .thenAccept(result -> {
+        api.inviteAgent(regionId, worldId, inviter, invited, bypassConflict).thenAccept(result -> {
             switch (result) {
                 case RealtyBackend.InviteAgentResult.Success() -> {
                     player.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_SUCCESS,

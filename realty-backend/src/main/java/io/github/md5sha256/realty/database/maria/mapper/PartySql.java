@@ -59,7 +59,7 @@ final class PartySql {
                     + " LEFT JOIN GroupParty tgp ON tgp.partyId = fc.titleHolderPartyId"
                     + " LEFT JOIN AccountParty tga ON tga.partyId = tgp.accountPartyId ";
 
-    /** Only the player behind a sale's buyer; an account or group gives no row. */
+    /** The player behind a sale's buyer; an account or group gives no row, and is read by its party id. */
     static final String BUYER_PLAYER_JOIN_HISTORY =
             " LEFT JOIN PersonalParty bpp ON bpp.partyId = fh.buyerPartyId ";
 

@@ -14,6 +14,7 @@ import io.github.md5sha256.realty.party.PartyResolver;
 import io.github.md5sha256.realty.party.PartyResolver.Resolution.Resolved;
 import io.github.md5sha256.realty.party.PartyType;
 import io.github.md5sha256.realty.settings.DefaultParties;
+import io.github.md5sha256.realty.util.PartyNames;
 import net.kyori.adventure.text.Component;
 import org.bukkit.command.CommandSender;
 import org.junit.jupiter.api.Assertions;
@@ -22,6 +23,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mockito;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
@@ -100,6 +102,28 @@ class PartyArgumentsTest {
         AtomicReference<Resolved> found = new AtomicReference<>();
         PartyArguments.resolveNamedThen(resolver, noMainThread, messages, sender, "Interior", PartyType.ALL, found::set);
         Assertions.assertEquals(GOV_SECURITY_FOUND, found.get());
+    }
+
+    /** An account's name can come from Treasury, which is a database read. */
+    @Test
+    void resolveDisplayedThen_readsTheNameBeforeTheMainThread() {
+        Mockito.when(resolver.resolve(new PartyName.Bare("Interior"), PartyType.ALL, null))
+                .thenReturn(GOV_SECURITY_FOUND);
+        PartyNames names = Mockito.mock(PartyNames.class);
+        Mockito.when(names.display(GOV_SECURITY)).thenReturn("Interior (gov)");
+        List<Runnable> mainThread = new ArrayList<>();
+        AtomicReference<String> shown = new AtomicReference<>();
+        PartyArguments.resolveDisplayedThen(resolver, names, new ExecutorState(mainThread::add, DIRECT, DIRECT),
+                messages, sender, "Interior", PartyType.ALL, (party, name) -> {
+                    resolved.set(party);
+                    shown.set(name);
+                });
+        Mockito.verify(names).display(GOV_SECURITY);
+        Assertions.assertNull(resolved.get());
+
+        mainThread.forEach(Runnable::run);
+        Assertions.assertEquals(GOV_SECURITY, resolved.get());
+        Assertions.assertEquals("Interior (gov)", shown.get());
     }
 
     @Test

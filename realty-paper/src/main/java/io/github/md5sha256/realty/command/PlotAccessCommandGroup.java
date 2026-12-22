@@ -106,9 +106,8 @@ public record PlotAccessCommandGroup(@NotNull RegionRights rights,
         if (!(sender instanceof Player player) || sender.hasPermission(action.permission() + ".others")) {
             return CompletableFuture.completedFuture(true);
         }
-        // WorldGuard counts a player in an owner group as an owner, so ask it and not the list.
-        boolean ownsInWorldGuard = region.region().isOwner(WorldGuardPlugin.inst().wrapPlayer(player));
-        return rights.may(player, region, ownsInWorldGuard, RegionRights.Tier.MANAGE);
+        RegionRights.Owns owns = RegionRights.Owns.of(region, WorldGuardPlugin.inst().wrapPlayer(player));
+        return rights.may(player, region, owns, RegionRights.Tier.MANAGE);
     }
 
     private static @Nullable UUID playerId(@NotNull CommandSender sender) {
