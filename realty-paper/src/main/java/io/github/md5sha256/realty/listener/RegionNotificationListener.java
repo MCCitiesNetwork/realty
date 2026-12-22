@@ -37,6 +37,7 @@ import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.notify.PartyNotices;
 import io.github.md5sha256.realty.settings.Settings;
 import io.github.md5sha256.realty.util.PartyNames;
+import io.github.md5sha256.realty.util.RepeatLimit;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import org.bukkit.event.EventHandler;
@@ -44,6 +45,8 @@ import org.bukkit.event.Listener;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -58,20 +61,30 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public final class RegionNotificationListener implements Listener {
 
+    /** How many notices of offers made and withdrawn one offerer can cause for one holder's people in a window. */
+    static final int OFFER_NOTICE_LIMIT = 6;
+    static final Duration OFFER_NOTICE_WINDOW = Duration.ofMinutes(10);
+
+    private record Deal(@NotNull Party offerer, @NotNull Party titleHolder) {
+    }
+
     private final MessageContainer messages;
     private final PartyNames partyNames;
     private final PartyNotices notices;
     private final AtomicReference<Settings> settings;
+    private final RepeatLimit<Deal> offerNotices;
 
     /** @param settings read for the date format of a payment deadline */
     public RegionNotificationListener(@NotNull MessageContainer messages,
                                       @NotNull PartyNames partyNames,
                                       @NotNull PartyNotices notices,
-                                      @NotNull AtomicReference<Settings> settings) {
+                                      @NotNull AtomicReference<Settings> settings,
+                                      @NotNull Clock clock) {
         this.messages = messages;
         this.partyNames = partyNames;
         this.notices = notices;
         this.settings = settings;
+        this.offerNotices = new RepeatLimit<>(clock, OFFER_NOTICE_WINDOW, OFFER_NOTICE_LIMIT);
     }
 
     @EventHandler
@@ -197,6 +210,9 @@ public final class RegionNotificationListener implements Listener {
 
     @EventHandler
     public void onOfferPlaced(@NotNull OfferPlacedEvent event) {
+        if (isRepeated(event.getOfferer(), event.getTitleHolder())) {
+            return;
+        }
         notifyNaming(event.getTitleHolder(), event.getRegion(), MessageKeys.NOTIFICATION_OFFER_PLACED, event.getOfferer(),
                 Placeholder.unparsed("price", CurrencyFormatter.format(event.getPrice())),
                 Placeholder.unparsed("region", event.getRegionId()));
@@ -204,8 +220,21 @@ public final class RegionNotificationListener implements Listener {
 
     @EventHandler
     public void onOfferWithdrawn(@NotNull OfferWithdrawnEvent event) {
+        if (isRepeated(event.getOfferer(), event.getTitleHolder())) {
+            return;
+        }
         notifyNaming(event.getTitleHolder(), event.getRegion(), MessageKeys.NOTIFICATION_OFFER_WITHDRAWN, event.getOfferer(),
                 Placeholder.unparsed("region", event.getRegionId()));
+    }
+
+    /**
+     * Whether the offerer has caused enough notices for now. An offer costs nothing to make or withdraw,
+     * and each notice to an account or a group reaches everyone in it. The offers themselves all stand,
+     * and are in {@code /realty offer inbox}.
+     */
+    private boolean isRepeated(@NotNull Party offerer, @Nullable Party titleHolder) {
+        return titleHolder != null && !(titleHolder instanceof Party.Personal)
+                && !this.offerNotices.allow(new Deal(offerer, titleHolder));
     }
 
     /** Tells the offerer their offer was accepted, and what they owe, fees included, by when. */

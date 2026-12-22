@@ -23,6 +23,7 @@ import io.github.md5sha256.realty.api.event.OfferPaymentExpiredEvent;
 import io.github.md5sha256.realty.api.event.OfferPlacedEvent;
 import io.github.md5sha256.realty.api.event.OfferPurchaseCompletedEvent;
 import io.github.md5sha256.realty.api.event.OfferRejectedEvent;
+import io.github.md5sha256.realty.api.event.OfferWithdrawnEvent;
 import io.github.md5sha256.realty.api.event.RealtyNotificationEvent;
 import io.github.md5sha256.realty.api.event.RefundPaidEvent;
 import io.github.md5sha256.realty.api.event.RegionBoughtEvent;
@@ -93,6 +94,8 @@ class RegionNotificationListenerTest {
     private TreasuryApi treasury;
     private Permission vaultPermission;
     private Logger logger;
+    private final AtomicReference<Instant> now = new AtomicReference<>(Instant.EPOCH);
+    private final Clock clock = mock(Clock.class, call -> now.get());
     private RegionNotificationListener listener;
     private WorldGuardRegion region;
 
@@ -122,7 +125,7 @@ class RegionNotificationListenerTest {
         MessageContainer messages = ShippedMessages.load();
         return new RegionNotificationListener(messages, names,
                 new PartyNotices(events, new PartyRecipients(server, treasury, vaultPermission, settings), names, messages,
-                        new ExecutorState(Runnable::run, database, database), logger), settings);
+                        new ExecutorState(Runnable::run, database, database), logger), settings, clock);
     }
 
     @Test
@@ -154,6 +157,27 @@ class RegionNotificationListenerTest {
         for (RealtyNotificationEvent notice : notices(2)) {
             Assertions.assertTrue(noticeText(notice).endsWith("(for Acme (business))"), noticeText(notice));
         }
+    }
+
+    /** Making and withdrawing an offer is free, and each notice reaches everyone in the firm. */
+    @Test
+    void anOffererWhoRepeatsOffers_stopsReachingAFirmsPeople_untilTheWindowEnds() {
+        firmIsRunByBossAndPartner();
+        lenient().when(treasury.getAccountById(77))
+                .thenReturn(Account.builder().accountId(77).displayName("Acme").build());
+        Party tenant = Party.personal(TENANT);
+        for (int i = 0; i < 10; i++) {
+            listener.onOfferPlaced(new OfferPlacedEvent(region, tenant, TENANT, FIRM, 500));
+            listener.onOfferWithdrawn(new OfferWithdrawnEvent(region, tenant, FIRM));
+        }
+        notices(RegionNotificationListener.OFFER_NOTICE_LIMIT);
+
+        listener.onOfferPlaced(new OfferPlacedEvent(region, Party.account(78, AccountKind.BUSINESS), TENANT, FIRM, 500));
+        notices(RegionNotificationListener.OFFER_NOTICE_LIMIT + 1);
+
+        now.set(Instant.EPOCH.plus(RegionNotificationListener.OFFER_NOTICE_WINDOW));
+        listener.onOfferPlaced(new OfferPlacedEvent(region, tenant, TENANT, FIRM, 500));
+        notices(RegionNotificationListener.OFFER_NOTICE_LIMIT + 2);
     }
 
     @Test

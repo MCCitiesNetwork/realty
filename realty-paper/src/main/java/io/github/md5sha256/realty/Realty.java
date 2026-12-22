@@ -238,6 +238,8 @@ public final class Realty extends JavaPlugin {
     private PartyNames partyNames;
     private PartyRecipients partyRecipients;
     private PartyNotices partyNotices;
+    /** Looks up account names for the query-service module, apart from the database threads. */
+    private ExecutorService accountNameExecutor;
     private SquirrelIdUsernameResolver nameResolver;
     private PlayerNameService playerNameService;
     private ExecutorState executorState;
@@ -369,6 +371,7 @@ public final class Realty extends JavaPlugin {
                 .getMainThreadExecutor(this),
                 Executors.newFixedThreadPool(4, threadFactory),
                 Executors.newThreadPerTaskExecutor(threadFactory));
+        this.accountNameExecutor = TreasuryAccountNameService.newExecutor(threadFactory);
         try {
             this.nameResolver = new SquirrelIdUsernameResolver(
                     new File(getDataFolder(), "profiles.sqlite"),
@@ -466,7 +469,7 @@ public final class Realty extends JavaPlugin {
                 () -> this.settings.get().terminationNoticeSeconds(),
                 () -> this.settings.get().subregionMinVolume(), safeLocationFinder,
                 this.playerNameService,
-                new TreasuryAccountNameService(this.treasury, this.firmStaff, this.executorState.dbExec()),
+                new TreasuryAccountNameService(this.treasury, this.firmStaff, this.accountNameExecutor, Clock.systemUTC()),
                 this.actorContexts, this.titleOwners, this.eventDispatch, this.holdingAccount, this.settlement,
                 worldGuardRegionRemoval,
                 regionContainer,
@@ -543,6 +546,10 @@ public final class Realty extends JavaPlugin {
                 Thread.currentThread().interrupt();
                 ex.printStackTrace();
             }
+        }
+        if (this.accountNameExecutor != null) {
+            // Not waited for: it only reads names, through Treasury's and Business's own connections.
+            this.accountNameExecutor.shutdownNow();
         }
         if (this.database != null) {
             try {
@@ -1213,7 +1220,8 @@ public final class Realty extends JavaPlugin {
                 new SubregionWandListener(this, subregionWand, subregionWandManager,
                         messageContainer), this);
         pluginManager.registerEvents(
-                new RegionNotificationListener(messageContainer, this.partyNames, this.partyNotices, this.settings), this);
+                new RegionNotificationListener(messageContainer, this.partyNames, this.partyNotices, this.settings,
+                        Clock.systemUTC()), this);
 
         PartySuggestions partyNameSuggestions = new PartySuggestions(getServer(), this.treasury, this.firmLookup, this.logic,
                 executorState.dbExec(), Clock.systemUTC());

@@ -253,6 +253,13 @@ no WorldGuard lifecycle event to keep a projection correct); names go through
 - **Closed firms:** `FirmClosure` passes everything that names a disbanded firm's account to its
   proprietor, before each sync and each property tax run. A firm has closed when its account is
   archived **and** Business links it to no firm; archived alone moves nothing.
+- **Agents belong to a title:** every path that changes the titleholder goes through
+  `onTitleChanged`, which ends the agents, their invites and their fees.
+- **Names are untrusted:** anyone can name a firm after a player. A name without a prefix means a
+  player in `/realty add` and in answers to offers, and names are compared with `PartyName.same`,
+  never `equalsIgnoreCase`.
+- **Work that REST traffic can cause** does not run on `dbExec`, which players' commands share.
+  `TreasuryAccountNameService` has its own bounded executor and a short cache.
 - **Delete pattern:** Issue DELETE directly and check returned row count; no prior SELECT needed.
 - **Schematic capture:** `/realty schematic capture [region] [--force]` snapshots a region's
   blocks into a Sponge Schematic v3 `LONGBLOB`, one row per region (`RealtySchematic`;

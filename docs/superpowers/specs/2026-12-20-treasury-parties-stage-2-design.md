@@ -704,4 +704,9 @@ third to the last, the public members endpoint would publish a firm's staff.
 - **Staff can be seen in the game.** WorldGuard's `/rg info` lists a region's owners and members to
   anyone allowed to use it. Since any firm can be added to a plot, a plot's manager could add a firm
   to see who works there.
+- **A crash just after a title moves to a player can leave WorldGuard with the last holder's people.**
+  WorldGuard saves its regions every 30 seconds, so the change can be lost even once it was made. The
+  sync leaves a player's plot alone, as its owners may be edited by hand and it cannot tell a stale
+  list from an edited one, and setting the same titleholder again changes nothing. An admin puts it
+  right with WorldGuard's own commands. The REST API hides such a list unless the new holder was among the last holder's people.
 - **Business's headquarters setting is separate.** Owning a plot does not set a firm's HQ.
