@@ -27,6 +27,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.time.LocalDateTime;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -48,6 +50,7 @@ class PlotAccessResolverTest {
     private final RealtyBackend backend = Mockito.mock(RealtyBackend.class);
     private FirmStaff.Result staff = ACME_STAFF;
     private boolean businessRuns = true;
+    private final Map<UUID, String> playersKnownAs = new HashMap<>(Map.of(ANNA, "Anna"));
     private PlotAccessResolver resolver;
     private WorldGuardRegion region;
 
@@ -71,7 +74,7 @@ class PlotAccessResolverTest {
                 .thenReturn(TestAccounts.account(12, AccountType.BUSINESS, "Acme Corporate Account"));
         resolver = new PlotAccessResolver(new PartyResolver(server, treasury, backend, firms,
                 HoldingAccount.none("none")), firms, firmStaff, backend,
-                player -> player.equals(ANNA) ? "Anna" : player.toString(),
+                player -> playersKnownAs.getOrDefault(player, player.toString()),
                 accountId -> accountId == 7 ? "Interior" : "#" + accountId);
         World world = Mockito.mock(World.class);
         Mockito.when(world.getUID()).thenReturn(WORLD_ID);
@@ -115,7 +118,15 @@ class PlotAccessResolverTest {
     void aFirm_isAnEntryForEveryoneNamedAsBusinessNamesIt() {
         Assertions.assertEquals(new AccessTarget.Entry(ACME, "", "Acme"), toAdd("bus:acme"));
         Assertions.assertEquals(new AccessTarget.Entry(ACME, "", "Acme"), toAdd("bus:#12"));
-        Assertions.assertEquals(new AccessTarget.Entry(ACME, "", "Acme"), toAdd("Acme"));
+    }
+
+    /** A firm can take the name of a player who has been away for long. */
+    @Test
+    void aNameWithoutAPrefix_neverLetsInAFirm() {
+        AccessTarget.Refused refused = Assertions.assertInstanceOf(AccessTarget.Refused.class, toAdd("Acme"));
+
+        Assertions.assertEquals(MessageKeys.ACCESS_NAME_NEEDS_PREFIX, refused.refusal().messageKey());
+        Assertions.assertEquals(Map.of(PartyPlaceholders.EXAMPLE, "bus:Acme"), refused.refusal().placeholders());
     }
 
     @Test
@@ -137,7 +148,7 @@ class PlotAccessResolverTest {
         Assertions.assertEquals(new AccessTarget.Group("builders"), toAdd("grp:builders"));
         assertRefused(MessageKeys.PARTY_NOT_FOUND, toAdd("builders"));
         Mockito.when(backend.findGroupParty("builders")).thenReturn(Party.group("builders", 12, AccountKind.BUSINESS));
-        Assertions.assertEquals(new AccessTarget.Group("builders"), toAdd("builders"));
+        assertRefused(MessageKeys.ACCESS_NAME_NEEDS_PREFIX, toAdd("builders"));
     }
 
     @Test
@@ -238,5 +249,30 @@ class PlotAccessResolverTest {
 
         Assertions.assertEquals(new AccessTarget.Player(ANNA, "Anna"), toRemove("plr:anna"));
         Assertions.assertEquals(new AccessTarget.Player(ANNA, "Anna"), toRemove("Anna"));
+    }
+
+    /** Both are known as Anna: one of them has changed her name since. */
+    @Test
+    void removing_twoMembersOfOneName_isRefusedWithTheirIds() {
+        List<UUID> annas = List.of(ANNA, UUID.randomUUID());
+        playersKnownAs.put(annas.get(1), "ANNA");
+        AccessTarget.Refused refused = Assertions.assertInstanceOf(AccessTarget.Refused.class,
+                resolver.toRemove(name("plr:Anna"), region, new LinkedHashSet<>(annas), null));
+
+        Assertions.assertEquals(MessageKeys.PARTY_AMBIGUOUS_NAME, refused.refusal().messageKey());
+        Assertions.assertEquals("plr:" + annas.get(0) + ", plr:" + annas.get(1),
+                refused.refusal().placeholders().get(PartyPlaceholders.CHOICES));
+        Assertions.assertEquals(new AccessTarget.Player(annas.get(1), "ANNA"),
+                resolver.toRemove(name("plr:" + annas.get(1)), region, new LinkedHashSet<>(annas), null));
+    }
+
+    /** With a dotless i, which Java's own comparison takes for an i. */
+    @Test
+    void removing_doesNotTakeALookalikeName() {
+        staff = new FirmStaff.Result.Staff(3, false, STEVE, Map.of(), "K\u0131wi");
+        stored(entry(12, AccountKind.BUSINESS, ""));
+
+        assertRefused(MessageKeys.PARTY_UNKNOWN_ACCOUNT, toRemove("bus:Kiwi"));
+        Assertions.assertInstanceOf(AccessTarget.Entry.class, toRemove("bus:K\u0131WI"));
     }
 }

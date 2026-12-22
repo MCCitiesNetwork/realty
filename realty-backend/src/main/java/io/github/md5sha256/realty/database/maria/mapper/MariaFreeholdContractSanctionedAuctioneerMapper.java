@@ -87,4 +87,11 @@ public interface MariaFreeholdContractSanctionedAuctioneerMapper extends Freehol
             """)
     int deleteAllByRegion(@Param("worldGuardRegionId") @NotNull String worldGuardRegionId,
                           @Param("worldId") @NotNull UUID worldId);
+
+    @Override
+    @Delete("""
+            DELETE FROM FreeholdContractSanctionedAuctioneers
+            WHERE realtyRegionId = #{realtyRegionId}
+            """)
+    int deleteAllByRegionId(@Param("realtyRegionId") int realtyRegionId);
 }

@@ -169,7 +169,7 @@ public final class PlotAccessSync {
             this.lastProblems = problems;
         }
         fresh.forEach(problem -> this.logger.warning("Plot access: " + problem
-                + ". Nothing is changed on the plots that depend on it."));
+                + ". Where people could not be read, nobody is added or removed."));
     }
 
     private @NotNull CompletableFuture<SyncReport> syncAll() {

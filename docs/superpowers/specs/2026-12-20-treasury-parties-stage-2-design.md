@@ -89,6 +89,10 @@ auction. It gains one, on every freehold. `realty.command.auction.cancel.others`
 staff go on cancelling any auction. An operator who gave the existing node to staff who are not ops
 must give them the new one too.
 
+A player who acts for the titleholder, as member or authorizer, cannot be its agent: they would keep
+an agent's rights after leaving. When the title changes hands, the old titleholder's agents, their
+fees and the open invites end.
+
 Two existing rules are unchanged:
 
 - While a freehold has no titleholder, its authority acts for it, and any manager of the
@@ -105,7 +109,8 @@ now appear in that list so that they can build, so it no longer says who may man
 
 For a freehold with a titleholder they use `ActorContext` against the titleholder instead. For any
 other region (a leasehold, whose owner is its tenant, or a region with no contract) they keep the
-WorldGuard check. `ActorContexts.forRegion` adds the titleholder to its candidates. Building a
+WorldGuard check. A vacant leasehold has no tenant, so there only its landlord counts, and it keeps no
+WorldGuard owners of its own. A freehold without a titleholder is also run by its authority. `ActorContexts.forRegion` adds the titleholder to its candidates. Building a
 context does I/O, so these commands build it on the database executor and return to the main
 thread before touching WorldGuard.
 
@@ -114,8 +119,9 @@ ownership: they may offer a member a plot they cannot transfer, and the command 
 
 ### Receiving a title
 
-A non-admin may give a title to an account or group only if they manage it. Otherwise anyone could
-load a firm with plots it must pay tax on. Giving a title to a player needs no consent, as today.
+A non-admin may give a title to an account or group only if they are one of its authorizers, as for
+taking one away. Otherwise a plain member could load a firm with plots it must pay tax on, or move
+their own plot to a government account that pays none and go on managing it. Giving a title to a player needs no consent, as today.
 `transfer` and `set titleholder` follow the same rule; an admin with the command's `.others`
 permission, or `set titleholder` from the console, is not held to it.
 
@@ -174,7 +180,8 @@ tax would stop while its people kept the buildings.
 | `bus:` entries naming it, on any plot | Deleted, with the people they added |
 
 This is a change of owner without a sale, so it does not use the title-change path. Price, listing,
-auctions, offers received, agents, fee approvals, and people added by name all stay. The plot's
+auctions, offers received, fee approvals, and people added by name all stay. Agents go, with their fees
+and open invites: any authorizer of the firm may have appointed them, and the proprietor may not know. The plot's
 WorldGuard owners become the proprietor alone, so former staff lose the access they had through the
 firm. Bids and offers the proprietor made personally on the firm's plots are withdrawn and
 refunded, because a party never deals with itself.
@@ -272,8 +279,9 @@ looked up as every type and refused when it matches more than one, as for a land
   one. A role needs the `bus:` prefix: `Acme/Architect` is refused with the prefixed form.
 - `#<id>` and `bus:#<id>` work. A system account, or a personal account's id, is refused.
 - A role must exist in the firm when it is added, matched without regard to case.
-- A bare name is looked up as a player, a permission group, a firm and a government account, and
-  refused with the choices when more than one matches. An unmapped group must be written `grp:`,
+- A name without a prefix is only ever a player. One that is a firm, a government account or a mapped
+  group is refused with the prefixed form: a firm can take the name of a player the server has
+  forgotten, and its whole staff would be let in instead. An unmapped group must be written `grp:`,
   because Realty has no list of them to search.
 - An unknown player is refused. Today any text is accepted, so `/realty add grp:builders` reports
   success and adds a player who does not exist.
@@ -428,6 +436,7 @@ Only one run is active at a time; a request made during a run starts one more af
 | The account is archived or missing, and not because its firm closed | Owners stay as they are; one warning per account until it recovers |
 | The firm has closed | Its plots and entries are dealt with as in section 1 |
 | The role was renamed or deleted | The entry matches nobody, and the people it added are removed |
+| An access entry's account is archived, or its firm is disbanded or gone | The entry lets nobody in, and the people it added are removed; one warning |
 | The account has no members listed | Its plots have no owners |
 
 A failure to read is never treated as an empty list: an outage must not lock a firm out of its
@@ -636,7 +645,7 @@ Cloud, amounts are rounded through `Money`, and new keys are merged into the ope
   a player both named and in a role; a source that throws; a title sold during a run.
 - **Closed firms:** each row of the table in section 1; an account archived while its firm is open;
   a partly drained firm; Business missing or failing; a run cut short and repeated; the tax run
-  charges the proprietor; price, agents and people added by name survive.
+  charges the proprietor; price and people added by name survive, agents do not.
 - **Tax:** exempt kinds and parties; a group and its account counted together; the destination
   skipped; the player's deduplication key unchanged, byte for byte.
 - **REST:** the members endpoint for a plot held by an account and for one with entries names no

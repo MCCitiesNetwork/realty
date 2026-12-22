@@ -67,10 +67,11 @@ public final class SetRouting {
 
     /**
      * Whether the actor may give a title to {@code newHolder}. An account or group takes one only from
-     * someone who manages it: a firm is not loaded with land it must pay tax on by a stranger.
+     * someone who may take one away from it: a plain member neither loads a firm with land it must pay
+     * tax on, nor moves their own land to an account that pays none.
      */
     public static boolean mayGive(@NotNull ActorContext actor, @NotNull Party newHolder) {
-        return newHolder instanceof Party.Personal || actor.mayManage(newHolder);
+        return newHolder instanceof Party.Personal || actor.mayReassign(newHolder);
     }
 
     /** Whether the actor is a player and is the lease's tenant. */

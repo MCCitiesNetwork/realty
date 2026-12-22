@@ -74,11 +74,11 @@ class TitleOwnersTest {
     }
 
     @Test
-    void archivedAccount_isUnknown() {
+    void archivedAccount_isToldFromOneThatCannotBeRead() {
         Mockito.when(treasury.getAccountById(FIRM_ID)).thenReturn(account);
         Mockito.when(account.isArchived()).thenReturn(true);
 
-        Assertions.assertInstanceOf(TitleOwners.Owners.Unknown.class, owners.of(FIRM));
+        Assertions.assertInstanceOf(TitleOwners.Owners.Archived.class, owners.of(FIRM));
     }
 
     @Test

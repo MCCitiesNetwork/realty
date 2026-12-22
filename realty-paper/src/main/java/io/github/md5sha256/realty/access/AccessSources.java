@@ -33,7 +33,12 @@ public final class AccessSources {
 
     public @NotNull TitleOwners.Owners owners(@NotNull Party titleHolder) {
         TitleOwners.Owners read = this.owners.computeIfAbsent(titleHolder, this.titleOwners::of);
-        if (read instanceof TitleOwners.Owners.Unknown(String reason)) {
+        String reason = switch (read) {
+            case TitleOwners.Owners.Known _ -> null;
+            case TitleOwners.Owners.Unknown unknown -> unknown.reason();
+            case TitleOwners.Owners.Archived archived -> archived.reason();
+        };
+        if (reason != null) {
             this.problems.add(Party.accountIdOf(titleHolder).isPresent()
                     ? "The people of account #" + Party.accountIdOf(titleHolder).getAsInt()
                             + " could not be read: " + reason
@@ -44,7 +49,8 @@ public final class AccessSources {
 
     /**
      * Everyone the entries let in. Empty when any source cannot be read: an outage must not lock
-     * anyone out, so the region's members are then left alone.
+     * anyone out, so the region's members are then left alone. An account or firm that has closed lets
+     * nobody in: that never changes back, so waiting for it would keep everyone on the plot for good.
      */
     public @NotNull Optional<Set<UUID>> members(@NotNull List<PlotAccessEntity> entries) {
         Set<UUID> members = new HashSet<>();
@@ -60,14 +66,17 @@ public final class AccessSources {
 
     private @NotNull Optional<Set<UUID>> people(@NotNull PlotAccessEntity entry) {
         if (entry.accountKind() != AccountKind.BUSINESS) {
-            return owners(Party.account(entry.accountId(), entry.accountKind()))
-                    instanceof TitleOwners.Owners.Known known ? Optional.of(known.players()) : Optional.empty();
+            return switch (owners(Party.account(entry.accountId(), entry.accountKind()))) {
+                case TitleOwners.Owners.Known known -> Optional.of(known.players());
+                case TitleOwners.Owners.Archived _ -> Optional.of(Set.of());
+                case TitleOwners.Owners.Unknown _ -> Optional.empty();
+            };
         }
         return switch (this.firms.computeIfAbsent(entry.accountId(), this.staff::forAccount)) {
             case FirmStaff.Result.Staff firm when firm.disbanded() ->
-                    unread("The firm " + firm.name() + " was disbanded");
+                    closed("The firm " + firm.name() + " was disbanded");
             case FirmStaff.Result.Staff firm -> Optional.of(employees(firm, entry.roleName()));
-            case FirmStaff.Result.NoFirm _ -> unread("Account #" + entry.accountId() + " belongs to no firm");
+            case FirmStaff.Result.NoFirm _ -> closed("Account #" + entry.accountId() + " belongs to no firm");
             case FirmStaff.Result.Unavailable(String reason) -> unread(reason);
         };
     }
@@ -85,6 +94,11 @@ public final class AccessSources {
             }
         });
         return employees;
+    }
+
+    private @NotNull Optional<Set<UUID>> closed(@NotNull String problem) {
+        this.problems.add(problem + ", so its access entries let nobody in");
+        return Optional.of(Set.of());
     }
 
     private @NotNull Optional<Set<UUID>> unread(@NotNull String problem) {

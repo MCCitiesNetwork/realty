@@ -38,6 +38,7 @@ public final class MessageKeys {
     public static final String SYNC_PROBLEM = "sync.problem";
 
     public static final String ACCESS_UNKNOWN_ROLE = "access.unknown-role";
+    public static final String ACCESS_NAME_NEEDS_PREFIX = "access.name-needs-prefix";
     public static final String ACCESS_ROLE_NEEDS_PREFIX = "access.role-needs-prefix";
     public static final String ACCESS_BUSINESS_REQUIRED = "access.business-required";
 
@@ -89,6 +90,7 @@ public final class MessageKeys {
     public static final String AGENT_INVITE_ACCEPT_SUCCESS = "agent-invite-accept.success";
     public static final String AGENT_INVITE_ACCEPT_NOT_FOUND = "agent-invite-accept.not-found";
     public static final String AGENT_INVITE_ACCEPT_ALREADY_AGENT = "agent-invite-accept.already-agent";
+    public static final String AGENT_INVITE_ACCEPT_IS_TITLEHOLDER = "agent-invite-accept.is-titleholder";
     public static final String AGENT_INVITE_ACCEPT_IS_AUTHORITY = "agent-invite-accept.is-authority";
     public static final String AGENT_INVITE_ACCEPT_ERROR = "agent-invite-accept.error";
 
