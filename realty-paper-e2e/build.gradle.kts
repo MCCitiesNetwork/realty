@@ -42,6 +42,8 @@ dependencies {
     compileOnly(project(":realty-paper-api"))
     // BusinessFirmStaff is in the plugin, not its API; the spec checks it as Realty's loader sees it.
     compileOnly(project(":realty-paper"))
+    // For the specs that need a firm. Present only on a server started with -PeconomyDir.
+    compileOnly("io.paradaux:business-api:4.0.0-2026.12.129.1-g3a27728cd6a9")
     compileOnly("com.sk89q.worldguard:worldguard-bukkit:7.0.20") {
         exclude(group = "org.bukkit", module = "bukkit")
     }
