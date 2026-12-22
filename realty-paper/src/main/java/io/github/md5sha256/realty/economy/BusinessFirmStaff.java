@@ -43,6 +43,27 @@ public final class BusinessFirmStaff implements FirmStaff {
         }
     }
 
+    /** Reads the firm alone, not its staff. */
+    @Override
+    public @NotNull Optional<String> name(int accountId) {
+        // The same order as in forAccount, for the same reason.
+        if (!this.server.getPluginManager().isPluginEnabled("Business")) {
+            return Optional.empty();
+        }
+        try {
+            return readName(accountId);
+        } catch (RuntimeException | LinkageError ex) {
+            this.server.getLogger().log(Level.WARNING, "Business could not be asked for the firm of account #" + accountId, ex);
+            return Optional.empty();
+        }
+    }
+
+    private @NotNull Optional<String> readName(int accountId) {
+        BusinessApi business = this.server.getServicesManager().load(BusinessApi.class);
+        Firm firm = business == null ? null : business.firms().getFirmByAccountId(accountId);
+        return firm == null ? Optional.empty() : Optional.ofNullable(firm.getDisplayName());
+    }
+
     @Override
     public @NotNull Optional<Set<String>> roles(int firmId) {
         // The same order as in forAccount, for the same reason.

@@ -59,6 +59,9 @@ final class RegionMembersHandler {
         String regionId = QueryParams.required(ctx, "region");
         requireRegistered(worldId, regionId);
 
+        // A title or an entry changes in the database before WorldGuard follows, or the other way
+        // round. So the database is asked before and after, and what either answer hides is hidden.
+        PlotAccessState before = this.backend.plotAccess(regionId, worldId);
         RegionMembers members = switch (this.moduleClient.members(worldId, regionId)) {
             case ModuleResult.Found<RegionMembers> result -> result.value();
             case ModuleResult.NotFound<RegionMembers> notFound -> throw ApiException.notFound(
@@ -71,9 +74,12 @@ final class RegionMembersHandler {
 
         PlotAccessState access = this.backend.plotAccess(regionId, worldId);
         // Whoever is left out here is left out of the name lookup too.
-        List<UUID> owners = access.titleHolder() instanceof Party.Account ? List.of() : members.owners().playerIds();
-        List<UUID> others = members.members().playerIds().stream()
-                .filter(id -> !access.recorded().contains(id))
+        boolean behind = isBehind(before, members) || isBehind(access, members);
+        boolean accountHeld = before.titleHolder() instanceof Party.Account
+                || access.titleHolder() instanceof Party.Account;
+        List<UUID> owners = behind || accountHeld ? List.of() : members.owners().playerIds();
+        List<UUID> others = behind ? List.of() : members.members().playerIds().stream()
+                .filter(id -> !before.recorded().contains(id) && !access.recorded().contains(id))
                 .toList();
         List<Party> named = new ArrayList<>();
         owners.forEach(id -> named.add(Party.personal(id)));
@@ -92,6 +98,15 @@ final class RegionMembersHandler {
                 party(members.owners(), owners, names),
                 party(members.members(), others, names),
                 access.entries().stream().map(entry -> typed(entry, names, firmNames)).toList()));
+    }
+
+    /**
+     * Whether WorldGuard has not yet followed the title to the player who holds it. Its lists are
+     * then still the last holder's, whose people may be a firm's staff.
+     */
+    private static boolean isBehind(@NotNull PlotAccessState access, @NotNull RegionMembers members) {
+        return access.titleHolder() instanceof Party.Personal holder
+                && !members.owners().playerIds().contains(holder.playerUuid());
     }
 
     /** An entry as a player types it in game: {@code bus:Acme/Architect}, or {@code bus:#7} without a name. */

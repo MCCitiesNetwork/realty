@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.time.LocalDateTime;
+import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
@@ -22,6 +23,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Supplier;
 
 /** The members endpoint needs no login, so it must never give away who works for an account. */
 class RegionMembersEndpointTest {
@@ -67,6 +69,10 @@ class RegionMembersEndpointTest {
     }
 
     private String body(PlotAccessState access) {
+        return body(() -> access);
+    }
+
+    private String body(Supplier<PlotAccessState> access) {
         String[] body = new String[1];
         JavalinTest.test(TestServers.withPlotAccess(access,
                 List.of(new RegionStateRow(1, "plot_a", WORLD_ID, "FOR_SALE")),
@@ -101,6 +107,29 @@ class RegionMembersEndpointTest {
         Assertions.assertTrue(body.contains("\"members\":{\"players\":[{\"kind\":\"personal\",\"id\":\"" + FRIEND
                 + "\",\"name\":\"Friend\"}],\"playerNames\":[\"legacyname\"],\"groups\":[\"helpers\"]}"), body);
         Assertions.assertFalse(body.contains(ARCHITECT.toString()), body);
+    }
+
+    @Test
+    void whileATitleMovesFromAnAccountToAPlayer_nobodyIsNamed() {
+        // The database already names the buyer; WorldGuard still has the firm's people.
+        String body = body(new PlotAccessState(Party.personal(FRIEND), List.of(), Set.of()));
+
+        for (UUID person : List.of(BOSS, ARCHITECT)) {
+            Assertions.assertFalse(body.contains(person.toString()), body);
+        }
+        Assertions.assertEquals(List.of(), this.asked);
+    }
+
+    @Test
+    void whatIsHiddenBeforeOrAfterReadingWorldGuard_staysHidden() {
+        PlotAccessState firms = new PlotAccessState(Party.account(7, AccountKind.BUSINESS), List.of(), Set.of(ARCHITECT));
+        PlotAccessState nobodys = new PlotAccessState(null, List.of(), Set.of());
+        for (List<PlotAccessState> reads : List.of(List.of(firms, nobodys), List.of(nobodys, firms))) {
+            String body = body(new ArrayDeque<>(reads)::remove);
+            Assertions.assertFalse(body.contains(BOSS.toString()), body);
+            Assertions.assertFalse(body.contains(ARCHITECT.toString()), body);
+            Assertions.assertTrue(body.contains(FRIEND.toString()), body);
+        }
     }
 
     @Test

@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.when;
@@ -47,6 +48,24 @@ class TreasuryAccountNameServiceTest {
         assertEquals(Optional.of("Acme"), service.firmNameOf(7).join());
         assertEquals(Optional.empty(), service.firmNameOf(8).join());
         assertEquals(Optional.empty(), service.firmNameOf(9).join());
+    }
+
+    @Test
+    void manyFirms_takeOneTask_andOneThatFailsCostsOnlyItself() {
+        FirmStaff staff = accountId -> {
+            if (accountId == 8) {
+                throw new IllegalStateException("business is down");
+            }
+            return new FirmStaff.Result.Staff(1, false, UUID.randomUUID(), Map.of(), "Acme " + accountId);
+        };
+        AtomicInteger tasks = new AtomicInteger();
+        var service = new TreasuryAccountNameService(treasury, staff, task -> {
+            tasks.incrementAndGet();
+            task.run();
+        });
+        assertEquals(Map.of(7, Optional.of("Acme 7"), 8, Optional.empty(), 9, Optional.of("Acme 9")),
+                service.firmNamesOf(List.of(7, 8, 9)).join());
+        assertEquals(1, tasks.get());
     }
 
     @Test

@@ -488,7 +488,8 @@ public final class Realty extends JavaPlugin {
                 Realty.class.getName(),
                 getLogger());
         this.partyRecipients = new PartyRecipients(getServer(), this.treasury, resolveVaultPermission(), this.settings);
-        this.partyNotices = new PartyNotices(this.eventDispatch, this.partyRecipients, this.executorState, getLogger());
+        this.partyNotices = new PartyNotices(this.eventDispatch, this.partyRecipients, this.partyNames,
+                this.messageContainer, this.executorState, getLogger());
         scheduleTasks();
         // Once, on the first tick: after every plugin has enabled, so WorldEdit has its
         // block data, and before any player can run a capture. The capture's encode asks

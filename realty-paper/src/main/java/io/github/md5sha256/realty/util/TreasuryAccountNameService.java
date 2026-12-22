@@ -7,11 +7,15 @@ import io.paradaux.treasury.model.economy.Account;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
-import java.util.function.Supplier;
+import java.util.function.IntFunction;
 
 /**
  * {@link AccountNameService} over Treasury, and the Business plugin for firms.
@@ -35,26 +39,60 @@ public final class TreasuryAccountNameService implements AccountNameService {
 
     @Override
     public @NotNull CompletableFuture<Optional<String>> nameOf(int accountId) {
-        if (this.treasury == null) {
-            return CompletableFuture.completedFuture(Optional.empty());
-        }
-        return read(() -> lookUp(this.treasury, accountId));
+        return one(accountId, namesOf(List.of(accountId)));
     }
 
     @Override
     public @NotNull CompletableFuture<Optional<String>> firmNameOf(int accountId) {
-        return read(() -> this.firmStaff.forAccount(accountId) instanceof FirmStaff.Result.Staff firm
-                ? Optional.of(firm.name()) : Optional.empty());
+        return one(accountId, firmNamesOf(List.of(accountId)));
     }
 
-    private @NotNull CompletableFuture<Optional<String>> read(@NotNull Supplier<Optional<String>> lookup) {
+    @Override
+    public @NotNull CompletableFuture<Map<Integer, Optional<String>>> namesOf(@NotNull Collection<Integer> accountIds) {
+        return this.treasury == null ? CompletableFuture.completedFuture(unnamed(accountIds))
+                : read(accountIds, id -> lookUp(this.treasury, id));
+    }
+
+    @Override
+    public @NotNull CompletableFuture<Map<Integer, Optional<String>>> firmNamesOf(
+            @NotNull Collection<Integer> accountIds) {
+        return read(accountIds, this.firmStaff::name);
+    }
+
+    private static @NotNull CompletableFuture<Optional<String>> one(
+            int accountId, @NotNull CompletableFuture<Map<Integer, Optional<String>>> names) {
+        return names.thenApply(found -> found.get(accountId));
+    }
+
+    /** One task for the whole request, so that a long one cannot take every database thread. */
+    private @NotNull CompletableFuture<Map<Integer, Optional<String>>> read(
+            @NotNull Collection<Integer> accountIds, @NotNull IntFunction<Optional<String>> lookup) {
+        List<Integer> asked = List.copyOf(accountIds);
         try {
-            return CompletableFuture.supplyAsync(lookup, this.dbExecutor)
-                    .exceptionally(ex -> Optional.empty());
+            return CompletableFuture.supplyAsync(() -> {
+                Map<Integer, Optional<String>> names = unnamed(asked);
+                names.replaceAll((id, unnamed) -> nameOrEmpty(id, lookup));
+                return names;
+            }, this.dbExecutor);
         } catch (RuntimeException ex) {
             // The executor refused the task, for instance while shutting down.
-            return CompletableFuture.completedFuture(Optional.empty());
+            return CompletableFuture.completedFuture(unnamed(asked));
         }
+    }
+
+    /** One account that cannot be read does not cost the others their names. */
+    private static @NotNull Optional<String> nameOrEmpty(int accountId, @NotNull IntFunction<Optional<String>> lookup) {
+        try {
+            return lookup.apply(accountId);
+        } catch (RuntimeException ex) {
+            return Optional.empty();
+        }
+    }
+
+    private static @NotNull Map<Integer, Optional<String>> unnamed(@NotNull Collection<Integer> accountIds) {
+        Map<Integer, Optional<String>> names = new LinkedHashMap<>();
+        accountIds.forEach(id -> names.put(id, Optional.empty()));
+        return names;
     }
 
     private static @NotNull Optional<String> lookUp(@NotNull TreasuryApi treasury, int accountId) {

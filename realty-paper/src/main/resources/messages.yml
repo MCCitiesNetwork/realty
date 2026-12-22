@@ -9,6 +9,8 @@ common:
     error: 'An error occurred: <error>'
     action-cancelled: That action was blocked.
 party:
+    # Around every notice to the people of an account or group, who may act for several.
+    notice: <notice> <gray>(for <party>)</gray>
     unknown-account: <prefix> <red>No <type> account named <yellow><name></yellow> was found.
         For a system account that is not yours, write <yellow>sys:#\<id></yellow>.
     account-ambiguous: <prefix> <red>You belong to more than one <type> account named

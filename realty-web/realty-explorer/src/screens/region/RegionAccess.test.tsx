@@ -29,6 +29,12 @@ describe("RegionAccess", () => {
     expect(screen.queryByText("Accounts")).toBeNull();
   });
 
+  it("still shows the lists of a realty-rest that does not send the accounts", async () => {
+    renderAccess(alice, { access: undefined, members: { ...nobody, players: [bob] } });
+    expect(await screen.findByText("Members")).toBeInTheDocument();
+    expect(screen.queryByText("Accounts")).toBeNull();
+  });
+
   it("says an account's people are not shown, rather than that there are none", async () => {
     renderAccess(acme, { members: { ...nobody, players: [bob] } });
     expect(await screen.findByText("The people of Acme (business) are not shown.")).toBeInTheDocument();

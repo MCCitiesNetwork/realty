@@ -76,16 +76,14 @@ public final class RegionNotificationListener implements Listener {
 
     @EventHandler
     public void onRegionBought(@NotNull RegionBoughtEvent event) {
-        notifyParty(event.getPreviousTitleHolder(), event.getRegion(), MessageKeys.NOTIFICATION_REGION_BOUGHT,
-                Placeholder.unparsed("player", partyNames.display(event.getNewTitleHolder())),
+        notifyNaming(event.getPreviousTitleHolder(), event.getRegion(), MessageKeys.NOTIFICATION_REGION_BOUGHT, event.getNewTitleHolder(),
                 Placeholder.unparsed("price", CurrencyFormatter.format(event.getPrice())),
                 Placeholder.unparsed("region", event.getRegionId()));
     }
 
     @EventHandler
     public void onAuctionWonPurchase(@NotNull AuctionWonPurchaseEvent event) {
-        notifyParty(event.getPreviousTitleHolder(), event.getRegion(), MessageKeys.NOTIFICATION_OWNERSHIP_TRANSFERRED,
-                Placeholder.unparsed("player", partyNames.display(event.getNewTitleHolder())),
+        notifyNaming(event.getPreviousTitleHolder(), event.getRegion(), MessageKeys.NOTIFICATION_OWNERSHIP_TRANSFERRED, event.getNewTitleHolder(),
                 Placeholder.unparsed("region", event.getRegionId()));
     }
 
@@ -199,16 +197,14 @@ public final class RegionNotificationListener implements Listener {
 
     @EventHandler
     public void onOfferPlaced(@NotNull OfferPlacedEvent event) {
-        notifyParty(event.getTitleHolder(), event.getRegion(), MessageKeys.NOTIFICATION_OFFER_PLACED,
-                Placeholder.unparsed("player", partyNames.display(event.getOfferer())),
+        notifyNaming(event.getTitleHolder(), event.getRegion(), MessageKeys.NOTIFICATION_OFFER_PLACED, event.getOfferer(),
                 Placeholder.unparsed("price", CurrencyFormatter.format(event.getPrice())),
                 Placeholder.unparsed("region", event.getRegionId()));
     }
 
     @EventHandler
     public void onOfferWithdrawn(@NotNull OfferWithdrawnEvent event) {
-        notifyParty(event.getTitleHolder(), event.getRegion(), MessageKeys.NOTIFICATION_OFFER_WITHDRAWN,
-                Placeholder.unparsed("player", partyNames.display(event.getOfferer())),
+        notifyNaming(event.getTitleHolder(), event.getRegion(), MessageKeys.NOTIFICATION_OFFER_WITHDRAWN, event.getOfferer(),
                 Placeholder.unparsed("region", event.getRegionId()));
     }
 
@@ -233,23 +229,20 @@ public final class RegionNotificationListener implements Listener {
 
     @EventHandler
     public void onOfferPurchaseCompleted(@NotNull OfferPurchaseCompletedEvent event) {
-        notifyParty(event.getPreviousTitleHolder(), event.getRegion(), MessageKeys.NOTIFICATION_OWNERSHIP_TRANSFERRED,
-                Placeholder.unparsed("player", partyNames.display(event.getNewTitleHolder())),
+        notifyNaming(event.getPreviousTitleHolder(), event.getRegion(), MessageKeys.NOTIFICATION_OWNERSHIP_TRANSFERRED, event.getNewTitleHolder(),
                 Placeholder.unparsed("region", event.getRegionId()));
     }
 
     @EventHandler
     public void onRegionRented(@NotNull RegionRentedEvent event) {
-        notifyParty(event.getLandlord(), event.getRegion(), MessageKeys.NOTIFICATION_REGION_RENTED,
-                Placeholder.unparsed("player", partyNames.display(event.getTenant())),
+        notifyNaming(event.getLandlord(), event.getRegion(), MessageKeys.NOTIFICATION_REGION_RENTED, event.getTenant(),
                 Placeholder.unparsed("price", CurrencyFormatter.format(event.getPrice())),
                 Placeholder.unparsed("region", event.getRegionId()));
     }
 
     @EventHandler
     public void onRegionUnrented(@NotNull RegionUnrentedEvent event) {
-        notifyParty(event.getLandlord(), event.getRegion(), MessageKeys.NOTIFICATION_REGION_UNRENTED,
-                Placeholder.unparsed("player", partyNames.display(event.getTenant())),
+        notifyNaming(event.getLandlord(), event.getRegion(), MessageKeys.NOTIFICATION_REGION_UNRENTED, event.getTenant(),
                 Placeholder.unparsed("region", event.getRegionId()),
                 Placeholder.unparsed("refund", CurrencyFormatter.format(event.getRefund())));
     }
@@ -335,6 +328,13 @@ public final class RegionNotificationListener implements Listener {
     private void notifyParty(@Nullable Party party, @Nullable WorldGuardRegion region, @NotNull String key,
                              @NotNull TagResolver... placeholders) {
         this.notices.toParty(party, region, key, this.messages.messageFor(key, placeholders));
+    }
+
+    /** As {@link #notifyParty}, with {@code named} as {@code <player>}. */
+    private void notifyNaming(@Nullable Party party, @Nullable WorldGuardRegion region, @NotNull String key,
+                              @NotNull Party named, @NotNull TagResolver... placeholders) {
+        this.notices.toParty(party, region, key, named, name -> this.messages.messageFor(key,
+                TagResolver.resolver(placeholders), Placeholder.unparsed("player", name)));
     }
 
     /** Tells the people who act for {@code buyer} and the player who acted for it; see {@link PartyNotices#toPlaced}. */

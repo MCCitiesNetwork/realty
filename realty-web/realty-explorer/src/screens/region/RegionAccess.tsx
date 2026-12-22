@@ -43,6 +43,9 @@ export function RegionAccess({ client, world, region, titleHolder }: Props) {
     return <Alert type="error" showIcon message="Could not load this region's access lists." />;
   }
 
+  // A realty-rest older than 3.0.0 does not send it.
+  const access = members.data.access ?? [];
+
   // A group's players are not left out: only an account has staff.
   const unlisted = titleHolder && titleHolder.kind !== "personal" && titleHolder.kind !== "group"
     ? `The people of ${playerLabel(titleHolder)} are not shown.`
@@ -52,11 +55,11 @@ export function RegionAccess({ client, world, region, titleHolder }: Props) {
     <Flex vertical gap={16}>
       <Domain title="Owners" hint="Full control in WorldGuard" party={members.data.owners} unlisted={unlisted} />
       <Domain title="Members" hint="May build, but not manage" party={members.data.members} />
-      {members.data.access.length > 0 && (
+      {access.length > 0 && (
         <div>
           <Heading title="Accounts" hint="Their people may build, and are not listed" />
           <Space size={[6, 4]} wrap>
-            {members.data.access.map((entry) => <Text key={entry} code>{entry}</Text>)}
+            {access.map((entry) => <Text key={entry} code>{entry}</Text>)}
           </Space>
         </div>
       )}
