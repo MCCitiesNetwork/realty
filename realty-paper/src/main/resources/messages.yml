@@ -575,7 +575,7 @@ set-authority:
     update-failed: <prefix> Failed to update authority for region <region>.
 set-titleholder:
     not-allowed-to-give: <prefix> <red>You can give a plot to <yellow><party></yellow>
-        only if you manage it.
+        only if you are one of its authorizers.
     success: <prefix> You have set the titleholder for region <yellow><region></yellow>
         to <green><titleholder>.</green>
     update-failed: <prefix> Failed to update titleholder for region <region>.
@@ -1100,7 +1100,7 @@ search:
     error: '<prefix> Failed to search: <error>'
 transfer:
     not-allowed-to-give: <red>You can give a plot to <yellow><party></yellow> only if you
-        manage it.
+        are one of its authorizers.
     success: Region <region> transferred to <titleholder> and price cleared.
     no-freehold-contract: Region <region> does not have a freehold contract.
     update-failed: Failed to transfer region <region>.

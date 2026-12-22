@@ -181,17 +181,19 @@ class TitleholderTiersTest extends AbstractDatabaseTest {
     // --- Receiving a title ---
 
     @Test
-    void givingATitleToAFirm_needsToManageIt() {
+    void givingATitleToAFirm_needsAnAuthorizerOfIt() {
         Party own = Party.personal(PLAYER);
         freehold(REGION, own);
-        Assertions.assertInstanceOf(RealtyBackend.SetTitleHolderResult.NotAuthorized.class,
-                logic.transferTitleHolder(REGION, WORLD_ID, FIRM, OUTSIDER));
-        Assertions.assertInstanceOf(RealtyBackend.SetTitleHolderResult.NotAuthorized.class,
-                logic.setTitleHolder(REGION, WORLD_ID, FIRM, OUTSIDER));
+        for (ActorContext notAuthorizer : List.of(OUTSIDER, MEMBER)) {
+            Assertions.assertInstanceOf(RealtyBackend.SetTitleHolderResult.NotAuthorized.class,
+                    logic.transferTitleHolder(REGION, WORLD_ID, FIRM, notAuthorizer));
+            Assertions.assertInstanceOf(RealtyBackend.SetTitleHolderResult.NotAuthorized.class,
+                    logic.setTitleHolder(REGION, WORLD_ID, FIRM, notAuthorizer));
+        }
         Assertions.assertEquals(own, logic.getFreeholdContract(REGION, WORLD_ID).titleHolderParty());
 
         Assertions.assertInstanceOf(RealtyBackend.SetTitleHolderResult.Success.class,
-                logic.transferTitleHolder(REGION, WORLD_ID, FIRM, MEMBER));
+                logic.transferTitleHolder(REGION, WORLD_ID, FIRM, AUTHORIZER));
         Assertions.assertEquals(FIRM, logic.getFreeholdContract(REGION, WORLD_ID).titleHolderParty());
     }
 

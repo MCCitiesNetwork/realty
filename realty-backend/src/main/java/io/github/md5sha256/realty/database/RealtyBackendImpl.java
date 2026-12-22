@@ -612,10 +612,11 @@ public class RealtyBackendImpl implements RealtyBackend {
 
     /**
      * Whether the actor may give a title to {@code newHolder}. An account or group takes it only from
-     * someone who manages it, so that nobody can load a firm with land it must pay tax on.
+     * someone who may take it away again, so that a plain member neither loads a firm with land it must
+     * pay tax on, nor moves their own land to an account that pays none.
      */
     private static boolean mayGiveTo(@Nullable Party newHolder, @NotNull ActorContext ctx) {
-        return newHolder == null || newHolder instanceof Party.Personal || ctx.mayManage(newHolder);
+        return newHolder == null || newHolder instanceof Party.Personal || ctx.mayReassign(newHolder);
     }
 
     /**

@@ -114,8 +114,9 @@ ownership: they may offer a member a plot they cannot transfer, and the command 
 
 ### Receiving a title
 
-A non-admin may give a title to an account or group only if they manage it. Otherwise anyone could
-load a firm with plots it must pay tax on. Giving a title to a player needs no consent, as today.
+A non-admin may give a title to an account or group only if they are one of its authorizers, as for
+taking one away. Otherwise a plain member could load a firm with plots it must pay tax on, or move
+their own plot to a government account that pays none and go on managing it. Giving a title to a player needs no consent, as today.
 `transfer` and `set titleholder` follow the same rule; an admin with the command's `.others`
 permission, or `set titleholder` from the console, is not held to it.
 
