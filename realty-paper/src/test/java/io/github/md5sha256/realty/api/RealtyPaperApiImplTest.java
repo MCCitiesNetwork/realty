@@ -4176,6 +4176,23 @@ class RealtyPaperApiImplTest {
         }
 
         @Test
+        @DisplayName("a subregion is not created once its parent's titleholder is refused")
+        void subregionOfAParentThatChangedHands_isNotCreated() {
+            when(realtyApi.getFreeholdContract(REGION_ID, WORLD_ID))
+                    .thenReturn(new FreeholdContractEntity(1, GOVERNMENT, BUYER, null, false));
+            CompletableFuture<RealtyPaperApi.QuickCreateSubregionResult> created = api.quickCreateSubregion(
+                    wgRegion, "child_plot", new CuboidRegion(BlockVector3.at(1, 1, 1), BlockVector3.at(5, 5, 5)),
+                    100.0, 3600, 1, GOVERNMENT, GOVERNMENT::equals);
+
+            gate.complete("done");
+
+            Assertions.assertEquals(new RealtyPaperApi.QuickCreateSubregionResult.ParentTitleChanged(REGION_ID),
+                    created.join());
+            Assertions.assertNull(regionManager.getRegion("child_plot"));
+            verify(realtyApi, never()).createLeasehold(any(), any(), anyDouble(), anyLong(), anyInt(), any());
+        }
+
+        @Test
         @DisplayName("a freehold registered while the region is redefined writes to the region WorldGuard has")
         void aFreeholdCreateQueuedBehindARedefineWritesTheCurrentRegion() {
             Party authority = Party.personal(AUTHORITY_ID);

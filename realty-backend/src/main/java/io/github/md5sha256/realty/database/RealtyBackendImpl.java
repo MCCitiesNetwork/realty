@@ -611,16 +611,6 @@ public class RealtyBackendImpl implements RealtyBackend {
     }
 
     /**
-     * Whether the actor may dispose of the freehold: price it, or hand its title on. An account's
-     * members only manage its land; this takes an authorizer. While the freehold has no title holder,
-     * any manager of its authority may.
-     */
-    private static boolean mayDispose(@NotNull FreeholdContractEntity freehold, @NotNull ActorContext ctx) {
-        Party titleHolder = freehold.titleHolderParty();
-        return titleHolder != null ? ctx.mayReassign(titleHolder) : ctx.mayManage(freehold.authority());
-    }
-
-    /**
      * Whether the actor may give a title to {@code newHolder}. An account or group takes it only from
      * someone who manages it, so that nobody can load a firm with land it must pay tax on.
      */
@@ -653,7 +643,7 @@ public class RealtyBackendImpl implements RealtyBackend {
             FreeholdContractMapper freeholdMapper = wrapper.freeholdContractMapper();
             FreeholdContractEntity freehold = freeholdMapper.selectByRegion(worldGuardRegionId, worldId);
             if (freehold != null) {
-                if (!mayDispose(freehold, ctx)) {
+                if (!ctx.mayDispose(freehold)) {
                     return new SetPriceResult.NotAuthorized();
                 }
                 if (wrapper.freeholdContractAuctionMapper().existsByRegion(worldGuardRegionId, worldId)) {
@@ -946,7 +936,7 @@ public class RealtyBackendImpl implements RealtyBackend {
             if (freehold == null) {
                 return new SetTitleHolderResult.NoFreeholdContract();
             }
-            if (!mayDispose(freehold, ctx) || !mayGiveTo(titleHolder, ctx)) {
+            if (!ctx.mayDispose(freehold) || !mayGiveTo(titleHolder, ctx)) {
                 return new SetTitleHolderResult.NotAuthorized();
             }
             Party previousTitleHolder = freehold.titleHolderParty();
@@ -1012,7 +1002,7 @@ public class RealtyBackendImpl implements RealtyBackend {
             if (freehold == null) {
                 return new SetTitleHolderResult.NoFreeholdContract();
             }
-            if (!mayDispose(freehold, ctx) || !mayGiveTo(titleHolder, ctx)) {
+            if (!ctx.mayDispose(freehold) || !mayGiveTo(titleHolder, ctx)) {
                 return new SetTitleHolderResult.NotAuthorized();
             }
             Party previousTitleHolder = freehold.titleHolderParty();
@@ -4119,7 +4109,7 @@ public class RealtyBackendImpl implements RealtyBackend {
             if (freehold == null) {
                 return new ResolveFeeResult.NoFreehold();
             }
-            if (!mayDispose(freehold, ctx)) {
+            if (!ctx.mayDispose(freehold)) {
                 return new ResolveFeeResult.NotSeller();
             }
             Integer recipientPartyId = wrapper.partyMapper().findId(recipient);

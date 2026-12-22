@@ -2,14 +2,18 @@ package io.github.md5sha256.realty.auth;
 
 import com.google.common.util.concurrent.MoreExecutors;
 import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldguard.LocalPlayer;
 import com.sk89q.worldguard.protection.regions.ProtectedCuboidRegion;
+import com.sk89q.worldguard.protection.regions.ProtectedRegion;
 import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.ExecutorState;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.api.WorldGuardRegion;
+import io.github.md5sha256.realty.auth.RegionRights.Owns;
 import io.github.md5sha256.realty.auth.RegionRights.Tier;
 import io.github.md5sha256.realty.database.entity.FreeholdContractEntity;
+import io.github.md5sha256.realty.database.entity.LeaseholdContractEntity;
 import io.github.md5sha256.realty.settings.AccountManagers;
 import io.github.md5sha256.realty.settings.Settings;
 import io.paradaux.treasury.api.TreasuryApi;
@@ -66,7 +70,16 @@ class RegionRightsTest {
     }
 
     private boolean may(boolean ownsInWorldGuard, Tier tier) {
-        return rights.may(player, region, ownsInWorldGuard, tier).join();
+        return may(ownsInWorldGuard ? Owns.DIRECTLY : Owns.NO, tier);
+    }
+
+    private boolean may(Owns owns, Tier tier) {
+        return rights.may(player, region, owns, tier).join();
+    }
+
+    private void leasedBy(Party landlord, UUID tenant) {
+        Mockito.when(backend.getLeaseholdContract("plot", WORLD_ID)).thenReturn(new LeaseholdContractEntity(1, landlord,
+                tenant, 100.0, 3600L, null, null, null, null, null, null, true));
     }
 
     @Test
@@ -107,16 +120,73 @@ class RegionRightsTest {
     }
 
     @Test
-    void regionWithoutATitleholder_isDecidedByWorldGuard() {
-        // A lease or an unregistered region has no freehold contract at all.
+    void regionWithoutAContract_isDecidedByWorldGuard() {
         for (Tier tier : Tier.values()) {
-            Assertions.assertTrue(may(true, tier));
-            Assertions.assertFalse(may(false, tier));
+            Assertions.assertTrue(may(Owns.DIRECTLY, tier));
+            Assertions.assertTrue(may(Owns.THROUGH_PARENT, tier));
+            Assertions.assertFalse(may(Owns.NO, tier));
         }
+    }
+
+    @Test
+    void freeholdWithoutATitleholder_isRunByItsWorldGuardOwners() {
         heldBy(null);
-        for (Tier tier : Tier.values()) {
-            Assertions.assertTrue(may(true, tier));
-            Assertions.assertFalse(may(false, tier));
-        }
+        Assertions.assertTrue(may(Owns.DIRECTLY, Tier.MANAGE));
+        Assertions.assertFalse(may(Owns.THROUGH_PARENT, Tier.MANAGE));
+    }
+
+    /** The backend asks the same, so WorldGuard's owners alone could never dispose of one. */
+    @Test
+    void freeholdWithoutATitleholder_isDisposedOfByAManagerOfItsAuthority() {
+        heldBy(null);
+        Assertions.assertFalse(may(Owns.DIRECTLY, Tier.DISPOSE));
+
+        Mockito.when(treasury.getMembers(1)).thenReturn(List.of(row()));
+        Assertions.assertTrue(may(Owns.NO, Tier.DISPOSE));
+    }
+
+    /** A firm's plain members own its plot so that they can build there, and WorldGuard passes that on. */
+    @Test
+    void leasehold_isNotRunByAnOwnerOfTheParentPlotAlone() {
+        leasedBy(FIRM, null);
+        Assertions.assertFalse(may(Owns.THROUGH_PARENT, Tier.MANAGE));
+    }
+
+    @Test
+    void leasehold_isRunByItsTenantAndByWhoeverManagesTheLandlord() {
+        leasedBy(FIRM, UUID.randomUUID());
+        Assertions.assertTrue(may(Owns.DIRECTLY, Tier.MANAGE));
+
+        Mockito.when(treasury.getMembers(7)).thenReturn(List.of(row()));
+        Assertions.assertTrue(may(Owns.NO, Tier.MANAGE));
+    }
+
+    @Test
+    void decide_testsExtraPartiesAndHonoursTheBypass() {
+        heldBy(Party.personal(UUID.randomUUID()));
+        Mockito.when(treasury.getAuthorizers(7)).thenReturn(List.of(row()));
+
+        RegionRights.Decision refused = rights.decide(player, false, region, Owns.NO, Tier.DISPOSE, FIRM);
+        Assertions.assertFalse(refused.may());
+        Assertions.assertTrue(refused.actor().mayManage(FIRM));
+        Assertions.assertTrue(rights.decide(player, true, region, Owns.NO, Tier.DISPOSE).may());
+
+        heldBy(null);
+        Assertions.assertTrue(rights.decide(player, true, region, Owns.NO, Tier.MANAGE).may());
+    }
+
+    @Test
+    void owns_tellsTheRegionsOwnOwnersFromItsParents() throws ProtectedRegion.CircularInheritanceException {
+        LocalPlayer local = Mockito.mock(LocalPlayer.class);
+        Mockito.when(local.getUniqueId()).thenReturn(playerId);
+        ProtectedCuboidRegion parent = new ProtectedCuboidRegion("parent", BlockVector3.ZERO, BlockVector3.ONE);
+        region.region().setParent(parent);
+        Assertions.assertEquals(Owns.NO, Owns.of(region, local));
+
+        parent.getOwners().addPlayer(playerId);
+        Assertions.assertEquals(Owns.THROUGH_PARENT, Owns.of(region, local));
+
+        region.region().getOwners().addPlayer(playerId);
+        Assertions.assertEquals(Owns.DIRECTLY, Owns.of(region, local));
     }
 }

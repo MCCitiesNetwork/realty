@@ -79,9 +79,8 @@ public record RemoveCommand(@NotNull Server server, @NotNull RegionRights rights
             remove(sender, region, playerOrGroup, isGroup);
             return;
         }
-        // WorldGuard counts a player in an owner group as an owner, so ask it and not the list.
-        boolean ownsInWorldGuard = region.region().isOwner(WorldGuardPlugin.inst().wrapPlayer(player));
-        rights.may(player, region, ownsInWorldGuard, RegionRights.Tier.MANAGE).thenAcceptAsync(may -> {
+        RegionRights.Owns owns = RegionRights.Owns.of(region, WorldGuardPlugin.inst().wrapPlayer(player));
+        rights.may(player, region, owns, RegionRights.Tier.MANAGE).thenAcceptAsync(may -> {
             if (!may) {
                 sender.sendMessage(messages.messageFor(MessageKeys.REMOVE_NO_PERMISSION));
                 return;

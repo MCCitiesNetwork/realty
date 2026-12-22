@@ -1825,7 +1825,8 @@ public class RealtyPaperApiImpl implements RealtyPaperApi {
             @NotNull String childName,
             @NotNull Region selection,
             double price, long durationSeconds, int maxRenewals,
-            @NotNull Party landlord) {
+            @NotNull Party landlord,
+            @NotNull Predicate<@Nullable Party> titleHolderCheck) {
         if (holding.isPaidInto(landlord)) {
             return refuseHoldingAccount();
         }
@@ -1837,6 +1838,9 @@ public class RealtyPaperApiImpl implements RealtyPaperApi {
             FreeholdContractEntity freehold = realtyApi.getFreeholdContract(parentId, worldId);
             if (freehold == null) {
                 return Map.entry(new QuickCreateSubregionResult.NoFreeholdContract(parentId), Map.of());
+            }
+            if (!titleHolderCheck.test(freehold.titleHolderParty())) {
+                return Map.entry(new QuickCreateSubregionResult.ParentTitleChanged(parentId), Map.of());
             }
             boolean created = realtyApi.createLeasehold(
                     childName, worldId, price, durationSeconds, maxRenewals, landlord);

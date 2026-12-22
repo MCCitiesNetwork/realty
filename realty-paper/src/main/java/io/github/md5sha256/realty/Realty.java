@@ -1141,7 +1141,7 @@ public final class Realty extends JavaPlugin {
         RedefineReplies redefineReplies = new RedefineReplies(messageContainer, this.eventDispatch);
         SubregionDialog subregionDialog = new SubregionDialog(paperApi, executorState,
                 this.database, subregionWandManager, this.settings, this.realtyTags,
-                messageContainer, this.actorContexts, regionRights, redefineReplies);
+                messageContainer, this.actorContexts, regionRights, redefineReplies, this.partyNames);
         PluginManager pluginManager = getServer().getPluginManager();
         pluginManager.registerEvents(
                 new SubregionWandListener(this, subregionWand, subregionWandManager,
@@ -1232,7 +1232,7 @@ public final class Realty extends JavaPlugin {
                         this.eventDispatch, this.partyNames),
                 new TerminateCommand(paperApi, this.actorContexts, executorState, messageContainer,
                         this.eventDispatch),
-                new TransferCommand(paperApi, regionRights, this.actorContexts, this.partyResolver, partySuggestions,
+                new TransferCommand(paperApi, regionRights, this.partyResolver, partySuggestions,
                         executorState, messageContainer, this.eventDispatch, this.partyNames),
                 new UnsetCommandGroup(paperApi, messageContainer, setRouter),
                 new ModuleCommandGroup(this.moduleManager, executorState, messageContainer),
