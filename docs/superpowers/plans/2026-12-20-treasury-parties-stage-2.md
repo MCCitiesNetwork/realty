@@ -286,6 +286,14 @@ public final class BusinessFirmStaff implements FirmStaff {
 **Interfaces:** `rte hire <firmId> <player> <actor>`, `rte firmstaff <accountId>`, read back with `rte await hire:<player>` and `rte await firmstaff:<accountId>`
 
 - [ ] In the e2e build, add `compileOnly(project(":realty-paper"))`. The companion then creates Realty's own class, loaded by Realty's class loader, so the test shows what Realty can see.
+- [ ] In the same build, add Business's API as `compileOnly`, and to the companion's `paper-plugin.yml` an optional dependency on `Business` with `join-classpath: true`. Put the calls in a class of their own, `BusinessCalls`, so that the companion still loads on a server without Business, and move `createFirm` there too:
+
+```java
+static void hire(@NotNull Server server, int firmId, @NotNull UUID player, @NotNull UUID actor) {
+    server.getServicesManager().load(BusinessApi.class).staff().hire(firmId, player, actor);
+}
+```
+
 - [ ] Add to the companion's `run` switch:
 
 ```java
@@ -296,24 +304,11 @@ case "firmstaff" -> firmStaff(Integer.parseInt(args[1]));
 - [ ] Add the methods beside `createFirm`:
 
 ```java
-/** Hires through Business's API, by reflection as {@link #createFirm} does, and off the main thread. */
+/** Hires through Business's API, off the main thread, since Business writes its database here. */
 private @NotNull String hire(int firmId, @NotNull UUID player, @NotNull UUID actor) {
     return track("hire:" + player, CompletableFuture.supplyAsync(() -> {
-        try {
-            Class<?> apiType = getServer().getServicesManager().getKnownServices().stream()
-                    .filter(type -> type.getName().equals("io.paradaux.business.api.BusinessApi"))
-                    .findFirst()
-                    .orElseThrow(() -> new IllegalStateException("Business is not installed"));
-            Object api = getServer().getServicesManager().load(apiType);
-            Method staff = apiType.getMethod("staff");
-            staff.getReturnType().getMethod("hire", int.class, UUID.class, UUID.class)
-                    .invoke(staff.invoke(api), firmId, player, actor);
-            return "hired";
-        } catch (InvocationTargetException ex) {
-            return "failed: " + ex.getCause();
-        } catch (ReflectiveOperationException ex) {
-            return "failed: " + ex;
-        }
+        BusinessCalls.hire(getServer(), firmId, player, actor);
+        return "hired";
     }));
 }
 
