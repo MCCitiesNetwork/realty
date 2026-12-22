@@ -1077,6 +1077,34 @@ class RealtyPaperApiImplTest {
             verify(realtyApi).rollbackUnrent(REGION_ID, WORLD_ID, TENANT_ID, ended);
             Assertions.assertTrue(protectedRegion.getOwners().contains(TENANT_ID));
         }
+
+        @Test
+        @DisplayName("rolls back when the refund transfer throws")
+        void refundThatThrows_rollsBack() {
+            when(realtyApi.unrentRegion(REGION_ID, WORLD_ID, TENANT_ID)).thenReturn(ENDED);
+            when(realtyApi.getRegionPlaceholders(REGION_ID, WORLD_ID)).thenReturn(Map.of());
+            when(economyProvider.transfer(any(), any(), anyDouble(), any(), any()))
+                    .thenThrow(new IllegalStateException("Treasury is down"));
+
+            Assertions.assertEquals(new RealtyPaperApi.UnrentResult.RefundFailed("Treasury is down"),
+                    api.unrent(wgRegion, TENANT_ID).join());
+
+            verify(realtyApi).rollbackUnrent(REGION_ID, WORLD_ID, TENANT_ID, ENDED);
+            verify(realtyApi, never()).clearPlotAccess(any(), any());
+        }
+
+        @Test
+        @DisplayName("rolls back when the region cannot be read after the lease was ended")
+        void endedLeaseThatCannotBeReadBack_rollsBack() {
+            when(realtyApi.unrentRegion(REGION_ID, WORLD_ID, TENANT_ID)).thenReturn(ENDED);
+            when(realtyApi.getRegionPlaceholders(REGION_ID, WORLD_ID)).thenThrow(new IllegalStateException("down"));
+
+            Assertions.assertEquals(new RealtyPaperApi.UnrentResult.Error("down"),
+                    api.unrent(wgRegion, TENANT_ID).join());
+
+            verify(realtyApi).rollbackUnrent(REGION_ID, WORLD_ID, TENANT_ID, ENDED);
+            verify(economyProvider, never()).transfer(any(), any(), anyDouble(), any(), any());
+        }
     }
 
     // ═══════════════════════════════════════════════════
