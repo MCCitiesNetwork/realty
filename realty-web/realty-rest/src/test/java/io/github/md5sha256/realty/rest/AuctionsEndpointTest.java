@@ -1,5 +1,7 @@
 package io.github.md5sha256.realty.rest;
 
+import io.github.md5sha256.realty.api.AccountKind;
+import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.database.entity.ActiveAuctionRow;
 import io.github.md5sha256.realty.database.entity.AuctionSort;
 import io.javalin.testtools.JavalinTest;
@@ -19,15 +21,30 @@ class AuctionsEndpointTest {
     private static final UUID BIDDER = UUID.fromString("33330000-0000-0000-0000-000000000003");
 
     private static ActiveAuctionRow row(String regionId, Double highestBid) {
+        return row(regionId, highestBid, Party.personal(BIDDER));
+    }
+
+    private static ActiveAuctionRow row(String regionId, Double highestBid, Party bidder) {
         return new ActiveAuctionRow(
                 regionId, WORLD_ID, AUCTIONEER,
                 LocalDateTime.of(2026, 9, 1, 9, 0),
                 86400L, 3600L, 5000.0, 250.0,
-                highestBid == null ? null : BIDDER,
+                highestBid == null ? null : bidder,
                 highestBid,
                 highestBid == null ? null : LocalDateTime.of(2026, 9, 2, 9, 0),
                 highestBid == null ? 0 : 1,
                 LocalDateTime.of(2026, 9, 3, 9, 0));
+    }
+
+    @Test
+    void aFirmsBidIsServedWithItsBidder() {
+        RealtyRestServer server = TestServers.withAuctions(
+                List.of(row("plot_busy", 6000.0, Party.account(7, AccountKind.BUSINESS))), 1, Map.of());
+        JavalinTest.test(server.javalin(), (jsonServer, client) -> {
+            String body = client.get("/v1/auctions").body().string();
+            Assertions.assertTrue(body.contains(
+                    "\"highestBid\":{\"bidder\":{\"kind\":\"business\",\"id\":\"7\",\"name\":null},\"amount\":6000.0"), body);
+        });
     }
 
     @Test

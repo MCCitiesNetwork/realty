@@ -30,8 +30,6 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -193,50 +191,28 @@ public final class RealtyE2EPlugin extends JavaPlugin implements Listener {
                     Party.personal(AUTHORITY), (Party) null).thenApply(result -> result.getClass().getSimpleName()));
         }
 
-        /**
-         * A firm made through Business's API, for a name with a space: {@code /firm create} takes one
-         * word. By reflection, so that this plugin builds without Business. Business reads and writes
-         * its database here, so this runs off the main thread.
-         */
-        private @NotNull String createFirm(@NotNull UUID owner, @NotNull String name) {
-            return track("firm:" + owner, CompletableFuture.supplyAsync(() -> {
+        /** Runs one of {@link BusinessCalls} off the main thread. */
+        private @NotNull String business(@NotNull String key, @NotNull String done, @NotNull Runnable call) {
+            return track(key, CompletableFuture.supplyAsync(() -> {
+                if (!getServer().getPluginManager().isPluginEnabled("Business")) {
+                    return "failed: Business is not installed";
+                }
                 try {
-                    Class<?> apiType = getServer().getServicesManager().getKnownServices().stream()
-                            .filter(type -> type.getName().equals("io.paradaux.business.api.BusinessApi"))
-                            .findFirst()
-                            .orElseThrow(() -> new IllegalStateException("Business is not installed"));
-                    Object api = getServer().getServicesManager().load(apiType);
-                    Method firms = apiType.getMethod("firms");
-                    firms.getReturnType().getMethod("createFirm", String.class, UUID.class)
-                            .invoke(firms.invoke(api), name, owner);
-                    return "created";
-                } catch (InvocationTargetException ex) {
-                    return "failed: " + ex.getCause();
-                } catch (ReflectiveOperationException ex) {
+                    call.run();
+                    return done;
+                } catch (RuntimeException ex) {
                     return "failed: " + ex;
                 }
             }));
         }
 
-        /** Hires through Business's API, by reflection as {@link #createFirm} does, and off the main thread. */
+        /** A firm whose name has a space: {@code /firm create} takes one word. */
+        private @NotNull String createFirm(@NotNull UUID owner, @NotNull String name) {
+            return business("firm:" + owner, "created", () -> BusinessCalls.createFirm(getServer(), name, owner));
+        }
+
         private @NotNull String hire(int firmId, @NotNull UUID player, @NotNull UUID actor) {
-            return track("hire:" + player, CompletableFuture.supplyAsync(() -> {
-                try {
-                    Class<?> apiType = getServer().getServicesManager().getKnownServices().stream()
-                            .filter(type -> type.getName().equals("io.paradaux.business.api.BusinessApi"))
-                            .findFirst()
-                            .orElseThrow(() -> new IllegalStateException("Business is not installed"));
-                    Object api = getServer().getServicesManager().load(apiType);
-                    Method staff = apiType.getMethod("staff");
-                    staff.getReturnType().getMethod("hire", int.class, UUID.class, UUID.class)
-                            .invoke(staff.invoke(api), firmId, player, actor);
-                    return "hired";
-                } catch (InvocationTargetException ex) {
-                    return "failed: " + ex.getCause();
-                } catch (ReflectiveOperationException ex) {
-                    return "failed: " + ex;
-                }
-            }));
+            return business("hire:" + player, "hired", () -> BusinessCalls.hire(getServer(), firmId, player, actor));
         }
 
         /** What Realty's own class reads from Business for an account. Business does I/O here. */
