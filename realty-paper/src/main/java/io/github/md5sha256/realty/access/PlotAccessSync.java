@@ -38,6 +38,9 @@ public final class PlotAccessSync {
     public record SyncReport(int checked, int changed, @NotNull Set<String> problems) {
     }
 
+    /** How many regions are changed at once, so that players' commands keep half of the database threads. */
+    private static final int CHANGED_AT_ONCE = 2;
+
     /** What a region should have; an empty part could not be read, or is not Realty's to set. */
     private record Wanted(@NotNull Optional<TitleOwners.Owners.Known> owners,
                           @NotNull Optional<Set<UUID>> members, @NotNull Set<UUID> recorded) {
@@ -203,7 +206,24 @@ public final class PlotAccessSync {
     private @NotNull CompletableFuture<SyncReport> syncEach(@NotNull Comparison comparison,
                                                             @NotNull AccessSources read) {
         Set<String> failures = ConcurrentHashMap.newKeySet();
-        List<CompletableFuture<Boolean>> each = comparison.differing.stream()
+        List<WorldGuardRegion> differing = comparison.differing;
+        CompletableFuture<Integer> syncing = CompletableFuture.completedFuture(0);
+        for (int from = 0; from < differing.size(); from += CHANGED_AT_ONCE) {
+            List<WorldGuardRegion> batch = differing.subList(from, Math.min(differing.size(), from + CHANGED_AT_ONCE));
+            syncing = syncing.thenCompose(before -> syncBatch(batch, read, failures).thenApply(now -> before + now));
+        }
+        return syncing.thenApply(changed -> {
+            Set<String> problems = new HashSet<>(read.problems());
+            problems.addAll(failures);
+            return new SyncReport(comparison.checked, changed, Set.copyOf(problems));
+        });
+    }
+
+    /** Syncs the regions at once and gives how many changed. One that fails does not stop the others. */
+    private @NotNull CompletableFuture<Integer> syncBatch(@NotNull List<WorldGuardRegion> regions,
+                                                          @NotNull AccessSources read,
+                                                          @NotNull Set<String> failures) {
+        List<CompletableFuture<Boolean>> each = regions.stream()
                 .map(region -> syncInTurn(region, read).exceptionally(ex -> {
                     String regionId = region.region().getId();
                     this.logger.log(Level.WARNING, "Could not sync the access of " + regionId, ex);
@@ -211,12 +231,8 @@ public final class PlotAccessSync {
                     return false;
                 }))
                 .toList();
-        return CompletableFuture.allOf(each.toArray(CompletableFuture[]::new)).thenApply(ignored -> {
-            int changed = (int) each.stream().filter(CompletableFuture::join).count();
-            Set<String> problems = new HashSet<>(read.problems());
-            problems.addAll(failures);
-            return new SyncReport(comparison.checked, changed, Set.copyOf(problems));
-        });
+        return CompletableFuture.allOf(each.toArray(CompletableFuture[]::new))
+                .thenApply(ignored -> (int) each.stream().filter(CompletableFuture::join).count());
     }
 
     private static @NotNull String rootMessage(@NotNull Throwable ex) {
@@ -245,16 +261,23 @@ public final class PlotAccessSync {
                 .supplyAsync(() -> wanted(this.backend.plotAccess(regionId, worldId), read), this.dbExecutor)
                 .thenCompose(wanted -> CompletableFuture
                         .supplyAsync(() -> wanted.memberChanges(current.region()), this.mainThreadExecutor)
-                        // Recorded first: after a crash here, a record without a member is put right by the
-                        // next run, while a member without a record could never be taken out.
+                        // An addition is recorded before it is made and a removal is forgotten after it: after
+                        // a crash in between, a record without a member is put right by the next run, while a
+                        // member without a record could never be taken out.
                         .thenApplyAsync(changes -> {
-                            if (!changes.add().isEmpty() || !changes.forget().isEmpty()) {
-                                this.backend.recordAccessMembers(regionId, worldId, changes.add(), changes.forget());
+                            if (!changes.add().isEmpty()) {
+                                this.backend.recordAccessMembers(regionId, worldId, changes.add(), Set.of());
                             }
                             return changes;
                         }, this.dbExecutor)
-                        .thenApplyAsync(changes -> apply(current.region(), wanted, changes),
-                                this.mainThreadExecutor)));
+                        .thenCompose(changes -> CompletableFuture
+                                .supplyAsync(() -> apply(current.region(), wanted, changes), this.mainThreadExecutor)
+                                .thenApplyAsync(changed -> {
+                                    if (!changes.forget().isEmpty()) {
+                                        this.backend.recordAccessMembers(regionId, worldId, Set.of(), changes.forget());
+                                    }
+                                    return changed;
+                                }, this.dbExecutor))));
     }
 
     private static boolean apply(@NotNull ProtectedRegion region, @NotNull Wanted wanted,

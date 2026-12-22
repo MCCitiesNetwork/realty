@@ -365,6 +365,7 @@ public final class MessageKeys {
     public static final String REMOVE_SUCCESS_ROLE = "remove.success-role";
     public static final String REMOVE_SUCCESS_GOVERNMENT = "remove.success-government";
     public static final String REMOVE_SUCCESS_GROUP = "remove.success-group";
+    public static final String REMOVE_UNCONFIRMED = "remove.unconfirmed";
     public static final String REMOVE_NOT_FOUND = "remove.not-found";
     public static final String REMOVE_HELD_THROUGH_ENTRY = "remove.held-through-entry";
 

@@ -76,6 +76,19 @@ class AddRemoveMessagesTest {
     }
 
     @Test
+    void aChangeRefusedInItsTurn_saysSo() {
+        assertAdded("You do not have permission to add players to this region.", new AddResult.NotAllowed(), STEVE);
+        assertRemoved("You do not have permission to remove players from this region!",
+                new RemoveResult.NotAllowed(), STEVE);
+    }
+
+    @Test
+    void anUnconfirmedRemoval_saysThatSomeMayKeepAccess() {
+        assertRemoved("Removed bus:\"Acme Inc\" from plot1. Some of its people may keep access for now: "
+                + "who they are could not be read.", new RemoveResult.RemovedUnconfirmed(), ACME);
+    }
+
+    @Test
     void removed_saysWhoWasTakenOut() {
         RemoveResult removed = new RemoveResult.Removed();
         assertRemoved("You have removed Steve from region plot1!", removed, STEVE);

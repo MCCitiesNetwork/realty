@@ -586,6 +586,7 @@ remove:
     success-role: '<prefix> Removed <red><firm></red>''s <red><role></red> role from <yellow><region></yellow>.'
     success-government: '<prefix> Removed everyone on the <red><account></red> account from <yellow><region></yellow>.'
     success-group: '<prefix> Removed the permission group <red><group></red> from <yellow><region></yellow>.'
+    unconfirmed: '<prefix> Removed <red><target></red> from <yellow><region></yellow>. Some of its people may keep access for now: who they are could not be read.'
     not-found: '<prefix> <red><yellow><target></yellow> has no access to <yellow><region></yellow> to remove.'
     held-through-entry: '<prefix> <red><yellow><player></yellow> has access through <yellow><entry></yellow>. Remove that entry, or change their role in the firm.'
 set-authority:

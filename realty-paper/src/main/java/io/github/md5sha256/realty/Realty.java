@@ -1220,7 +1220,8 @@ public final class Realty extends JavaPlugin {
         List<CustomCommandBean> commands = List.of(
                 new VersionCommand(version),
                 new PlotAccessCommandGroup(regionRights,
-                        new PlotAccessResolver(this.partyResolver, this.firmLookup, this.firmStaff),
+                        new PlotAccessResolver(this.partyResolver, this.firmLookup, this.firmStaff, this.logic,
+                                this.partyNames::display, this.partyNames::accountName),
                         new PlotAccessEditor(this.logic, this.plotAccessSync,
                                 () -> new AccessSources(this.titleOwners, this.firmStaff), this.paperApi,
                                 executorState.dbExec(), executorState.mainThreadExec()),
