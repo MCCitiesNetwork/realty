@@ -444,6 +444,31 @@ class RealtyPaperApiImplTest {
         }
 
         @Test
+        @DisplayName("rolls back when the buyer's balance cannot be read")
+        void balanceThatCannotBeRead_rollsBack() {
+            when(realtyApi.executeBuy(REGION_ID, WORLD_ID, BUYER_CTX, BUYER, false)).thenReturn(RESERVED);
+            when(economyProvider.getBalance(BUYER)).thenThrow(new IllegalStateException("Treasury is down"));
+
+            Assertions.assertEquals(new RealtyPaperApi.BuyResult.Error("Treasury is down"),
+                    api.buy(wgRegion, BUYER_CTX, false).join());
+
+            verify(realtyApi).rollbackBuy(REGION_ID, WORLD_ID, BUYER, RESERVED);
+        }
+
+        @Test
+        @DisplayName("rolls back when the region cannot be read after the title was written")
+        void titleThatCannotBeReadBack_rollsBack() {
+            when(realtyApi.executeBuy(REGION_ID, WORLD_ID, BUYER_CTX, BUYER, false)).thenReturn(RESERVED);
+            when(realtyApi.getRegionPlaceholders(REGION_ID, WORLD_ID)).thenThrow(new IllegalStateException("down"));
+
+            Assertions.assertEquals(new RealtyPaperApi.BuyResult.Error("down"),
+                    api.buy(wgRegion, BUYER_CTX, false).join());
+
+            verify(realtyApi).rollbackBuy(REGION_ID, WORLD_ID, BUYER, RESERVED);
+            verify(economyProvider, never()).transfer(any(), any(), anyDouble(), any(), any());
+        }
+
+        @Test
         @DisplayName("returns PaymentFailed and rolls back DB when economy withdraw fails")
         void paymentFailed() {
             when(realtyApi.executeBuy(REGION_ID, WORLD_ID, BUYER_CTX, BUYER, false))

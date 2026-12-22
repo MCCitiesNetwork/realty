@@ -15,6 +15,7 @@ import io.github.md5sha256.realty.api.WorldGuardRegion;
 import io.github.md5sha256.realty.api.event.RegionBuyEvent;
 import io.github.md5sha256.realty.auth.ActorContexts;
 import io.github.md5sha256.realty.command.util.BuyingParty;
+import io.github.md5sha256.realty.command.util.OffererFinder;
 import io.github.md5sha256.realty.command.util.WorldGuardRegionResolver;
 import io.github.md5sha256.realty.database.entity.FreeholdContractAuctionEntity;
 import io.github.md5sha256.realty.database.entity.FreeholdContractBid;
@@ -38,6 +39,7 @@ import org.incendo.cloud.CommandManager;
 import org.incendo.cloud.execution.ExecutionCoordinator;
 import org.incendo.cloud.internal.CommandRegistrationHandler;
 import org.incendo.cloud.paper.util.sender.Source;
+import org.incendo.cloud.suggestion.Suggestion;
 import org.incendo.cloud.suggestion.SuggestionProvider;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.AfterEach;
@@ -71,6 +73,7 @@ class BuyAsCommandsTest {
     private final ActorContexts actors = Mockito.mock(ActorContexts.class);
     private final PartyResolver resolver = Mockito.mock(PartyResolver.class);
     private final PartyNames partyNames = Mockito.mock(PartyNames.class);
+    private final Server server = Mockito.mock(Server.class);
     private final Player steve = Mockito.mock(Player.class);
     private final Source source = Mockito.mock(Source.class);
     private final World world = Mockito.mock(World.class);
@@ -113,7 +116,8 @@ class BuyAsCommandsTest {
         ExecutorState executors = new ExecutorState(direct, direct, direct);
         MessageContainer messages = ShippedMessages.load();
         AccessNames names = Mockito.mock(AccessNames.class);
-        Mockito.when(names.typed(ACME)).thenReturn("bus:Acme");
+        Mockito.when(names.plainName(ACME)).thenReturn("Acme");
+        Mockito.when(api.listOfferers(PLOT, WORLD)).thenReturn(CompletableFuture.completedFuture(List.of()));
         BuyingParty buying = new BuyingParty(resolver, actors, SuggestionProvider.noSuggestions(), api, names,
                 partyNames, executors, messages);
         AtomicReference<Settings> settings = new AtomicReference<>(Mockito.mock(Settings.class, Mockito.RETURNS_DEEP_STUBS));
@@ -122,8 +126,9 @@ class BuyAsCommandsTest {
         for (CustomCommandBean bean : List.of(
                 new BuyCommand(api, buying, executors, messages, events, partyNames),
                 new AuctionCommandGroup(api, actors, buying, executors, settings, messages, partyNames),
-                new OfferCommandGroup(Mockito.mock(Server.class), api, actors, resolver, buying, executors, messages,
-                        partyNames, settings))) {
+                new OfferCommandGroup(server, api, actors,
+                        new OffererFinder(api, resolver, buying, names, partyNames, executors, messages), buying,
+                        executors, messages, partyNames, settings))) {
             bean.commands(manager.commandBuilder("realty")).forEach(manager::command);
         }
     }
@@ -206,7 +211,7 @@ class BuyAsCommandsTest {
                 new RealtyBackend.OfferListing(PLOT, WORLD, SELF, null, null, List.of(offers), null))));
     }
 
-    private static final String HINT = "but Acme Inc. does. To act for it, add --as bus:Acme.";
+    private static final String HINT = "but Acme Inc. does. To act for it, add --as bus:#7.";
 
     @Test
     void payBid_withoutAs_hintsAtTheAccountWhoseBidIsBeingPaid() {
@@ -271,6 +276,24 @@ class BuyAsCommandsTest {
         Assertions.assertTrue(lastReply().contains("Acme Inc. does not have an offer"), lastReply());
     }
 
+    /** Asking whom the sender can see is not safe on the thread the offers arrive on. */
+    @Test
+    void acceptSuggestions_listThePlayersOnlineBeforeWaitingForTheOffers() {
+        Player anna = Mockito.mock(Player.class);
+        Mockito.when(anna.getName()).thenReturn("Anna");
+        Mockito.when(steve.canSee(anna)).thenReturn(true);
+        Mockito.doReturn(List.of(anna)).when(server).getOnlinePlayers();
+        CompletableFuture<List<RealtyBackend.Placed>> offers = new CompletableFuture<>();
+        Mockito.when(api.listOfferers(PLOT, WORLD)).thenReturn(offers);
+
+        var suggesting = manager.suggestionFactory().suggest(source, "realty offer accept ");
+        Mockito.verify(steve).canSee(anna);
+        offers.complete(List.of());
+
+        Assertions.assertEquals(List.of("Anna"), suggesting.join().list().stream().map(Suggestion::suggestion).toList());
+        Mockito.verify(steve).canSee(anna);
+    }
+
     @Test
     void acceptSuggests_thePartiesWithAnOfferOnThePlotHere() {
         Mockito.when(api.listOfferers(PLOT, WORLD)).thenReturn(CompletableFuture.completedFuture(
@@ -279,7 +302,7 @@ class BuyAsCommandsTest {
         List<String> offered = manager.suggestionFactory().suggestImmediately(source, "realty offer accept ").list()
                 .stream().map(suggestion -> suggestion.suggestion()).toList();
 
-        Assertions.assertEquals(List.of("bus:Acme", "Steve"), offered);
+        Assertions.assertEquals(List.of("bus:#7", "Steve"), offered);
     }
 
     @Test

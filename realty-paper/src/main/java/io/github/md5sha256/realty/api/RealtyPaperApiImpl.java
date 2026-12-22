@@ -422,9 +422,16 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
         // rollback has finished, that buyer is the stored titleholder.
         return serializeRegion(region, () -> new BuyResult.NoFreeholdContract(regionId), current -> CompletableFuture.supplyAsync(() -> {
             RealtyBackend.BuyResult result = realtyApi.executeBuy(regionId, worldId, ctx, buyer, bypassConflict);
-            return result instanceof RealtyBackend.BuyResult.Success
-                    ? titleRead(result, regionId, worldId, buyer)
-                    : nothingWritten(result);
+            if (!(result instanceof RealtyBackend.BuyResult.Success reserved)) {
+                return nothingWritten(result);
+            }
+            try {
+                return titleRead(result, regionId, worldId, buyer);
+            } catch (RuntimeException ex) {
+                // Nothing is paid yet, so the buyer must not keep the title.
+                realtyApi.rollbackBuy(regionId, worldId, buyer, reserved);
+                throw ex;
+            }
         }, executorState.dbExec()).thenComposeAsync(written -> switch (written.result()) {
             case RealtyBackend.BuyResult.Success success ->
                     handleBuyPayment(current, regionId, worldId, buyer, placedBy, success, written);
@@ -458,7 +465,14 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
         // Region is already reserved in DB. Process payment, rollback DB on failure.
         double owed = fees.buyerTotal();
         if (owed > 0) {
-            double balance = economyProvider.getBalance(buyer);
+            double balance;
+            try {
+                balance = economyProvider.getBalance(buyer);
+            } catch (RuntimeException ex) {
+                logger.log(Level.WARNING, "The balance of the buyer of " + regionId + " could not be read", ex);
+                return rollbackBuyAsync(regionId, worldId, buyer, reserved)
+                        .thenApply(ignored -> new BuyResult.Error(String.valueOf(ex.getMessage())));
+            }
             if (balance < owed) {
                 return rollbackBuyAsync(regionId, worldId, buyer, reserved)
                         .thenApply(ignored -> new BuyResult.InsufficientFunds(owed, balance));

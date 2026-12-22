@@ -86,6 +86,7 @@ import io.github.md5sha256.realty.command.UnsetCommandGroup;
 import io.github.md5sha256.realty.command.VersionCommand;
 import io.github.md5sha256.realty.command.util.BuyingParty;
 import io.github.md5sha256.realty.command.util.Deadlines;
+import io.github.md5sha256.realty.command.util.OffererFinder;
 import io.github.md5sha256.realty.command.util.PartyNameParser;
 import io.github.md5sha256.realty.command.util.PartySuggestions;
 import io.github.md5sha256.realty.command.util.SafeLocationFinder;
@@ -1275,7 +1276,8 @@ public final class Realty extends JavaPlugin {
                 new OfferCommandGroup(getServer(),
                         paperApi,
                         this.actorContexts,
-                        this.partyResolver,
+                        new OffererFinder(paperApi, this.partyResolver, buyingParty, accessNames, this.partyNames,
+                                executorState, messageContainer),
                         buyingParty,
                         executorState,
                         messageContainer,
