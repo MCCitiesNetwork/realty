@@ -89,6 +89,10 @@ auction. It gains one, on every freehold. `realty.command.auction.cancel.others`
 staff go on cancelling any auction. An operator who gave the existing node to staff who are not ops
 must give them the new one too.
 
+A player who acts for the titleholder, as member or authorizer, cannot be its agent: they would keep
+an agent's rights after leaving. When the title changes hands, the old titleholder's agents, their
+fees and the open invites end.
+
 Two existing rules are unchanged:
 
 - While a freehold has no titleholder, its authority acts for it, and any manager of the

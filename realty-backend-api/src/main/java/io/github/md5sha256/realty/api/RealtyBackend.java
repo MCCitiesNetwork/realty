@@ -39,6 +39,7 @@ public interface RealtyBackend {
         record Success() implements InviteAgentResult {}
         record NoFreeholdContract() implements InviteAgentResult {}
         record NotTitleHolder() implements InviteAgentResult {}
+        /** The invitee is the titleholder, or acts for the account or group that is. */
         record IsTitleHolder() implements InviteAgentResult {}
         record IsAuthority() implements InviteAgentResult {}
         record AlreadyAgent() implements InviteAgentResult {}
@@ -77,6 +78,8 @@ public interface RealtyBackend {
         record Success(@NotNull UUID inviterId) implements AcceptAgentInviteResult {}
         record NotFound() implements AcceptAgentInviteResult {}
         record AlreadyAgent() implements AcceptAgentInviteResult {}
+        /** The invitee is the titleholder, or by now acts for it; the invite stays pending. */
+        record IsTitleHolder() implements AcceptAgentInviteResult {}
         /** The invitee may not deal with the freehold's authority; the invite stays pending. */
         record IsAuthority() implements AcceptAgentInviteResult {}
     }

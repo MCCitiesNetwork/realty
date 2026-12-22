@@ -64,8 +64,8 @@ agent-invite:
     already-invited: <prefix> <player> already has a pending invite for region <yellow><region>.</yellow>
     already-agent: <prefix> <player> is already an agent for region <yellow><region>.</yellow>
     not-titleholder: <prefix> You are not the title holder of region <yellow><region>.</yellow>
-    is-titleholder: <prefix> <player> is the title holder of region <yellow><region></yellow>
-        and cannot be invited as an agent.
+    is-titleholder: <prefix> <player> is the title holder of region <yellow><region></yellow>,
+        or acts for it, and cannot be invited as an agent.
     is-authority: <prefix> <player> acts for the authority of region <yellow><region></yellow>
         and cannot be invited as an agent.
     no-freehold: <prefix> Region <yellow><region></yellow> is not a freehold.
@@ -75,6 +75,8 @@ agent-invite-accept:
         agent for region <yellow><region>.</yellow>
     not-found: <prefix> You do not have a pending invite for region <yellow><region>.</yellow>
     already-agent: <prefix> You are already an agent for region <region>.
+    is-titleholder: <prefix> You act for the title holder of region <yellow><region></yellow>
+        and cannot become its agent.
     is-authority: <prefix> You act for the authority of region <yellow><region></yellow>
         and cannot become its agent.
     error: '<prefix> Failed to accept agent invite: <error>'
