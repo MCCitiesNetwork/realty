@@ -624,9 +624,14 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
         // interleave with a concurrent extend/unrent on the same lease.
         return serializeRegion(region, () -> new RentResult.NoLeaseholdContract(regionId), current -> CompletableFuture.supplyAsync(() -> {
             RealtyBackend.RentResult result = realtyApi.rentRegion(regionId, worldId, tenantId);
-            if (result instanceof RealtyBackend.RentResult.Success) {
-                Map<String, String> placeholders = realtyApi.getRegionPlaceholders(regionId, worldId);
-                return Map.entry(result, placeholders);
+            if (result instanceof RealtyBackend.RentResult.Success reserved) {
+                try {
+                    return Map.entry(result, realtyApi.getRegionPlaceholders(regionId, worldId));
+                } catch (RuntimeException ex) {
+                    // Nothing is paid yet, so the tenant must not keep what was reserved.
+                    realtyApi.rollbackRent(regionId, worldId, tenantId, reserved);
+                    throw ex;
+                }
             }
             return Map.<RealtyBackend.RentResult, Map<String, String>>entry(result, Map.of());
         }, executorState.dbExec()).thenComposeAsync(entry -> switch (entry.getKey()) {
@@ -654,13 +659,20 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
         double price = reserved.price();
         // Region is already reserved in DB. Process payment, rollback DB on failure.
         if (price > 0) {
-            double balance = economyProvider.getBalance(Party.personal(tenantId));
+            double balance;
+            try {
+                balance = economyProvider.getBalance(Party.personal(tenantId));
+            } catch (RuntimeException ex) {
+                logger.log(Level.WARNING, "The balance of the tenant of " + regionId + " could not be read", ex);
+                return rollbackRentAsync(regionId, worldId, tenantId, reserved)
+                        .thenApply(ignored -> new RentResult.Error(String.valueOf(ex.getMessage())));
+            }
             if (balance < price) {
                 return rollbackRentAsync(regionId, worldId, tenantId, reserved)
                         .thenApply(ignored -> new RentResult.InsufficientFunds(price, balance));
             }
-            PaymentResult result = economyProvider.transfer(
-                    Party.personal(tenantId), reserved.landlord(), price, "Rental Payment: " + regionId, tenantId);
+            PaymentResult result = payLandlord(tenantId, reserved.landlord(), price,
+                    "Rental Payment: " + regionId);
             if (result instanceof PaymentResult.Failure failure) {
                 return rollbackRentAsync(regionId, worldId, tenantId, reserved)
                         .thenApply(ignored -> new RentResult.PaymentFailed(failure.errorMessage()));
@@ -677,6 +689,17 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
                 regionId, reserved.landlord());
         return CompletableFuture.runAsync(() -> clearAccess(regionId, worldId), executorState.dbExec())
                 .thenApply(ignored -> success);
+    }
+
+    /** Pays a rent or an extension. A transfer that throws is a failure, so that the reservation is rolled back. */
+    private @NotNull PaymentResult payLandlord(@NotNull UUID tenantId, @NotNull Party landlord, double price,
+                                               @NotNull String ledgerMessage) {
+        try {
+            return economyProvider.transfer(Party.personal(tenantId), landlord, price, ledgerMessage, tenantId);
+        } catch (RuntimeException ex) {
+            logger.log(Level.WARNING, "A transfer threw: " + ledgerMessage, ex);
+            return new PaymentResult.Failure(ex.getMessage() != null ? ex.getMessage() : ex.toString());
+        }
     }
 
     private @NotNull CompletableFuture<Void> rollbackRentAsync(@NotNull String regionId,
@@ -770,9 +793,14 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
         // payment cannot interleave with a concurrent unrent on the same lease.
         return serializeRegion(region, () -> new ExtendResult.NoLeaseholdContract(regionId), current -> CompletableFuture.supplyAsync(() -> {
             RealtyBackend.RenewLeaseholdResult result = realtyApi.renewLeasehold(regionId, worldId, tenantId);
-            if (result instanceof RealtyBackend.RenewLeaseholdResult.Success) {
-                Map<String, String> placeholders = realtyApi.getRegionPlaceholders(regionId, worldId);
-                return Map.entry(result, placeholders);
+            if (result instanceof RealtyBackend.RenewLeaseholdResult.Success reserved) {
+                try {
+                    return Map.entry(result, realtyApi.getRegionPlaceholders(regionId, worldId));
+                } catch (RuntimeException ex) {
+                    // Nothing is paid yet, so the tenant must not keep what was reserved.
+                    realtyApi.rollbackRenewLeasehold(regionId, worldId, tenantId, reserved);
+                    throw ex;
+                }
             }
             return Map.<RealtyBackend.RenewLeaseholdResult, Map<String, String>>entry(result, Map.of());
         }, executorState.dbExec()).thenComposeAsync(entry -> switch (entry.getKey()) {
@@ -800,13 +828,20 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
         double price = reserved.price();
         // Lease is already extended in DB. Process payment, rollback DB on failure.
         if (price > 0) {
-            double balance = economyProvider.getBalance(Party.personal(tenantId));
+            double balance;
+            try {
+                balance = economyProvider.getBalance(Party.personal(tenantId));
+            } catch (RuntimeException ex) {
+                logger.log(Level.WARNING, "The balance of the tenant of " + regionId + " could not be read", ex);
+                return rollbackExtendAsync(regionId, worldId, tenantId, reserved)
+                        .thenApply(ignored -> new ExtendResult.Error(String.valueOf(ex.getMessage())));
+            }
             if (balance < price) {
                 return rollbackExtendAsync(regionId, worldId, tenantId, reserved)
                         .thenApply(ignored -> new ExtendResult.InsufficientFunds(price, balance));
             }
-            PaymentResult result = economyProvider.transfer(
-                    Party.personal(tenantId), reserved.landlord(), price, "Lease Extension Payment: " + regionId, tenantId);
+            PaymentResult result = payLandlord(tenantId, reserved.landlord(), price,
+                    "Lease Extension Payment: " + regionId);
             if (result instanceof PaymentResult.Failure failure) {
                 return rollbackExtendAsync(regionId, worldId, tenantId, reserved)
                         .thenApply(ignored -> new ExtendResult.PaymentFailed(failure.errorMessage()));
