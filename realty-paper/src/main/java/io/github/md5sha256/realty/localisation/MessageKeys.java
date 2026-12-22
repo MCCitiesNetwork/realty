@@ -38,6 +38,7 @@ public final class MessageKeys {
     public static final String SYNC_PROBLEM = "sync.problem";
 
     public static final String ACCESS_UNKNOWN_ROLE = "access.unknown-role";
+    public static final String ACCESS_NAME_NEEDS_PREFIX = "access.name-needs-prefix";
     public static final String ACCESS_ROLE_NEEDS_PREFIX = "access.role-needs-prefix";
     public static final String ACCESS_BUSINESS_REQUIRED = "access.business-required";
 

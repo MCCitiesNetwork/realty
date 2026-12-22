@@ -28,6 +28,9 @@ public final class TitleOwners {
         }
 
         record Unknown(@NotNull String reason) implements Owners {}
+
+        /** Treasury has the account but has closed it, which no later read will change. */
+        record Archived(@NotNull String reason) implements Owners {}
     }
 
     private final @Nullable TreasuryApi treasury;
@@ -57,7 +60,7 @@ public final class TitleOwners {
                 return new Owners.Unknown("Treasury has no account #" + accountId);
             }
             if (account.isArchived()) {
-                return new Owners.Unknown("account #" + accountId + " is archived");
+                return new Owners.Archived("account #" + accountId + " is archived");
             }
             Set<UUID> players = new HashSet<>();
             for (AccountMember member : this.treasury.getMembers(accountId)) {

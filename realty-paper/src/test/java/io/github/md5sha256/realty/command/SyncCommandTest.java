@@ -19,6 +19,6 @@ class SyncCommandTest {
 
         Assertions.assertEquals(2, lines.size());
         Assertions.assertTrue(lines.get(0).contains("Checked 12 plots and changed 3."), lines.get(0));
-        Assertions.assertTrue(lines.get(1).contains("The firm Acme was disbanded. Nothing was changed"), lines.get(1));
+        Assertions.assertTrue(lines.get(1).contains("The firm Acme was disbanded. Where people could not be read"), lines.get(1));
     }
 }

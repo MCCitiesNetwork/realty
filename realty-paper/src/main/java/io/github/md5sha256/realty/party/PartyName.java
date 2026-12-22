@@ -27,6 +27,25 @@ import java.util.OptionalInt;
 public sealed interface PartyName extends ParsedPartyName
         permits PartyName.Bare, PartyName.Typed, PartyName.Id, PartyName.TypedId {
 
+    /**
+     * Whether two names are the same but for the case of A to Z. Not {@link String#equalsIgnoreCase}, which
+     * also takes some other letters for these, such as a dotless i for an i, and so one firm for another.
+     */
+    static boolean same(@NotNull String first, @NotNull String second) {
+        return lowerAscii(first).equals(lowerAscii(second));
+    }
+
+    private static @NotNull String lowerAscii(@NotNull String name) {
+        StringBuilder lower = new StringBuilder(name);
+        for (int i = 0; i < lower.length(); i++) {
+            char c = lower.charAt(i);
+            if (c >= 'A' && c <= 'Z') {
+                lower.setCharAt(i, (char) (c - 'A' + 'a'));
+            }
+        }
+        return lower.toString();
+    }
+
     record Bare(@NotNull String name) implements PartyName {
         @Override
         public @NotNull String shown() {

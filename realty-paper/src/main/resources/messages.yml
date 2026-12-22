@@ -39,12 +39,14 @@ party:
     holding-account: '<prefix> <red><yellow><name></yellow> is the account Realty holds instalments in, so it cannot be named here.'
 access:
     unknown-role: '<prefix> <red><yellow><firm></yellow> has no role <yellow><role></yellow>.'
+    name-needs-prefix: '<prefix> <red>No player named <yellow><name></yellow> is known here. If you mean
+        everyone in it, write <yellow><example></yellow>.'
     role-needs-prefix: '<prefix> <red>To name a role, write <yellow><example></yellow>.'
     business-required: '<prefix> <red>Firms can be added only while the Business plugin is running.'
 sync:
     started: '<prefix> Checking who may build on each plot...'
     finished: '<prefix> Checked <yellow><checked></yellow> plots and changed <yellow><changed></yellow>.'
-    problem: '<prefix> <red><problem>. Nothing was changed on the plots that depend on it.'
+    problem: '<prefix> <red><problem>. Where people could not be read, nobody was added or removed.'
 group:
     mapped: <prefix> Group <yellow><group></yellow> now uses the account <green><account></green>.
     unmapped: <prefix> Group <yellow><group></yellow> no longer has an account.

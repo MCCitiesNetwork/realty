@@ -26,6 +26,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.IntFunction;
+import java.util.stream.Collectors;
 
 /**
  * Finds who a {@link PlotAccessName} names. Both methods ask Treasury, Business and the database, so
@@ -59,14 +60,30 @@ public final class PlotAccessResolver {
         this.accountNames = accountNames;
     }
 
-    /** A firm must be open and have the role, and Business must be running to say so. */
+    /**
+     * A firm must be open and have the role, and Business must be running to say so. A name without a
+     * prefix is only ever a player: a firm can take the name of a player the server has forgotten, and its
+     * whole staff would be let in instead.
+     */
     public @NotNull AccessTarget toAdd(@NotNull PlotAccessName name, @Nullable UUID sender) {
         if (namesFirm(name.name()) && this.firms.current().isEmpty()) {
             return refused(MessageKeys.ACCESS_BUSINESS_REQUIRED, name);
         }
         AccessTarget target = resolve(name, sender);
+        if (name.name() instanceof PartyName.Bare bare) {
+            return switch (target) {
+                case AccessTarget.Entry entry -> needsPrefix(PartyType.of(entry.account().kind()), bare);
+                case AccessTarget.Group _ -> needsPrefix(PartyType.GROUP, bare);
+                case AccessTarget.Player _, AccessTarget.Refused _ -> target;
+            };
+        }
         return target instanceof AccessTarget.Entry entry && entry.account().kind() == AccountKind.BUSINESS
                 ? openFirm(name, entry) : target;
+    }
+
+    private static @NotNull AccessTarget needsPrefix(@NotNull PartyType type, @NotNull PartyName.Bare name) {
+        return new AccessTarget.Refused(new PartyRefusal(MessageKeys.ACCESS_NAME_NEEDS_PREFIX, name.shown(),
+                Map.of(PartyPlaceholders.EXAMPLE, type.typed(name.name()))));
     }
 
     /**
@@ -85,7 +102,7 @@ public final class PlotAccessResolver {
                     ? this.staff.forAccount(entry.accountId()) : new FirmStaff.Result.NoFirm();
             String shown = firm instanceof FirmStaff.Result.Staff staffed ? staffed.name()
                     : this.accountNames.apply(entry.accountId());
-            if (entry.roleName().equalsIgnoreCase(name.role()) && names(name.name(), entry, shown)) {
+            if (PartyName.same(entry.roleName(), name.role()) && names(name.name(), entry, shown)) {
                 found.add(new AccessTarget.Entry(new Party.Account(entry.accountId(), entry.accountKind()),
                         entry.roleName(), shown));
             }
@@ -94,7 +111,7 @@ public final class PlotAccessResolver {
         if (playerName.isPresent()) {
             for (UUID member : members) {
                 String known = this.playerNames.apply(member);
-                if (known.equalsIgnoreCase(playerName.get())) {
+                if (PartyName.same(known, playerName.get()) || member.toString().equals(playerName.get())) {
                     found.add(new AccessTarget.Player(member, known));
                 }
             }
@@ -102,16 +119,22 @@ public final class PlotAccessResolver {
         if (found.size() == 1) {
             return found.getFirst();
         }
-        List<String> choices = found.stream().map(PlotAccessResolver::typedExactly).distinct().toList();
-        return choices.size() > 1 ? new AccessTarget.Refused(new PartyRefusal(MessageKeys.PARTY_AMBIGUOUS_NAME,
-                name.name().shown(), Map.of(PartyPlaceholders.CHOICES, String.join(", ", choices))))
-                : toRemoveUnmatched(name, sender);
+        if (found.isEmpty()) {
+            return toRemoveUnmatched(name, sender);
+        }
+        // Two players can be known by one name, when one has given it up. Only their ids tell them apart.
+        boolean namesakes = found.stream().filter(AccessTarget.Player.class::isInstance).count() > 1;
+        String choices = found.stream().map(target -> typedExactly(target, namesakes))
+                .collect(Collectors.joining(", "));
+        return new AccessTarget.Refused(new PartyRefusal(MessageKeys.PARTY_AMBIGUOUS_NAME, name.name().shown(),
+                Map.of(PartyPlaceholders.CHOICES, choices)));
     }
 
     /** What a sender types to mean this target and no other. */
-    private static @NotNull String typedExactly(@NotNull AccessTarget target) {
+    private static @NotNull String typedExactly(@NotNull AccessTarget target, boolean playerById) {
         return switch (target) {
-            case AccessTarget.Player player -> PartyType.PLAYER.typed(player.name());
+            case AccessTarget.Player player ->
+                    PartyType.PLAYER.typed(playerById ? player.id().toString() : player.name());
             case AccessTarget.Group group -> PartyType.GROUP.typed(group.name());
             case AccessTarget.Entry entry -> new PlotAccessName(new PartyName.TypedId(
                     PartyType.of(entry.account().kind()), entry.account().accountId()), entry.role()).typed();
@@ -125,8 +148,8 @@ public final class PlotAccessResolver {
         return switch (name) {
             case PartyName.Id id -> id.accountId() == entry.accountId();
             case PartyName.TypedId id -> id.accountId() == entry.accountId() && id.type() == type;
-            case PartyName.Typed typed -> typed.type() == type && typed.name().equalsIgnoreCase(shown);
-            case PartyName.Bare bare -> bare.name().equalsIgnoreCase(shown);
+            case PartyName.Typed typed -> typed.type() == type && PartyName.same(typed.name(), shown);
+            case PartyName.Bare bare -> PartyName.same(bare.name(), shown);
         };
     }
 

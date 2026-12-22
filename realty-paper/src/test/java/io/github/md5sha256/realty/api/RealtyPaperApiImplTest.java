@@ -1363,6 +1363,8 @@ class RealtyPaperApiImplTest {
             Assertions.assertEquals(0, vacant.getMembers().size());
             Assertions.assertTrue(let.getOwners().contains(TITLE_HOLDER_ID));
             Assertions.assertTrue(let.getMembers().contains(TENANT_ID));
+            verify(realtyApi).clearPlotAccess("vacant", WORLD_ID);
+            verify(realtyApi, never()).clearPlotAccess("let", WORLD_ID);
         }
 
         private static ProtectedCuboidRegion childOf(ProtectedRegion parent, String id) throws Exception {

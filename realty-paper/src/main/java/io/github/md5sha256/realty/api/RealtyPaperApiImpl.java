@@ -392,12 +392,16 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
                             @NotNull TitleOwners.Owners owners) {
         switch (owners) {
             case TitleOwners.Owners.Known known -> TitleOwners.apply(region, known);
-            case TitleOwners.Owners.Unknown(String reason) -> {
-                region.getOwners().clear();
-                logger.warning("The title of " + region.getId() + " passed to " + holder + ", but who belongs to"
-                        + " it could not be read, so the region has no owners yet: " + reason);
-            }
+            case TitleOwners.Owners.Unknown(String reason) -> leaveWithoutOwners(region, holder, reason);
+            case TitleOwners.Owners.Archived(String reason) -> leaveWithoutOwners(region, holder, reason);
         }
+    }
+
+    private void leaveWithoutOwners(@NotNull ProtectedRegion region, @Nullable Party holder,
+                                    @NotNull String reason) {
+        region.getOwners().clear();
+        logger.warning("The title of " + region.getId() + " passed to " + holder + ", but who belongs to"
+                + " it could not be read, so the region has no owners yet: " + reason);
     }
 
     @Override
@@ -3206,7 +3210,13 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
      */
     private void releaseFromOldLandlord(@NotNull String childId, @NotNull UUID worldId) {
         logFailure(serializeByRegion(childId, worldId, () -> CompletableFuture
-                        .supplyAsync(() -> readStoredState(childId, worldId), executorState.dbExec())
+                        .supplyAsync(() -> {
+                            RealtyBackend.RegionWithState stored = readStoredState(childId, worldId);
+                            if (isVacant(stored)) {
+                                clearAccess(childId, worldId);
+                            }
+                            return stored;
+                        }, executorState.dbExec())
                         .thenAcceptAsync(stored -> ifInWorldGuard(childId, worldId, "The landlord of " + childId
                                 + " changed", child -> clearVacant(child.region(), stored)),
                                 executorState.mainThreadExec())),
@@ -3218,10 +3228,14 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
      * contract, and one named here would keep the region after losing it. Main thread.
      */
     private static void clearVacant(@NotNull ProtectedRegion region, @Nullable RealtyBackend.RegionWithState stored) {
-        if (stored != null && stored.state() == RegionState.FOR_LEASE) {
+        if (isVacant(stored)) {
             region.getOwners().clear();
             region.getMembers().clear();
         }
+    }
+
+    private static boolean isVacant(@Nullable RealtyBackend.RegionWithState stored) {
+        return stored != null && stored.state() == RegionState.FOR_LEASE;
     }
 
     /** The selection's shape, or for a shape Realty does not create, its bounding box. */

@@ -279,8 +279,9 @@ looked up as every type and refused when it matches more than one, as for a land
   one. A role needs the `bus:` prefix: `Acme/Architect` is refused with the prefixed form.
 - `#<id>` and `bus:#<id>` work. A system account, or a personal account's id, is refused.
 - A role must exist in the firm when it is added, matched without regard to case.
-- A bare name is looked up as a player, a permission group, a firm and a government account, and
-  refused with the choices when more than one matches. An unmapped group must be written `grp:`,
+- A name without a prefix is only ever a player. One that is a firm, a government account or a mapped
+  group is refused with the prefixed form: a firm can take the name of a player the server has
+  forgotten, and its whole staff would be let in instead. An unmapped group must be written `grp:`,
   because Realty has no list of them to search.
 - An unknown player is refused. Today any text is accepted, so `/realty add grp:builders` reports
   success and adds a player who does not exist.
@@ -435,6 +436,7 @@ Only one run is active at a time; a request made during a run starts one more af
 | The account is archived or missing, and not because its firm closed | Owners stay as they are; one warning per account until it recovers |
 | The firm has closed | Its plots and entries are dealt with as in section 1 |
 | The role was renamed or deleted | The entry matches nobody, and the people it added are removed |
+| An access entry's account is archived, or its firm is disbanded or gone | The entry lets nobody in, and the people it added are removed; one warning |
 | The account has no members listed | Its plots have no owners |
 
 A failure to read is never treated as an empty list: an outage must not lock a firm out of its
