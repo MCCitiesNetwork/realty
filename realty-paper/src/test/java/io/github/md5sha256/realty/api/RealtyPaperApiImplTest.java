@@ -863,6 +863,45 @@ class RealtyPaperApiImplTest {
         }
 
         @Test
+        @DisplayName("rolls back when the tenant's balance cannot be read")
+        void balanceThatCannotBeRead_rollsBack() {
+            when(realtyApi.rentRegion(REGION_ID, WORLD_ID, TENANT_ID)).thenReturn(LET);
+            when(economyProvider.getBalance(Party.personal(TENANT_ID)))
+                    .thenThrow(new IllegalStateException("Treasury is down"));
+
+            Assertions.assertEquals(new RealtyPaperApi.RentResult.Error("Treasury is down"), api.rent(wgRegion, TENANT_ID).join());
+
+            verify(realtyApi).rollbackRent(REGION_ID, WORLD_ID, TENANT_ID, LET);
+            verify(economyProvider, never()).transfer(any(), any(), anyDouble(), any(), any());
+        }
+
+        @Test
+        @DisplayName("rolls back when the transfer throws")
+        void transferThatThrows_rollsBack() {
+            when(realtyApi.rentRegion(REGION_ID, WORLD_ID, TENANT_ID)).thenReturn(LET);
+            when(economyProvider.getBalance(Party.personal(TENANT_ID))).thenReturn(1_000_000.0);
+            when(economyProvider.transfer(any(), any(), anyDouble(), any(), any()))
+                    .thenThrow(new IllegalStateException("Treasury is down"));
+
+            Assertions.assertEquals(new RealtyPaperApi.RentResult.PaymentFailed("Treasury is down"), api.rent(wgRegion, TENANT_ID).join());
+
+            verify(realtyApi).rollbackRent(REGION_ID, WORLD_ID, TENANT_ID, LET);
+        }
+
+        @Test
+        @DisplayName("rolls back when the region cannot be read after the lease was written")
+        void leaseThatCannotBeReadBack_rollsBack() {
+            when(realtyApi.rentRegion(REGION_ID, WORLD_ID, TENANT_ID)).thenReturn(LET);
+            when(realtyApi.getRegionPlaceholders(REGION_ID, WORLD_ID))
+                    .thenThrow(new IllegalStateException("Treasury is down"));
+
+            Assertions.assertEquals(new RealtyPaperApi.RentResult.Error("Treasury is down"), api.rent(wgRegion, TENANT_ID).join());
+
+            verify(realtyApi).rollbackRent(REGION_ID, WORLD_ID, TENANT_ID, LET);
+            verify(economyProvider, never()).transfer(any(), any(), anyDouble(), any(), any());
+        }
+
+        @Test
         @DisplayName("success sets tenant as owner and applies LEASED flags")
         void success() {
             when(realtyApi.rentRegion(REGION_ID, WORLD_ID, TENANT_ID))
@@ -1098,6 +1137,45 @@ class RealtyPaperApiImplTest {
 
             Assertions.assertInstanceOf(RealtyPaperApi.ExtendResult.PaymentFailed.class, result);
             verify(realtyApi).rollbackRenewLeasehold(REGION_ID, WORLD_ID, TENANT_ID, RENEWED);
+        }
+
+        @Test
+        @DisplayName("rolls back when the tenant's balance cannot be read")
+        void balanceThatCannotBeRead_rollsBack() {
+            when(realtyApi.renewLeasehold(REGION_ID, WORLD_ID, TENANT_ID)).thenReturn(RENEWED);
+            when(economyProvider.getBalance(Party.personal(TENANT_ID)))
+                    .thenThrow(new IllegalStateException("Treasury is down"));
+
+            Assertions.assertEquals(new RealtyPaperApi.ExtendResult.Error("Treasury is down"), api.extend(wgRegion, TENANT_ID).join());
+
+            verify(realtyApi).rollbackRenewLeasehold(REGION_ID, WORLD_ID, TENANT_ID, RENEWED);
+            verify(economyProvider, never()).transfer(any(), any(), anyDouble(), any(), any());
+        }
+
+        @Test
+        @DisplayName("rolls back when the transfer throws")
+        void transferThatThrows_rollsBack() {
+            when(realtyApi.renewLeasehold(REGION_ID, WORLD_ID, TENANT_ID)).thenReturn(RENEWED);
+            when(economyProvider.getBalance(Party.personal(TENANT_ID))).thenReturn(1_000_000.0);
+            when(economyProvider.transfer(any(), any(), anyDouble(), any(), any()))
+                    .thenThrow(new IllegalStateException("Treasury is down"));
+
+            Assertions.assertEquals(new RealtyPaperApi.ExtendResult.PaymentFailed("Treasury is down"), api.extend(wgRegion, TENANT_ID).join());
+
+            verify(realtyApi).rollbackRenewLeasehold(REGION_ID, WORLD_ID, TENANT_ID, RENEWED);
+        }
+
+        @Test
+        @DisplayName("rolls back when the region cannot be read after the lease was written")
+        void leaseThatCannotBeReadBack_rollsBack() {
+            when(realtyApi.renewLeasehold(REGION_ID, WORLD_ID, TENANT_ID)).thenReturn(RENEWED);
+            when(realtyApi.getRegionPlaceholders(REGION_ID, WORLD_ID))
+                    .thenThrow(new IllegalStateException("Treasury is down"));
+
+            Assertions.assertEquals(new RealtyPaperApi.ExtendResult.Error("Treasury is down"), api.extend(wgRegion, TENANT_ID).join());
+
+            verify(realtyApi).rollbackRenewLeasehold(REGION_ID, WORLD_ID, TENANT_ID, RENEWED);
+            verify(economyProvider, never()).transfer(any(), any(), anyDouble(), any(), any());
         }
 
         @Test
