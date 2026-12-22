@@ -1111,6 +1111,8 @@ public interface RealtyBackend {
         record Created(@NotNull Party.Group group) implements MapGroupResult {}
         record Changed(@NotNull Party.Group previous, @NotNull Party.Group current) implements MapGroupResult {}
         record NoChange(@NotNull Party.Group group) implements MapGroupResult {}
+        /** Money is on its way to or from the group: see {@link #mapGroup(String, Party.Account, boolean)}. */
+        record MoneyMoving(@NotNull Party.Group group, int count) implements MapGroupResult {}
     }
 
     /**
@@ -1118,8 +1120,19 @@ public interface RealtyBackend {
      * has one is changed in place: its party id stays, so every contract that names the group
      * keeps naming it and pays or is paid through the new account from now on. The name is
      * stored in lower case.
+     *
+     * <p>Refused while money is on its way: while the group is paying for a bid or an offer, or is
+     * owed a refund or a line of a sale. The rest would go to or come from the new account, and a
+     * refund would reach an account that never paid.</p>
+     *
+     * @param accountClosed whether the group's present account can no longer pay or be paid. Such
+     *                      money is stuck until the group has another account, so it does not refuse
      */
-    @NotNull MapGroupResult mapGroup(@NotNull String groupName, @NotNull Party.Account account);
+    @NotNull MapGroupResult mapGroup(@NotNull String groupName, @NotNull Party.Account account, boolean accountClosed);
+
+    default @NotNull MapGroupResult mapGroup(@NotNull String groupName, @NotNull Party.Account account) {
+        return mapGroup(groupName, account, false);
+    }
 
     sealed interface UnmapGroupResult {
         record Success(@NotNull Party.Group group) implements UnmapGroupResult {}

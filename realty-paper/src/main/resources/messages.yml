@@ -54,6 +54,8 @@ group:
     still-in-use: <prefix> <red>The group <yellow><group></yellow> is still named by <contracts> contracts and <history> history entries. You can change its account with <yellow>/realty group map</yellow>.
     list-entry: <yellow><group></yellow> → <green><account></green> (<contracts> contracts)
     list-empty: <prefix> No group has an account yet.
+    money-moving: '<prefix> <red>The group <yellow><group></yellow> still pays or is paid through <yellow><account></yellow>:
+        <count> payments, refunds or fees are not settled. Change its account once they are.'
 accept-offer:
     success: <prefix> You have <green>accepted <player>'s offer</green> for region
         <yellow><region>.</yellow>

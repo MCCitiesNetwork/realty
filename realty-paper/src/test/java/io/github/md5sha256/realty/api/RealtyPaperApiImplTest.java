@@ -54,6 +54,7 @@ import io.github.md5sha256.realty.economy.EconomyProvider;
 import io.github.md5sha256.realty.economy.HoldingAccount;
 import io.github.md5sha256.realty.economy.PaymentResult;
 import io.github.md5sha256.realty.economy.SaleSettlement;
+import io.github.md5sha256.realty.economy.TestAccounts;
 import io.github.md5sha256.realty.event.RealtyEventDispatch;
 import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
@@ -68,6 +69,7 @@ import io.github.md5sha256.realty.settings.Settings;
 import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.model.economy.Account;
 import io.paradaux.treasury.model.economy.AccountMember;
+import io.paradaux.treasury.model.economy.AccountType;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.Server;
@@ -243,6 +245,20 @@ class RealtyPaperApiImplTest {
         verify(realtyApi).rollbackPayBid(REGION_ID, WORLD_ID, BUYER, 75.0);
         verify(realtyApi, never()).finalizeBidPurchase(any(), any(), any());
         Assertions.assertFalse(protectedRegion.getOwners().contains(BUYER_ID));
+    }
+
+    @Test
+    void mapGroup_tellsTheBackendWhetherTheGroupsAccountIsClosed() {
+        Party.Account firm = Party.account(77, AccountKind.BUSINESS);
+        when(realtyApi.findGroupParty("police")).thenReturn(Party.group("police", 42, AccountKind.GOVERNMENT));
+        when(treasury.getAccountById(42))
+                .thenReturn(TestAccounts.account(42, AccountType.GOVERNMENT, "Police"))
+                .thenReturn(TestAccounts.account(42, AccountType.GOVERNMENT, "Police").withArchived(true));
+
+        api.mapGroup("police", firm).join();
+        verify(realtyApi).mapGroup("police", firm, false);
+        api.mapGroup("police", firm).join();
+        verify(realtyApi).mapGroup("police", firm, true);
     }
 
     @BeforeEach

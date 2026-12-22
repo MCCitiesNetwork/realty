@@ -2181,7 +2181,8 @@ public class RealtyBackendImpl implements RealtyBackend {
     // --- Group mapping ---
 
     @Override
-    public @NotNull MapGroupResult mapGroup(@NotNull String groupName, @NotNull Party.Account account) {
+    public @NotNull MapGroupResult mapGroup(@NotNull String groupName, @NotNull Party.Account account,
+                                            boolean accountClosed) {
         Party.Group mapped = Party.group(groupName, account.accountId(), account.kind());
         try (SqlSessionWrapper wrapper = database.openSession()) {
             PartyMapper partyMapper = wrapper.partyMapper();
@@ -2198,6 +2199,11 @@ public class RealtyBackendImpl implements RealtyBackend {
             }
             if (previous.equals(mapped)) {
                 return new MapGroupResult.NoChange(previous);
+            }
+            // The lock keeps a payment or a refund from naming the group between this count and the update.
+            int moving = accountClosed ? 0 : partyMapper.countMoneyMoving(partyId);
+            if (moving > 0) {
+                return new MapGroupResult.MoneyMoving(previous, moving);
             }
             // Updated in place, so the party id every contract and history entry points at stays.
             partyMapper.updateGroupAccount(partyId, account.accountId(), account.kind());

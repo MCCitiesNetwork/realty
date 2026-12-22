@@ -477,6 +477,10 @@ accounts and groups, and the initiator is the player who typed the command.
   bid's party and `placedBy`.
 - **Levy brackets** count the titles held by the buying party's wallet, not by the player typing. An
   account and every group mapped to it are one wallet, as they are for property tax.
+- **Mapping a group to another account** is refused while money is on its way: while the group is
+  paying for a bid or an offer, or is owed a refund or a line of a sale. Otherwise a refund would
+  reach an account that never paid. It is allowed when the group's present account is archived, as
+  that money cannot move until the group has another account.
 - Payments begun under the rules before sale fees still pay the seller directly.
 
 Accounts that require authorization stay refused as parties. Treasury wants an authorizer for money

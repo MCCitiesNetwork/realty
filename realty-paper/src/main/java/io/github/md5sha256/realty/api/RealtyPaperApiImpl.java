@@ -2917,7 +2917,7 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
     public @NotNull CompletableFuture<RealtyBackend.MapGroupResult> mapGroup(
             @NotNull String groupName, @NotNull Party.Account account) {
         return CompletableFuture.supplyAsync(
-                () -> realtyApi.mapGroup(groupName, account),
+                () -> realtyApi.mapGroup(groupName, account, hasClosedAccount(groupName)),
                 executorState.dbExec());
     }
 
@@ -2929,6 +2929,12 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
     }
 
     @Override
+    private boolean hasClosedAccount(@NotNull String groupName) {
+        Party.Group group = realtyApi.findGroupParty(groupName);
+        return group != null && titleOwners.of(Party.account(group.accountId(), group.accountKind()))
+                instanceof TitleOwners.Owners.Archived;
+    }
+
     public @NotNull CompletableFuture<List<GroupMapping>> listGroupMappings() {
         return CompletableFuture.supplyAsync(realtyApi::listGroupMappings, executorState.dbExec());
     }

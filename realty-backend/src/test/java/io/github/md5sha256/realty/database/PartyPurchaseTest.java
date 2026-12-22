@@ -230,6 +230,64 @@ class PartyPurchaseTest extends AbstractDatabaseTest {
                 Set.copyOf(logic.listOfferers(REGION, WORLD_ID)));
     }
 
+    // --- Mapping a group to another account ---
+
+    /** What the group paid or is owed belongs to the account it paid from. */
+    private static void assertRemapRefused(String why) {
+        RealtyBackend.MapGroupResult.MoneyMoving moving = Assertions.assertInstanceOf(
+                RealtyBackend.MapGroupResult.MoneyMoving.class, logic.mapGroup("police", FIRM), why);
+        Assertions.assertEquals(POLICE, moving.group());
+        Assertions.assertTrue(moving.count() > 0);
+        Assertions.assertEquals(POLICE, logic.findGroupParty("police"));
+    }
+
+    @Test
+    void remap_isRefusedWhileTheGroupPaysForAnOffer_andWhileItIsOwedTheRefund() {
+        offer(AUTHORIZER, POLICE);
+        accept(POLICE);
+        assertRemapRefused("being paid");
+        Assertions.assertInstanceOf(RealtyBackend.PayOfferResult.Success.class,
+                logic.payOffer(REGION, WORLD_ID, spendsFor(AUTHORIZER, POLICE), POLICE, 30));
+        Assertions.assertTrue(logic.confirmPayOffer(REGION, WORLD_ID, POLICE, AUTHORIZER, 30, false));
+        update("UPDATE FreeholdContractOfferPayment SET paymentDeadline = NOW() - INTERVAL 1 DAY");
+        logic.clearExpiredOfferPayments();
+        assertRemapRefused("owed a refund");
+
+        update("DELETE FROM PendingRefund");
+        Assertions.assertInstanceOf(RealtyBackend.MapGroupResult.Changed.class, logic.mapGroup("police", FIRM));
+    }
+
+    @Test
+    void remap_isRefusedWhileTheGroupPaysForABid() {
+        auction();
+        bid(AUTHORIZER, POLICE, 100);
+        endBidding();
+        assertRemapRefused("being paid");
+    }
+
+    @Test
+    void remap_isRefusedUntilTheGroupHasItsProceeds() {
+        Assertions.assertTrue(logic.createFreehold("station", WORLD_ID, 100.0, AUTHORITY, POLICE));
+        openToOffers("station", WORLD_ID);
+        Assertions.assertInstanceOf(RealtyBackend.OfferResult.Success.class,
+                logic.placeOffer("station", WORLD_ID, player(RIVAL), 50, false));
+        Assertions.assertInstanceOf(RealtyBackend.AcceptOfferResult.Success.class, logic.acceptOffer("station",
+                WORLD_ID, spendsFor(AUTHORIZER, POLICE), Party.personal(RIVAL)));
+        assertRemapRefused("proceeds");
+
+        update("UPDATE SaleFee SET status = 'paid'");
+        Assertions.assertInstanceOf(RealtyBackend.MapGroupResult.Changed.class, logic.mapGroup("police", FIRM));
+    }
+
+    /** Money cannot reach a closed account, so another account is the only way to free it. */
+    @Test
+    void remap_isAllowedWhenTheGroupsAccountIsClosed() {
+        offer(AUTHORIZER, POLICE);
+        accept(POLICE);
+
+        Assertions.assertInstanceOf(RealtyBackend.MapGroupResult.Changed.class, logic.mapGroup("police", FIRM, true));
+    }
+
     @Test
     void anOfferOnAPlotNobodyHolds_isListedWithoutATitleHolder() {
         Assertions.assertTrue(logic.createFreehold("vacant", WORLD_ID, 100.0, AUTHORITY, (Party) null));

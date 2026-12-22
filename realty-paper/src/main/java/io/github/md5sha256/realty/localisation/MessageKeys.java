@@ -54,6 +54,7 @@ public final class MessageKeys {
     public static final String GROUP_NOT_MAPPED = "group.not-mapped";
     public static final String GROUP_STILL_IN_USE = "group.still-in-use";
     public static final String GROUP_LIST_ENTRY = "group.list-entry";
+    public static final String GROUP_MONEY_MOVING = "group.money-moving";
     public static final String GROUP_LIST_EMPTY = "group.list-empty";
 
     // accept-offer

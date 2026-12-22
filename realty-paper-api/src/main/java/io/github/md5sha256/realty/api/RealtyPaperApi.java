@@ -1189,6 +1189,7 @@ public interface RealtyPaperApi {
             @NotNull String groupName, @NotNull Party.Account account);
 
     @NotNull CompletableFuture<RealtyBackend.UnmapGroupResult> unmapGroup(@NotNull String groupName);
+    /** Refused while money is on its way to or from the group, unless its present account is closed. */
 
     @NotNull CompletableFuture<List<GroupMapping>> listGroupMappings();
 
