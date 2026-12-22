@@ -1,13 +1,16 @@
 package io.github.md5sha256.realty.database;
 
+import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.ActorContext;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.database.entity.ActiveAuctionRow;
 import io.github.md5sha256.realty.database.entity.AuctionSort;
+import io.github.md5sha256.realty.database.entity.FreeholdContractBid;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -70,7 +73,7 @@ class ActiveAuctionQueryTest extends AbstractDatabaseTest {
     @Test
     void yieldsARowForAnAuctionNobodyHasBidOn() {
         ActiveAuctionRow row = rowFor(page(null, AuctionSort.ENDING_SOON, 50, 0), "plot_quiet");
-        Assertions.assertNull(row.highestBidderId());
+        Assertions.assertNull(row.highestBidder());
         Assertions.assertNull(row.highestBidPrice());
         Assertions.assertNull(row.highestBidTime());
         Assertions.assertEquals(0, row.bidderCount());
@@ -88,9 +91,24 @@ class ActiveAuctionQueryTest extends AbstractDatabaseTest {
     void carriesTheStandingBidAndItsBidder() {
         Assertions.assertNotNull(logic.performBid("plot_busy", WORLD_ID, ActorContext.player(BIDDER, false), 150.0, false));
         ActiveAuctionRow row = rowFor(page(null, AuctionSort.ENDING_SOON, 50, 0), "plot_busy");
-        Assertions.assertEquals(BIDDER, row.highestBidderId());
+        Assertions.assertEquals(Party.personal(BIDDER), row.highestBidder());
         Assertions.assertEquals(150.0, row.highestBidPrice());
         Assertions.assertNotNull(row.highestBidTime());
+    }
+
+    @Test
+    void carriesABidderThatIsNotAPlayer() {
+        Party.Account firm = Party.account(7, AccountKind.BUSINESS);
+        try (SqlSessionWrapper session = database.openSession(true)) {
+            int auctionId = session.freeholdContractAuctionMapper().selectActiveByRegion("plot_busy", WORLD_ID)
+                    .freeholdContractAuctionId();
+            session.freeholdContractBidMapper().performContractBid(
+                    new FreeholdContractBid(auctionId, firm, BIDDER, 150.0, LocalDateTime.now()),
+                    session.partyMapper().findOrInsert(firm));
+        }
+        ActiveAuctionRow row = rowFor(page(null, AuctionSort.ENDING_SOON, 50, 0), "plot_busy");
+        Assertions.assertEquals(firm, row.highestBidder());
+        Assertions.assertEquals(150.0, row.highestBidPrice());
     }
 
     @Test
