@@ -248,6 +248,8 @@ class RealtyPaperApiImplTest {
     @BeforeEach
     void setUp() {
         signCache = new SignCache();
+        lenient().when(realtyApi.plotAccess(any(), any()))
+                .thenReturn(new RealtyBackend.PlotAccessState(null, List.of(), Set.of()));
         holding = HoldingAccount.vault(() -> new DefaultParties(null, null, null, false, ESCROW_ID, List.of(), List.of()));
         settlement = new SaleSettlement(economyProvider, realtyApi, holding, events, LOG);
         regionContainer = org.mockito.Mockito.mock(RegionContainer.class);
@@ -4301,6 +4303,23 @@ class RealtyPaperApiImplTest {
         }
 
         @Test
+        @DisplayName("a subregion is not created once its parent's titleholder is refused")
+        void subregionOfAParentThatChangedHands_isNotCreated() {
+            when(realtyApi.getFreeholdContract(REGION_ID, WORLD_ID))
+                    .thenReturn(new FreeholdContractEntity(1, GOVERNMENT, BUYER, null, false));
+            CompletableFuture<RealtyPaperApi.QuickCreateSubregionResult> created = api.quickCreateSubregion(
+                    wgRegion, "child_plot", new CuboidRegion(BlockVector3.at(1, 1, 1), BlockVector3.at(5, 5, 5)),
+                    100.0, 3600, 1, GOVERNMENT, GOVERNMENT::equals);
+
+            gate.complete("done");
+
+            Assertions.assertEquals(new RealtyPaperApi.QuickCreateSubregionResult.ParentTitleChanged(REGION_ID),
+                    created.join());
+            Assertions.assertNull(regionManager.getRegion("child_plot"));
+            verify(realtyApi, never()).createLeasehold(any(), any(), anyDouble(), anyLong(), anyInt(), any());
+        }
+
+        @Test
         @DisplayName("a freehold registered while the region is redefined writes to the region WorldGuard has")
         void aFreeholdCreateQueuedBehindARedefineWritesTheCurrentRegion() {
             Party authority = Party.personal(AUTHORITY_ID);
@@ -4341,6 +4360,38 @@ class RealtyPaperApiImplTest {
 
             Assertions.assertInstanceOf(RealtyPaperApi.DeleteResult.Success.class, deleted.join());
             verify(regionProfileService).clearAllFlags(argThat(region -> region.region() == replacement));
+        }
+
+        /** Deletes the plot, held by {@code titleHolder}, and gives the region kept in WorldGuard. */
+        private ProtectedCuboidRegion deletedButKept(Party titleHolder, UUID fromAnEntry, UUID byName) {
+            when(realtyApi.plotAccess(REGION_ID, WORLD_ID))
+                    .thenReturn(new RealtyBackend.PlotAccessState(titleHolder, List.of(), Set.of(fromAnEntry)));
+            when(realtyApi.deleteRegion(REGION_ID, WORLD_ID)).thenReturn(1);
+            CompletableFuture<RealtyPaperApi.DeleteResult> deleted = api.deleteRegion(wgRegion, false);
+            ProtectedCuboidRegion replacement = replaceRegion(40);
+            replacement.getMembers().addPlayer(fromAnEntry);
+            replacement.getMembers().addPlayer(byName);
+            replacement.getOwners().addPlayer(BUYER_ID);
+
+            gate.complete("done");
+
+            Assertions.assertInstanceOf(RealtyPaperApi.DeleteResult.Success.class, deleted.join());
+            Assertions.assertEquals(Set.of(byName), replacement.getMembers().getUniqueIds());
+            return replacement;
+        }
+
+        @Test
+        @DisplayName("a delete that keeps WorldGuard takes out the people an account brought in")
+        void aDeleteThatKeepsWorldGuard_takesOutAnAccountsPeople() {
+            Assertions.assertEquals(0,
+                    deletedButKept(GOVERNMENT, UUID.randomUUID(), UUID.randomUUID()).getOwners().size());
+        }
+
+        @Test
+        @DisplayName("a delete that keeps WorldGuard leaves a player titleholder as owner")
+        void aDeleteThatKeepsWorldGuard_leavesAPlayersOwnership() {
+            Assertions.assertTrue(
+                    deletedButKept(BUYER, UUID.randomUUID(), UUID.randomUUID()).getOwners().contains(BUYER_ID));
         }
 
         @Test

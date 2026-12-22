@@ -16,6 +16,9 @@ import java.util.UUID;
  * events of the same kind on the same region in the same second, with the same players and
  * terms, came back as one. Kind and history id together are unique, so no two rows merge.</p>
  *
+ * <p>The first party is in {@code firstPlayerId} when it is a player, and in {@code firstOtherParty}
+ * otherwise, so that only a buyer that is not a player costs a second read.</p>
+ *
  * <p>Public for the same reason as {@link PartyAccountRow}: it is a mapper method's return type.</p>
  */
 public record ActivityFeedRow(
@@ -26,6 +29,7 @@ public record ActivityFeedRow(
         @NotNull String eventType,
         @NotNull LocalDateTime eventTime,
         @Nullable UUID firstPlayerId,
+        @Nullable Party firstOtherParty,
         @NotNull Party secondParty,
         @Nullable Double price,
         @Nullable Long durationSeconds,
@@ -34,6 +38,6 @@ public record ActivityFeedRow(
 
     @NotNull ActivityRow toActivityRow() {
         return new ActivityRow(kind, worldGuardRegionId, worldId, eventType, eventTime,
-                firstPlayerId, secondParty, price, durationSeconds, extensionsRemaining);
+                firstPlayerId != null ? Party.personal(firstPlayerId) : firstOtherParty, secondParty, price, durationSeconds, extensionsRemaining);
     }
 }

@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.database.entity;
 
+import io.github.md5sha256.realty.api.Party;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -27,7 +28,7 @@ public record ActiveAuctionRow(
         long paymentDurationSeconds,
         double minBid,
         double minStep,
-        @Nullable UUID highestBidderId,
+        @Nullable Party highestBidder,
         @Nullable Double highestBidPrice,
         @Nullable LocalDateTime highestBidTime,
         int bidderCount,

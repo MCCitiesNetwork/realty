@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.command;
 
+import com.sk89q.worldguard.bukkit.WorldGuardPlugin;
 import io.github.md5sha256.realty.api.ActorContext;
 import io.github.md5sha256.realty.api.ExecutorState;
 import io.github.md5sha256.realty.api.Party;
@@ -7,7 +8,6 @@ import io.github.md5sha256.realty.api.RealtyPaperApi;
 import io.github.md5sha256.realty.api.WorldGuardRegion;
 import io.github.md5sha256.realty.api.event.TitleTransferEvent;
 import io.github.md5sha256.realty.api.event.TitleTransferredEvent;
-import io.github.md5sha256.realty.auth.ActorContexts;
 import io.github.md5sha256.realty.auth.RegionRights;
 import io.github.md5sha256.realty.command.util.PartyArguments;
 import io.github.md5sha256.realty.command.util.PartyNameParser;
@@ -43,7 +43,6 @@ import java.util.concurrent.CompletableFuture;
 public record TransferCommand(
         @NotNull RealtyPaperApi api,
         @NotNull RegionRights rights,
-        @NotNull ActorContexts actors,
         @NotNull PartyResolver partyResolver,
         @NotNull SuggestionProvider<Source> partySuggestions,
         @NotNull ExecutorState executorState,
@@ -73,31 +72,29 @@ public record TransferCommand(
             sender.sendMessage(messages.messageFor(MessageKeys.ERROR_NO_REGION));
             return;
         }
-        PartyArguments.resolveThen(partyResolver, executorState, messages, sender, titleHolderName, PartyType.ALL,
-                titleHolder -> checkThenTransfer(sender, region, titleHolder));
+        PartyArguments.resolveDisplayedThen(partyResolver, partyNames, executorState, messages, sender,
+                titleHolderName, PartyType.ALL,
+                (titleHolder, displayName) -> checkThenTransfer(sender, region, titleHolder, displayName));
     }
 
     private void checkThenTransfer(@NotNull CommandSender sender, @NotNull WorldGuardRegion region,
-                                   @NotNull Party titleHolder) {
+                                   @NotNull Party titleHolder, @NotNull String displayName) {
         if (!(sender instanceof Player player)) {
-            transfer(sender, region, titleHolder, ActorContext.console());
+            transfer(sender, region, titleHolder, displayName, ActorContext.console());
             return;
         }
         boolean bypass = player.hasPermission("realty.command.transfer.others");
-        boolean ownsInWorldGuard = region.region().getOwners().contains(player.getUniqueId());
-        CompletableFuture<Boolean> runs = bypass ? CompletableFuture.completedFuture(true)
-                : rights.may(player, region, ownsInWorldGuard, RegionRights.Tier.DISPOSE);
+        RegionRights.Owns owns = RegionRights.Owns.of(region, WorldGuardPlugin.inst().wrapPlayer(player));
         // The new holder is tested too: an account or group takes a title only from someone who manages it.
-        CompletableFuture<ActorContext> actorContext = CompletableFuture.supplyAsync(
-                () -> actors.forRegion(player, bypass, region, titleHolder), executorState.dbExec());
-        runs.thenAcceptBothAsync(actorContext, (may, actor) -> {
-            if (!may) {
+        CompletableFuture.supplyAsync(() -> rights.decide(player, bypass, region, owns,
+                RegionRights.Tier.DISPOSE, titleHolder), executorState.dbExec()).thenAcceptAsync(decision -> {
+            if (!decision.may()) {
                 sender.sendMessage(messages.messageFor(MessageKeys.TRANSFER_NO_PERMISSION));
-            } else if (!SetRouting.mayGive(actor, titleHolder)) {
+            } else if (!SetRouting.mayGive(decision.actor(), titleHolder)) {
                 sender.sendMessage(messages.messageFor(MessageKeys.TRANSFER_NOT_ALLOWED_TO_GIVE,
-                        Placeholder.unparsed("party", partyNames.display(titleHolder))));
+                        Placeholder.unparsed("party", displayName)));
             } else {
-                transfer(sender, region, titleHolder, actor);
+                transfer(sender, region, titleHolder, displayName, decision.actor());
             }
         }, executorState.mainThreadExec()).exceptionally(ex -> reportFailure(sender, ex));
     }
@@ -110,7 +107,7 @@ public record TransferCommand(
     }
 
     private void transfer(@NotNull CommandSender sender, @NotNull WorldGuardRegion region,
-                          @NotNull Party titleHolder, @NotNull ActorContext actor) {
+                          @NotNull Party titleHolder, @NotNull String displayName, @NotNull ActorContext actor) {
         if (!events.fireSync(new TitleTransferEvent(region, titleHolder))) {
             sender.sendMessage(messages.messageFor(MessageKeys.COMMON_ACTION_CANCELLED));
             return;
@@ -119,7 +116,7 @@ public record TransferCommand(
             switch (result) {
                 case RealtyPaperApi.SetTitleHolderResult.Success success -> {
                         sender.sendMessage(messages.messageFor(MessageKeys.TRANSFER_SUCCESS,
-                                Placeholder.unparsed("titleholder", partyNames.display(titleHolder)),
+                                Placeholder.unparsed("titleholder", displayName),
                                 Placeholder.unparsed("region", success.regionId())));
                         events.fireSync(new TitleTransferredEvent(region, titleHolder,
                                 success.previousTitleHolder()));
@@ -134,7 +131,7 @@ public record TransferCommand(
                                 Placeholder.unparsed("region", inPayment.regionId())));
                 case RealtyPaperApi.SetTitleHolderResult.NoChange unchanged ->
                         sender.sendMessage(messages.messageFor(MessageKeys.TRANSFER_ALREADY_TITLEHOLDER,
-                                Placeholder.unparsed("titleholder", partyNames.display(titleHolder)),
+                                Placeholder.unparsed("titleholder", displayName),
                                 Placeholder.unparsed("region", unchanged.regionId())));
                 case RealtyPaperApi.SetTitleHolderResult.UpdateFailed updateFailed ->
                         sender.sendMessage(messages.messageFor(MessageKeys.TRANSFER_UPDATE_FAILED,

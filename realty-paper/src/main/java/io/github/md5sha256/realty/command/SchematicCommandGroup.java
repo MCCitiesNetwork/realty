@@ -6,6 +6,7 @@ import com.sk89q.worldedit.extension.platform.Capability;
 import com.sk89q.worldedit.extent.clipboard.Clipboard;
 import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.world.World;
+import com.sk89q.worldguard.bukkit.WorldGuardPlugin;
 import io.github.md5sha256.realty.api.DurationFormatter;
 import io.github.md5sha256.realty.api.ExecutorState;
 import io.github.md5sha256.realty.api.RealtyBackend;
@@ -120,8 +121,8 @@ public record SchematicCommandGroup(
             capture(player, region, force, floor);
             return;
         }
-        boolean ownsInWorldGuard = region.region().getOwners().contains(player.getUniqueId());
-        this.rights.may(player, region, ownsInWorldGuard, RegionRights.Tier.MANAGE).thenAcceptAsync(may -> {
+        RegionRights.Owns owns = RegionRights.Owns.of(region, WorldGuardPlugin.inst().wrapPlayer(player));
+        this.rights.may(player, region, owns, RegionRights.Tier.MANAGE).thenAcceptAsync(may -> {
             if (!may) {
                 sender.sendMessage(messages.messageFor(MessageKeys.SCHEMATIC_NO_PERMISSION,
                         Placeholder.unparsed("region", region.region().getId())));

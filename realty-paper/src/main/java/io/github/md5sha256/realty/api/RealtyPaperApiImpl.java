@@ -1528,7 +1528,8 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
             @NotNull WorldGuardRegion region, boolean includeWorldGuard) {
         String regionId = region.region().getId();
         UUID worldId = region.world().getUID();
-        return serializeRegion(region, DeleteResult.NotRegistered::new, current -> CompletableFuture.supplyAsync(() -> {
+        return serializeRegion(region, DeleteResult.NotRegistered::new, current -> (includeWorldGuard
+                ? CompletableFuture.<Void>completedFuture(null) : takeOutAccountPeople(current)).thenApplyAsync(ignored -> {
             int deleted = realtyApi.deleteRegion(regionId, worldId);
             if (deleted == 0) {
                 return (DeleteResult) new DeleteResult.NotRegistered();
@@ -1552,6 +1553,21 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
             cause.printStackTrace();
             return new DeleteResult.Error(String.valueOf(cause.getMessage()));
         });
+    }
+
+    /**
+     * Takes the people an account, firm or group brought out of a region that Realty is about to forget:
+     * its access records go with it, and nothing could find those people afterwards. Players added by
+     * name stay. Before the delete, so that if it fails the next sync puts them back.
+     */
+    private @NotNull CompletableFuture<Void> takeOutAccountPeople(@NotNull WorldGuardRegion region) {
+        return CompletableFuture.supplyAsync(() -> realtyApi.plotAccess(region.region().getId(),
+                region.world().getUID()), executorState.dbExec()).thenAcceptAsync(access -> {
+            access.recorded().forEach(region.region().getMembers()::removePlayer);
+            if (access.titleHolder() != null && !(access.titleHolder() instanceof Party.Personal)) {
+                region.region().getOwners().clear();
+            }
+        }, executorState.mainThreadExec());
     }
 
     // --- Delete Subregion ---
@@ -1878,7 +1894,8 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
             @NotNull String childName,
             @NotNull Region selection,
             double price, long durationSeconds, int maxRenewals,
-            @NotNull Party landlord) {
+            @NotNull Party landlord,
+            @NotNull Predicate<@Nullable Party> titleHolderCheck) {
         if (holding.isPaidInto(landlord)) {
             return refuseHoldingAccount();
         }
@@ -1890,6 +1907,9 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
             FreeholdContractEntity freehold = realtyApi.getFreeholdContract(parentId, worldId);
             if (freehold == null) {
                 return Map.entry(new QuickCreateSubregionResult.NoFreeholdContract(parentId), Map.of());
+            }
+            if (!titleHolderCheck.test(freehold.titleHolderParty())) {
+                return Map.entry(new QuickCreateSubregionResult.ParentTitleChanged(parentId), Map.of());
             }
             boolean created = realtyApi.createLeasehold(
                     childName, worldId, price, durationSeconds, maxRenewals, landlord);

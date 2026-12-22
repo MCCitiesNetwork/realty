@@ -1,8 +1,12 @@
 package io.github.md5sha256.realty.access;
 
+import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldguard.protection.regions.ProtectedCuboidRegion;
 import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.RealtyBackend;
+import io.github.md5sha256.realty.api.WorldGuardRegion;
+import io.github.md5sha256.realty.database.entity.PlotAccessEntity;
 import io.github.md5sha256.realty.economy.HoldingAccount;
 import io.github.md5sha256.realty.economy.TestAccounts;
 import io.github.md5sha256.realty.localisation.MessageKeys;
@@ -11,8 +15,10 @@ import io.github.md5sha256.realty.party.FirmStaff;
 import io.github.md5sha256.realty.party.PartyPlaceholders;
 import io.github.md5sha256.realty.party.PartyResolver;
 import io.paradaux.treasury.api.TreasuryApi;
+import io.paradaux.treasury.model.economy.Account;
 import io.paradaux.treasury.model.economy.AccountType;
 import org.bukkit.Server;
+import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
@@ -20,6 +26,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -29,6 +37,8 @@ import java.util.UUID;
 class PlotAccessResolverTest {
 
     private static final UUID STEVE = UUID.randomUUID();
+    private static final UUID ANNA = UUID.randomUUID();
+    private static final UUID WORLD_ID = UUID.randomUUID();
     private static final Party.Account ACME = new Party.Account(12, AccountKind.BUSINESS);
     private static final FirmStaff.Result ACME_STAFF =
             new FirmStaff.Result.Staff(3, false, STEVE, Map.of(STEVE, "Architect"), "Acme");
@@ -39,6 +49,7 @@ class PlotAccessResolverTest {
     private FirmStaff.Result staff = ACME_STAFF;
     private boolean businessRuns = true;
     private PlotAccessResolver resolver;
+    private WorldGuardRegion region;
 
     @BeforeEach
     void setUp() {
@@ -59,7 +70,22 @@ class PlotAccessResolverTest {
         Mockito.when(treasury.getAccountById(12))
                 .thenReturn(TestAccounts.account(12, AccountType.BUSINESS, "Acme Corporate Account"));
         resolver = new PlotAccessResolver(new PartyResolver(server, treasury, backend, firms,
-                HoldingAccount.none("none")), firms, firmStaff);
+                HoldingAccount.none("none")), firms, firmStaff, backend,
+                player -> player.equals(ANNA) ? "Anna" : player.toString(),
+                accountId -> accountId == 7 ? "Interior" : "#" + accountId);
+        World world = Mockito.mock(World.class);
+        Mockito.when(world.getUID()).thenReturn(WORLD_ID);
+        region = new WorldGuardRegion(new ProtectedCuboidRegion("plot", BlockVector3.ZERO, BlockVector3.ONE), world);
+        stored();
+    }
+
+    private void stored(PlotAccessEntity... entries) {
+        Mockito.when(backend.plotAccess("plot", WORLD_ID))
+                .thenReturn(new RealtyBackend.PlotAccessState(null, List.of(entries), Set.of()));
+    }
+
+    private static PlotAccessEntity entry(int accountId, AccountKind kind, String role) {
+        return new PlotAccessEntity(1, 1, accountId, kind, role, null, LocalDateTime.now());
     }
 
     private AccessTarget toAdd(String typed) {
@@ -67,7 +93,7 @@ class PlotAccessResolverTest {
     }
 
     private AccessTarget toRemove(String typed) {
-        return resolver.toRemove(name(typed), null);
+        return resolver.toRemove(name(typed), region, Set.of(ANNA), null);
     }
 
     private static PlotAccessName name(String typed) {
@@ -166,5 +192,51 @@ class PlotAccessResolverTest {
                 "the firm may have deleted the role since");
         businessRuns = false;
         Assertions.assertEquals(new AccessTarget.Entry(ACME, "Cook", "#12"), toRemove("bus:#12/Cook"));
+    }
+
+    /** Such an account can pay nothing, which does not matter for taking its people off a plot. */
+    @Test
+    void removing_findsAStoredEntryWhoseAccountIsArchived() {
+        Account interior = TestAccounts.account(7, AccountType.GOVERNMENT, "Interior").withArchived(true);
+        Mockito.when(treasury.getAccountById(7)).thenReturn(interior);
+        Mockito.when(treasury.getGovernmentAccountByName("Interior")).thenReturn(interior);
+        assertRefused(MessageKeys.PARTY_ARCHIVED_ACCOUNT, toRemove("gov:#7"));
+
+        stored(entry(7, AccountKind.GOVERNMENT, ""), entry(12, AccountKind.BUSINESS, "Architect"));
+        AccessTarget stored = new AccessTarget.Entry(new Party.Account(7, AccountKind.GOVERNMENT), "", "Interior");
+        for (String typed : List.of("gov:Interior", "gov:#7", "#7", "interior")) {
+            Assertions.assertEquals(stored, toRemove(typed), typed);
+        }
+        assertRefused(MessageKeys.PARTY_TYPE_MISMATCH, toRemove("bus:#7"));
+    }
+
+    @Test
+    void removingARole_isWrittenAsItWasStored() {
+        stored(entry(12, AccountKind.BUSINESS, "Architect"), entry(12, AccountKind.BUSINESS, ""));
+
+        Assertions.assertEquals(new AccessTarget.Entry(ACME, "Architect", "Acme"), toRemove("bus:acme/architect"));
+        Assertions.assertEquals(new AccessTarget.Entry(ACME, "", "Acme"), toRemove("bus:Acme"));
+    }
+
+    @Test
+    void removingANameThatFitsTwo_isRefusedWithTheChoices() {
+        staff = new FirmStaff.Result.Staff(3, false, STEVE, Map.of(), "Anna");
+        stored(entry(12, AccountKind.BUSINESS, ""));
+
+        AccessTarget.Refused refused = Assertions.assertInstanceOf(AccessTarget.Refused.class, toRemove("Anna"));
+
+        Assertions.assertEquals(MessageKeys.PARTY_AMBIGUOUS_NAME, refused.refusal().messageKey());
+        Assertions.assertEquals(Map.of(PartyPlaceholders.CHOICES, "bus:#12, plr:Anna"),
+                refused.refusal().placeholders());
+        Assertions.assertEquals(new AccessTarget.Player(ANNA, "Anna"), toRemove("plr:Anna"));
+    }
+
+    /** The server drops players who have been away for long from its list of names. */
+    @Test
+    void removing_findsAMemberTheServerNoLongerKnowsByName() {
+        assertRefused(MessageKeys.PARTY_PLAYER_NOT_FOUND, toAdd("plr:Anna"));
+
+        Assertions.assertEquals(new AccessTarget.Player(ANNA, "Anna"), toRemove("plr:anna"));
+        Assertions.assertEquals(new AccessTarget.Player(ANNA, "Anna"), toRemove("Anna"));
     }
 }

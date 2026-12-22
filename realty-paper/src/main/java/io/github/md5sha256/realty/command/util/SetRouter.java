@@ -37,7 +37,12 @@ public record SetRouter(@NotNull RealtyPaperApi api, @NotNull ActorContexts acto
                         @NotNull Logger logger) {
 
     /** Which {@link ActorContext} test "holds the region" uses. */
-    public enum HolderTest { MANAGES, REASSIGNS }
+    public enum HolderTest {
+        MANAGES,
+        REASSIGNS,
+        /** On a freehold, {@link ActorContext#mayDispose}; on a leasehold, manages the landlord. */
+        DISPOSES
+    }
 
     /** What a command needs once it is allowed to proceed. */
     public record Routed(@NotNull SetRouting.Outcome outcome, @NotNull ActorContext actor,
@@ -104,6 +109,7 @@ public record SetRouter(@NotNull RealtyPaperApi api, @NotNull ActorContexts acto
         boolean holds = holder != null && switch (holderTest) {
             case MANAGES -> actor.mayManage(holder);
             case REASSIGNS -> actor.mayReassign(holder);
+            case DISPOSES -> lease == null ? actor.mayDispose(read.freehold()) : actor.mayManage(holder);
         };
         boolean tenant = SetRouting.isTenant(actor, lease);
         boolean canPropose = lease != null && SetRouting.canPropose(actor, lease);

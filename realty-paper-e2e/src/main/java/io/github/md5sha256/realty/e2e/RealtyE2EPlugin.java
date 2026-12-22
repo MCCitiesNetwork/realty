@@ -30,8 +30,6 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -150,8 +148,8 @@ public final class RealtyE2EPlugin extends JavaPlugin implements Listener {
                         Integer.parseInt(args[4]));
                 case "delete" -> deleteRegion(args[1]);
                 case "firm" -> createFirm(UUID.fromString(args[1]), String.join(" ", List.of(args).subList(2, args.length)));
-                case "hire" -> changeStaff("hire", "hired", args);
-                case "fire" -> changeStaff("fire", "fired", args);
+                case "hire" -> hire(Integer.parseInt(args[1]), UUID.fromString(args[2]), UUID.fromString(args[3]));
+                case "fire" -> fire(Integer.parseInt(args[1]), UUID.fromString(args[2]), UUID.fromString(args[3]));
                 case "disband" -> disbandFirm(Integer.parseInt(args[1]), UUID.fromString(args[2]));
                 case "firmstaff" -> firmStaff(Integer.parseInt(args[1]));
                 case "await" -> {
@@ -197,30 +195,16 @@ public final class RealtyE2EPlugin extends JavaPlugin implements Listener {
                     Party.personal(AUTHORITY), (Party) null).thenApply(result -> result.getClass().getSimpleName()));
         }
 
-        /** One call on Business's API, given the part of it that has the method. */
-        private interface BusinessCall {
-            void on(@NotNull Class<?> type, @NotNull Object part) throws ReflectiveOperationException;
-        }
-
-        /**
-         * Calls {@code firms()} or {@code staff()} of Business's API. By reflection, so that this plugin
-         * builds without Business. Business reads and writes its database here, so this runs off the
-         * main thread.
-         */
-        private @NotNull String business(@NotNull String key, @NotNull String part, @NotNull String done,
-                                         @NotNull BusinessCall call) {
+        /** Runs one of {@link BusinessCalls} off the main thread. */
+        private @NotNull String business(@NotNull String key, @NotNull String done, @NotNull Runnable call) {
             return track(key, CompletableFuture.supplyAsync(() -> {
+                if (!getServer().getPluginManager().isPluginEnabled("Business")) {
+                    return "failed: Business is not installed";
+                }
                 try {
-                    Class<?> apiType = getServer().getServicesManager().getKnownServices().stream()
-                            .filter(type -> type.getName().equals("io.paradaux.business.api.BusinessApi"))
-                            .findFirst()
-                            .orElseThrow(() -> new IllegalStateException("Business is not installed"));
-                    Method getter = apiType.getMethod(part);
-                    call.on(getter.getReturnType(), getter.invoke(getServer().getServicesManager().load(apiType)));
+                    call.run();
                     return done;
-                } catch (InvocationTargetException ex) {
-                    return "failed: " + ex.getCause();
-                } catch (ReflectiveOperationException ex) {
+                } catch (RuntimeException ex) {
                     return "failed: " + ex;
                 }
             }));
@@ -228,21 +212,20 @@ public final class RealtyE2EPlugin extends JavaPlugin implements Listener {
 
         /** A firm whose name has a space: {@code /firm create} takes one word. */
         private @NotNull String createFirm(@NotNull UUID owner, @NotNull String name) {
-            return business("firm:" + owner, "firms", "created", (type, firms) ->
-                    type.getMethod("createFirm", String.class, UUID.class).invoke(firms, name, owner));
+            return business("firm:" + owner, "created", () -> BusinessCalls.createFirm(getServer(), name, owner));
+        }
+
+        private @NotNull String hire(int firmId, @NotNull UUID player, @NotNull UUID actor) {
+            return business("hire:" + player, "hired", () -> BusinessCalls.hire(getServer(), firmId, player, actor));
+        }
+
+        private @NotNull String fire(int firmId, @NotNull UUID player, @NotNull UUID actor) {
+            return business("fire:" + player, "fired", () -> BusinessCalls.fire(getServer(), firmId, player, actor));
         }
 
         private @NotNull String disbandFirm(int firmId, @NotNull UUID actor) {
-            return business("disband:" + firmId, "firms", "disbanded", (type, firms) ->
-                    type.getMethod("disbandFirm", int.class, UUID.class).invoke(firms, firmId, actor));
-        }
-
-        /** Calls {@code hire} or {@code fire} with the firm, the player and who does it. */
-        private @NotNull String changeStaff(@NotNull String method, @NotNull String done, @NotNull String[] args) {
-            UUID player = UUID.fromString(args[2]);
-            return business(method + ":" + player, "staff", done, (type, staff) ->
-                    type.getMethod(method, int.class, UUID.class, UUID.class)
-                            .invoke(staff, Integer.parseInt(args[1]), player, UUID.fromString(args[3])));
+            return business("disband:" + firmId, "disbanded",
+                    () -> BusinessCalls.disbandFirm(getServer(), firmId, actor));
         }
 
         /** What Realty's own class reads from Business for an account. Business does I/O here. */

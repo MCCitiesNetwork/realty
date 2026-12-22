@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.database.maria.mapper;
 
+import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.database.entity.ActiveAuctionRow;
 import io.github.md5sha256.realty.database.entity.AuctionSort;
 import io.github.md5sha256.realty.database.entity.FreeholdContractAuctionEntity;
@@ -263,10 +264,9 @@ public interface MariaFreeholdContractAuctionMapper extends FreeholdContractAuct
             SELECT rr.worldGuardRegionId, rr.worldId, sca.auctioneerId, sca.startDate,
                    sca.biddingDurationSeconds, sca.paymentDurationSeconds,
                    sca.minBid, sca.minStep,
-                   (SELECT pp.playerUuid FROM FreeholdContractBid b
-                     LEFT JOIN PersonalParty pp ON pp.partyId = b.bidderPartyId
+                   (SELECT b.bidderPartyId FROM FreeholdContractBid b
                      WHERE b.freeholdContractAuctionId = sca.freeholdContractAuctionId
-                     ORDER BY b.bidPrice DESC, b.bidTime DESC LIMIT 1) AS highestBidderId,
+                     ORDER BY b.bidPrice DESC, b.bidTime DESC LIMIT 1) AS highestBidderPartyId,
                    (SELECT b.bidPrice FROM FreeholdContractBid b
                      WHERE b.freeholdContractAuctionId = sca.freeholdContractAuctionId
                      ORDER BY b.bidPrice DESC, b.bidTime DESC LIMIT 1) AS highestBidPrice,
@@ -306,7 +306,7 @@ public interface MariaFreeholdContractAuctionMapper extends FreeholdContractAuct
             @Arg(column = "paymentDurationSeconds", javaType = long.class),
             @Arg(column = "minBid", javaType = double.class),
             @Arg(column = "minStep", javaType = double.class),
-            @Arg(column = "highestBidderId", javaType = UUID.class),
+            @Arg(column = "highestBidderPartyId", select = PartySql.SELECT_BY_ID, javaType = Party.class),
             @Arg(column = "highestBidPrice", javaType = Double.class),
             @Arg(column = "highestBidTime", javaType = LocalDateTime.class),
             @Arg(column = "bidderCount", javaType = int.class),
