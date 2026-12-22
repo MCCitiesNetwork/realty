@@ -89,6 +89,10 @@ auction. It gains one, on every freehold. `realty.command.auction.cancel.others`
 staff go on cancelling any auction. An operator who gave the existing node to staff who are not ops
 must give them the new one too.
 
+A player who acts for the titleholder, as member or authorizer, cannot be its agent: they would keep
+an agent's rights after leaving. When the title changes hands, the old titleholder's agents, their
+fees and the open invites end.
+
 Two existing rules are unchanged:
 
 - While a freehold has no titleholder, its authority acts for it, and any manager of the
@@ -105,7 +109,8 @@ now appear in that list so that they can build, so it no longer says who may man
 
 For a freehold with a titleholder they use `ActorContext` against the titleholder instead. For any
 other region (a leasehold, whose owner is its tenant, or a region with no contract) they keep the
-WorldGuard check. `ActorContexts.forRegion` adds the titleholder to its candidates. Building a
+WorldGuard check. A vacant leasehold has no tenant, so there only its landlord counts, and it keeps no
+WorldGuard owners of its own. A freehold without a titleholder is also run by its authority. `ActorContexts.forRegion` adds the titleholder to its candidates. Building a
 context does I/O, so these commands build it on the database executor and return to the main
 thread before touching WorldGuard.
 
@@ -114,8 +119,9 @@ ownership: they may offer a member a plot they cannot transfer, and the command 
 
 ### Receiving a title
 
-A non-admin may give a title to an account or group only if they manage it. Otherwise anyone could
-load a firm with plots it must pay tax on. Giving a title to a player needs no consent, as today.
+A non-admin may give a title to an account or group only if they are one of its authorizers, as for
+taking one away. Otherwise a plain member could load a firm with plots it must pay tax on, or move
+their own plot to a government account that pays none and go on managing it. Giving a title to a player needs no consent, as today.
 `transfer` and `set titleholder` follow the same rule; an admin with the command's `.others`
 permission, or `set titleholder` from the console, is not held to it.
 

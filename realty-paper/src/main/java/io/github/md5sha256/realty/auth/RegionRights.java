@@ -71,10 +71,11 @@ public final class RegionRights {
     }
 
     /**
-     * Decides a freehold by its titleholder, and a leasehold by the region's own WorldGuard owners, which
-     * is where its tenant is, or its landlord. WorldGuard alone decides a region with no contract, and
-     * who runs a freehold without a titleholder; disposing of one takes a manager of its authority, as
-     * in the backend. Does blocking I/O: call it on the database executor.
+     * Decides a freehold by its titleholder, or while it has none by its authority, as in the backend;
+     * its direct WorldGuard owners may also manage one without a titleholder. A leasehold is managed by its
+     * landlord and, while it is let, by the region's own WorldGuard owners, which is where its tenant is;
+     * only its landlord disposes of it. WorldGuard alone decides a region with no contract. Does
+     * blocking I/O: call it on the database executor.
      *
      * @param bypass whether the player holds the command's admin permission
      * @param extra  further parties to test the player against, such as a new titleholder
@@ -94,12 +95,17 @@ public final class RegionRights {
         if (freehold != null) {
             Party titleHolder = freehold.titleHolderParty();
             return switch (tier) {
-                case MANAGE -> titleHolder != null ? actor.mayManage(titleHolder) : owns == Owns.DIRECTLY;
+                case MANAGE -> titleHolder != null ? actor.mayManage(titleHolder)
+                        : owns == Owns.DIRECTLY || actor.mayDispose(freehold);
                 case DISPOSE -> actor.mayDispose(freehold);
             };
         }
         if (lease != null) {
-            return owns == Owns.DIRECTLY || actor.mayManage(lease.landlord());
+            return switch (tier) {
+                // Without a tenant a direct owner is left over from someone who had the region before.
+                case MANAGE -> lease.tenantId() != null && owns == Owns.DIRECTLY || actor.mayManage(lease.landlord());
+                case DISPOSE -> actor.mayReassign(lease.landlord());
+            };
         }
         return owns != Owns.NO;
     }

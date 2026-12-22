@@ -212,6 +212,16 @@ public class RealtyBackendImpl implements RealtyBackend {
 
     // --- Agent Invites ---
 
+    /**
+     * Whether the player is the titleholder or acts for it, as a member or as an authorizer. Such a
+     * player needs no agent's rights, and would keep them after leaving the account or group.
+     */
+    private static boolean actsForTitleHolder(@NotNull ActorContext player, @NotNull FreeholdContractEntity freehold) {
+        return freehold.titleHolder()
+                .filter(holder -> player.manages().contains(holder) || player.reassigns().contains(holder))
+                .isPresent();
+    }
+
 
     @Override
     public @NotNull InviteAgentResult inviteAgent(@NotNull String worldGuardRegionId,
@@ -231,7 +241,7 @@ public class RealtyBackendImpl implements RealtyBackend {
             if (freehold.titleHolder().filter(inviter.reassigns()::contains).isEmpty()) {
                 return new InviteAgentResult.NotTitleHolder();
             }
-            if (inviteeId.equals(freehold.titleHolderId())) {
+            if (actsForTitleHolder(invitee, freehold)) {
                 return new InviteAgentResult.IsTitleHolder();
             }
             if (conflictsWithAuthority(freehold.authority(), Party.personal(inviteeId), invitee,
@@ -280,6 +290,9 @@ public class RealtyBackendImpl implements RealtyBackend {
                     .selectByRegion(worldGuardRegionId, worldId);
             if (freehold == null) {
                 return new AcceptAgentInviteResult.NotFound();
+            }
+            if (actsForTitleHolder(invitee, freehold)) {
+                return new AcceptAgentInviteResult.IsTitleHolder();
             }
             if (conflictsWithAuthority(freehold.authority(), Party.personal(inviteeId), invitee,
                     bypassConflict)) {
@@ -621,10 +634,11 @@ public class RealtyBackendImpl implements RealtyBackend {
 
     /**
      * Whether the actor may give a title to {@code newHolder}. An account or group takes it only from
-     * someone who manages it, so that nobody can load a firm with land it must pay tax on.
+     * someone who may take it away again, so that a plain member neither loads a firm with land it must
+     * pay tax on, nor moves their own land to an account that pays none.
      */
     private static boolean mayGiveTo(@Nullable Party newHolder, @NotNull ActorContext ctx) {
-        return newHolder == null || newHolder instanceof Party.Personal || ctx.mayManage(newHolder);
+        return newHolder == null || newHolder instanceof Party.Personal || ctx.mayReassign(newHolder);
     }
 
     /**
@@ -1236,7 +1250,6 @@ public class RealtyBackendImpl implements RealtyBackend {
                     buyer, placedBy, seller, quote);
             // The clean-up executeBuy leaves undone, because rollbackBuy cannot put deleted fees back.
             if (realtyRegionId != null) {
-                deleteAgentFees(wrapper, realtyRegionId);
                 onTitleChanged(wrapper, realtyRegionId, seller, buyer);
             }
             // Forced: the fee lines are INSERT ... RETURNING statements mapped as selects, and
@@ -2937,9 +2950,7 @@ public class RealtyBackendImpl implements RealtyBackend {
             paymentMapper.deleteByRegion(worldGuardRegionId, worldId);
             wrapper.saleFeeMapper().markCompleted(SALE_OFFER, payment.offerId());
             wrapper.freeholdContractOfferMapper().deleteOffers(worldGuardRegionId, worldId);
-            wrapper.freeholdContractSanctionedAuctioneerMapper().deleteAllByRegion(worldGuardRegionId, worldId);
             int realtyRegionId = requireRealtyRegionId(wrapper, worldGuardRegionId, worldId);
-            deleteAgentFees(wrapper, realtyRegionId);
             onTitleChanged(wrapper, realtyRegionId, freehold.titleHolderParty(), offerer);
             wrapper.freeholdHistoryMapper().insert(worldGuardRegionId, worldId, HistoryEventType.OFFER_BUY.name(),
                     offererPartyId, namedPartyId(wrapper, freehold.authority()), payment.offerPrice());
@@ -3109,9 +3120,7 @@ public class RealtyBackendImpl implements RealtyBackend {
             // Ended, so that settlement does not offer the sold plot to its winner again.
             wrapper.freeholdContractAuctionMapper().markEnded(payment.freeholdContractAuctionId());
             wrapper.saleFeeMapper().markCompleted(SALE_BID, payment.bidId());
-            wrapper.freeholdContractSanctionedAuctioneerMapper().deleteAllByRegion(worldGuardRegionId, worldId);
             int realtyRegionId = requireRealtyRegionId(wrapper, worldGuardRegionId, worldId);
-            deleteAgentFees(wrapper, realtyRegionId);
             onTitleChanged(wrapper, realtyRegionId, freehold.titleHolderParty(), bidder);
             wrapper.freeholdHistoryMapper().insert(worldGuardRegionId, worldId, HistoryEventType.AUCTION_BUY.name(),
                     bidderPartyId, namedPartyId(wrapper, freehold.authority()), payment.bidPrice());
@@ -4269,8 +4278,8 @@ public class RealtyBackendImpl implements RealtyBackend {
     }
 
     /**
-     * Clears the fees a change of titleholder leaves without their basis, in the caller's
-     * transaction: the titleholder's fees go, and the seller-paid fees the new seller neither set nor
+     * Clears what a change of titleholder leaves without its basis, in the caller's transaction: the
+     * old titleholder's agents, their fees and the open agent invites go, the titleholder's fees go, and the seller-paid fees the new seller neither set nor
      * receives wait for the new seller's approval. When nobody holds the title afterwards, the
      * authority is the seller, so the fees it receives stay approved.
      */
@@ -4281,6 +4290,9 @@ public class RealtyBackendImpl implements RealtyBackend {
         if (Objects.equals(previous, next)) {
             return;
         }
+        wrapper.freeholdContractSanctionedAuctioneerMapper().deleteAllByRegionId(realtyRegionId);
+        wrapper.freeholdContractAgentInviteMapper().deleteAllByRegionId(realtyRegionId);
+        deleteAgentFees(wrapper, realtyRegionId);
         RegionFeeMapper fees = wrapper.regionFeeMapper();
         // By role alone: an account's fee was set by a person who is not the titleholder.
         fees.deleteByRole(realtyRegionId, ROLE_TITLEHOLDER);

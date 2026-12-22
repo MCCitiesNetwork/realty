@@ -397,7 +397,7 @@ public record SetCommandGroup(
     private void setTitleHolder(@NotNull CommandContext<Source> ctx, @NotNull CommandSender sender,
                                 @NotNull WorldGuardRegion region, @NotNull Party titleHolder,
                                 @NotNull String displayName) {
-        // The new holder is tested too: an account or group takes a title only from someone who manages it.
+        // The new holder is tested too: an account or group takes a title only from one of its authorizers.
         router.route(sender, region, SetRouting.Kind.HOLDER, SetRouter.HolderTest.DISPOSES,
                 "realty.command.set.titleholder.others", MessageKeys.SET_NO_PERMISSION,
                 ctx.flags().hasFlag(NOW_FLAG), false, routed -> {

@@ -78,8 +78,8 @@ agent-invite:
     already-invited: <prefix> <player> already has a pending invite for region <yellow><region>.</yellow>
     already-agent: <prefix> <player> is already an agent for region <yellow><region>.</yellow>
     not-titleholder: <prefix> You are not the title holder of region <yellow><region>.</yellow>
-    is-titleholder: <prefix> <player> is the title holder of region <yellow><region></yellow>
-        and cannot be invited as an agent.
+    is-titleholder: <prefix> <player> is the title holder of region <yellow><region></yellow>,
+        or acts for it, and cannot be invited as an agent.
     is-authority: <prefix> <player> acts for the authority of region <yellow><region></yellow>
         and cannot be invited as an agent.
     no-freehold: <prefix> Region <yellow><region></yellow> is not a freehold.
@@ -89,6 +89,8 @@ agent-invite-accept:
         agent for region <yellow><region>.</yellow>
     not-found: <prefix> You do not have a pending invite for region <yellow><region>.</yellow>
     already-agent: <prefix> You are already an agent for region <region>.
+    is-titleholder: <prefix> You act for the title holder of region <yellow><region></yellow>
+        and cannot become its agent.
     is-authority: <prefix> You act for the authority of region <yellow><region></yellow>
         and cannot become its agent.
     error: '<prefix> Failed to accept agent invite: <error>'
@@ -596,7 +598,7 @@ set-authority:
     update-failed: <prefix> Failed to update authority for region <region>.
 set-titleholder:
     not-allowed-to-give: <prefix> <red>You can give a plot to <yellow><party></yellow>
-        only if you manage it.
+        only if you are one of its authorizers.
     success: <prefix> You have set the titleholder for region <yellow><region></yellow>
         to <green><titleholder>.</green>
     update-failed: <prefix> Failed to update titleholder for region <region>.
@@ -997,7 +999,7 @@ subregion:
     region-exists: <prefix> A region named <yellow><region></yellow> already exists.
     no-freehold: <prefix> Region <yellow><region></yellow> is not a freehold region.
     parent-title-changed: <prefix> <yellow><region></yellow> has changed hands since you opened
-        this. Nothing was created.
+        this, or you no longer run it. Nothing was created.
     not-titleholder: <prefix> You are not the titleholder of region <yellow><region>.</yellow>
     wrong-world: <prefix> Your WorldEdit selection is in a different world than the
         parent region.
@@ -1122,7 +1124,7 @@ search:
     error: '<prefix> Failed to search: <error>'
 transfer:
     not-allowed-to-give: <red>You can give a plot to <yellow><party></yellow> only if you
-        manage it.
+        are one of its authorizers.
     success: Region <region> transferred to <titleholder> and price cleared.
     no-freehold-contract: Region <region> does not have a freehold contract.
     update-failed: Failed to transfer region <region>.

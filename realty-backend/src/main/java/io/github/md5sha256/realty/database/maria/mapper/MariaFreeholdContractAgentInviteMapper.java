@@ -69,4 +69,11 @@ public interface MariaFreeholdContractAgentInviteMapper extends FreeholdContract
     int deleteByRegionAndInvitee(@Param("worldGuardRegionId") @NotNull String worldGuardRegionId,
                                   @Param("worldId") @NotNull UUID worldId,
                                   @Param("inviteeId") @NotNull UUID inviteeId);
+
+    @Override
+    @Delete("""
+            DELETE FROM FreeholdContractAgentInvite
+            WHERE realtyRegionId = #{realtyRegionId}
+            """)
+    int deleteAllByRegionId(@Param("realtyRegionId") int realtyRegionId);
 }
