@@ -6,6 +6,7 @@ import io.github.md5sha256.realty.database.entity.PlotAccessEntity;
 import io.github.md5sha256.realty.economy.TestAccounts;
 import io.github.md5sha256.realty.party.FirmStaff;
 import io.paradaux.treasury.api.TreasuryApi;
+import io.paradaux.treasury.model.economy.Account;
 import io.paradaux.treasury.model.economy.AccountMember;
 import io.paradaux.treasury.model.economy.AccountType;
 import org.junit.jupiter.api.Assertions;
@@ -91,12 +92,16 @@ class AccessSourcesTest {
     }
 
     @Test
-    void aClosedFirm_cannotBeRead() {
+    void aClosedFirmOrAccount_letsInNobody_andIsReported() {
         firms.put(5, staff(true));
+        Mockito.when(treasury.getAccountById(7)).thenReturn(Account.builder().accountId(7)
+                .accountType(AccountType.GOVERNMENT).isArchived(true).build());
+        firms.put(8, staff(false));
 
-        Assertions.assertEquals(Optional.empty(), members(entry(5, AccountKind.BUSINESS, "")));
-        Assertions.assertEquals(Optional.empty(), members(entry(6, AccountKind.BUSINESS, "")));
-        Assertions.assertEquals(2, sources.problems().size());
+        Assertions.assertEquals(Optional.of(Set.of(BOSS, STEVE, ANNA)), members(entry(5, AccountKind.BUSINESS, ""),
+                entry(6, AccountKind.BUSINESS, ""), entry(7, AccountKind.GOVERNMENT, ""),
+                entry(8, AccountKind.BUSINESS, "")));
+        Assertions.assertEquals(3, sources.problems().size());
     }
 
     @Test

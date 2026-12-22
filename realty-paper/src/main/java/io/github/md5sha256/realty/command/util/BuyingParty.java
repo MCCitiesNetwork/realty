@@ -9,9 +9,9 @@ import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.api.RealtyPaperApi;
 import io.github.md5sha256.realty.api.WorldGuardRegion;
 import io.github.md5sha256.realty.auth.ActorContexts;
-import io.github.md5sha256.realty.database.entity.InboundOfferView;
 import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
+import io.github.md5sha256.realty.party.PartyName;
 import io.github.md5sha256.realty.party.PartyResolver;
 import io.github.md5sha256.realty.party.PartyType;
 import io.github.md5sha256.realty.util.PartyNames;
@@ -28,11 +28,10 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
-import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
-import java.util.function.Supplier;
+import java.util.function.Function;
+import java.util.stream.Stream;
 
 /**
  * Who a player buys, bids or offers for: the party {@code --as <name>} names, or the player
@@ -115,13 +114,7 @@ public record BuyingParty(@NotNull PartyResolver resolver,
      */
     public void replyNoBidToPay(@NotNull Player player, @NotNull Chosen chosen, @NotNull WorldGuardRegion region,
                                 @NotNull Component otherwise) {
-        reply(player, chosen, otherwise, () -> this.api.listActiveAuctions().thenApply(auctions -> auctions.stream()
-                .filter(auction -> isAt(region, auction.regionId(), auction.worldId()))
-                .filter(auction -> auction.phase() == RealtyBackend.ActiveAuction.Phase.AWAITING_PAYMENT)
-                .map(RealtyBackend.ActiveAuction::highestBid)
-                .filter(Objects::nonNull)
-                .map(bid -> bid.bidder())
-                .toList()));
+        reply(player, chosen, region, otherwise, buyers -> Stream.ofNullable(buyers.bidPayer()).toList());
     }
 
     /**
@@ -131,22 +124,20 @@ public record BuyingParty(@NotNull PartyResolver resolver,
      */
     public void replyNoOffer(@NotNull Player player, @NotNull Chosen chosen, @NotNull WorldGuardRegion region,
                              boolean accepted, @NotNull Component otherwise) {
-        reply(player, chosen, otherwise, () -> this.api.listOfferListings().thenApply(listings -> listings.stream()
-                .filter(listing -> isAt(region, listing.regionId(), listing.worldId()))
-                .flatMap(listing -> listing.offers().stream())
-                .filter(offer -> offer.accepted() == accepted)
-                .map(InboundOfferView::offerer)
-                .toList()));
+        reply(player, chosen, region, otherwise, buyers -> accepted
+                ? Stream.ofNullable(buyers.offerPayer()).toList() : buyers.pendingOfferers());
     }
 
-    private void reply(@NotNull Player player, @NotNull Chosen chosen, @NotNull Component otherwise,
-                       @NotNull Supplier<CompletableFuture<List<Party>>> candidates) {
+    private void reply(@NotNull Player player, @NotNull Chosen chosen, @NotNull WorldGuardRegion region,
+                       @NotNull Component otherwise,
+                       @NotNull Function<RealtyBackend.Buyers, List<Party>> candidates) {
         if (chosen.typed() != null) {
             player.sendMessage(otherwise);
             return;
         }
-        candidates.get()
-                .thenAcceptAsync(parties -> sendHintOr(player, parties, otherwise), this.executorState.dbExec())
+        this.api.findBuyers(region.region().getId(), region.world().getUID())
+                .thenAcceptAsync(buyers -> sendHintOr(player, candidates.apply(buyers), otherwise),
+                        this.executorState.dbExec())
                 .exceptionally(ex -> {
                     // The hint is an extra: without it the player still gets the ordinary reply.
                     player.sendMessage(otherwise);
@@ -171,28 +162,29 @@ public record BuyingParty(@NotNull PartyResolver resolver,
     }
 
     /**
-     * What to type to name {@code party} and no other. An account goes by its id, as a firm's name means
-     * only its default account. May read a name: call it on the database executor.
+     * What to type to name {@code party} and no other, whoever shares its name. An account goes by its id,
+     * as a firm's name means only its default account. May read a name: call it on the database executor.
      */
     public @NotNull String typedName(@NotNull Party party) {
         return switch (party) {
-            case Party.Personal personal -> this.partyNames.display(personal);
+            case Party.Personal personal -> PartyType.PLAYER.typed(this.partyNames.display(personal));
             case Party.Account account -> PartyType.of(account.kind()).typedId(account.accountId());
             case Party.Group group -> PartyType.GROUP.typed(group.groupName());
         };
     }
 
-    /** Suggests {@link #typedName}, and shows whose account it is. Call it on the database executor. */
+    /**
+     * Suggests {@link #typedName}, and shows whose account it is. A player goes by the bare name, which is
+     * what a sender starts to type. Call it on the database executor.
+     */
     public @NotNull Suggestion suggestion(@NotNull Party party) {
-        String typed = typedName(party);
-        return party instanceof Party.Account account
-                ? TooltipSuggestion.suggestion(typed, new LiteralMessage(this.accessNames.plainName(account) + ": "
-                        + this.partyNames.display(account)))
-                : Suggestion.suggestion(typed);
-    }
-
-    private static boolean isAt(@NotNull WorldGuardRegion region, @NotNull String regionId, @NotNull UUID worldId) {
-        return region.region().getId().equalsIgnoreCase(regionId) && region.world().getUID().equals(worldId);
+        return switch (party) {
+            case Party.Personal player ->
+                    Suggestion.suggestion(PartyName.quoteIfNeeded(this.partyNames.display(player)));
+            case Party.Account account -> TooltipSuggestion.suggestion(typedName(account),
+                    new LiteralMessage(this.accessNames.plainName(account) + ": " + this.partyNames.display(account)));
+            case Party.Group group -> Suggestion.suggestion(typedName(group));
+        };
     }
 
     private @Nullable Void reportError(@NotNull Player player, @NotNull Throwable ex) {

@@ -85,6 +85,9 @@ public record AgentInviteAcceptCommand(@NotNull RealtyPaperApi api,
                 case RealtyBackend.AcceptAgentInviteResult.AlreadyAgent() ->
                         sender.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_ACCEPT_ALREADY_AGENT,
                                 Placeholder.unparsed("region", regionId)));
+                case RealtyBackend.AcceptAgentInviteResult.IsTitleHolder() ->
+                        sender.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_ACCEPT_IS_TITLEHOLDER,
+                                Placeholder.unparsed("region", regionId)));
                 case RealtyBackend.AcceptAgentInviteResult.IsAuthority() ->
                         sender.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_ACCEPT_IS_AUTHORITY,
                                 Placeholder.unparsed("region", regionId)));

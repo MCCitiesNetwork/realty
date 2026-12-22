@@ -11,6 +11,7 @@ import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.party.PartyResolver;
 import io.github.md5sha256.realty.party.PartyType;
 import io.github.md5sha256.realty.util.PartyNames;
+import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import org.bukkit.command.CommandSender;
 import org.incendo.cloud.Command;
@@ -32,7 +33,8 @@ import java.util.Locale;
  * <ul>
  *   <li>{@code /realty group map <group> <account>} — give the
  *       group an account, or change the one it has. Contracts that name the group keep naming it
- *       and use the new account from then on.</li>
+ *       and use the new account from then on. Refused while money is on its way to or from the
+ *       group.</li>
  *   <li>{@code /realty group unmap <group>} — remove the group's account; refused while any
  *       contract or history entry names the group.</li>
  *   <li>{@code /realty group list} — each group, its account, and how many contracts name it.</li>
@@ -81,18 +83,26 @@ public record GroupCommandGroup(
             }
             api.mapGroup(groupName, account)
                     .thenApplyAsync(result -> {
-                        Party.Group mapped = switch (result) {
-                            case RealtyBackend.MapGroupResult.Created created -> created.group();
-                            case RealtyBackend.MapGroupResult.Changed changed -> changed.current();
-                            case RealtyBackend.MapGroupResult.NoChange noChange -> noChange.group();
+                        return switch (result) {
+                            case RealtyBackend.MapGroupResult.Created created -> mapped(created.group());
+                            case RealtyBackend.MapGroupResult.Changed changed -> mapped(changed.current());
+                            case RealtyBackend.MapGroupResult.NoChange noChange -> mapped(noChange.group());
+                            case RealtyBackend.MapGroupResult.MoneyMoving moving ->
+                                    messages.messageFor(MessageKeys.GROUP_MONEY_MOVING,
+                                            Placeholder.unparsed("group", moving.group().groupName()),
+                                            Placeholder.unparsed("account", accountName(moving.group(), partyNames)),
+                                            Placeholder.unparsed("count", String.valueOf(moving.count())));
                         };
-                        return messages.messageFor(MessageKeys.GROUP_MAPPED,
-                                Placeholder.unparsed("group", mapped.groupName()),
-                                Placeholder.unparsed("account", accountName(mapped, partyNames)));
                     }, executorState.dbExec())
                     .thenAccept(sender::sendMessage)
                     .exceptionally(ex -> sendError(sender, ex));
         });
+    }
+
+    private @NotNull Component mapped(@NotNull Party.Group group) {
+        return messages.messageFor(MessageKeys.GROUP_MAPPED,
+                Placeholder.unparsed("group", group.groupName()),
+                Placeholder.unparsed("account", accountName(group, partyNames)));
     }
 
     private void executeUnmap(@NotNull CommandContext<Source> ctx) {

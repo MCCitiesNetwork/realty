@@ -41,6 +41,7 @@ public interface RealtyBackend {
         record Success() implements InviteAgentResult {}
         record NoFreeholdContract() implements InviteAgentResult {}
         record NotTitleHolder() implements InviteAgentResult {}
+        /** The invitee is the titleholder, or acts for the account or group that is. */
         record IsTitleHolder() implements InviteAgentResult {}
         record IsAuthority() implements InviteAgentResult {}
         record AlreadyAgent() implements InviteAgentResult {}
@@ -79,6 +80,8 @@ public interface RealtyBackend {
         record Success(@NotNull UUID inviterId) implements AcceptAgentInviteResult {}
         record NotFound() implements AcceptAgentInviteResult {}
         record AlreadyAgent() implements AcceptAgentInviteResult {}
+        /** The invitee is the titleholder, or by now acts for it; the invite stays pending. */
+        record IsTitleHolder() implements AcceptAgentInviteResult {}
         /** The invitee may not deal with the freehold's authority; the invite stays pending. */
         record IsAuthority() implements AcceptAgentInviteResult {}
     }
@@ -1109,6 +1112,8 @@ public interface RealtyBackend {
         record Created(@NotNull Party.Group group) implements MapGroupResult {}
         record Changed(@NotNull Party.Group previous, @NotNull Party.Group current) implements MapGroupResult {}
         record NoChange(@NotNull Party.Group group) implements MapGroupResult {}
+        /** Money is on its way to or from the group: see {@link #mapGroup(String, Party.Account, boolean)}. */
+        record MoneyMoving(@NotNull Party.Group group, int count) implements MapGroupResult {}
     }
 
     /**
@@ -1116,8 +1121,19 @@ public interface RealtyBackend {
      * has one is changed in place: its party id stays, so every contract that names the group
      * keeps naming it and pays or is paid through the new account from now on. The name is
      * stored in lower case.
+     *
+     * <p>Refused while money is on its way: while the group is paying for a bid or an offer, or is
+     * owed a refund or a line of a sale. The rest would go to or come from the new account, and a
+     * refund would reach an account that never paid.</p>
+     *
+     * @param accountClosed whether the group's present account can no longer pay or be paid. Such
+     *                      money is stuck until the group has another account, so it does not refuse
      */
-    @NotNull MapGroupResult mapGroup(@NotNull String groupName, @NotNull Party.Account account);
+    @NotNull MapGroupResult mapGroup(@NotNull String groupName, @NotNull Party.Account account, boolean accountClosed);
+
+    default @NotNull MapGroupResult mapGroup(@NotNull String groupName, @NotNull Party.Account account) {
+        return mapGroup(groupName, account, false);
+    }
 
     sealed interface UnmapGroupResult {
         record Success(@NotNull Party.Group group) implements UnmapGroupResult {}
@@ -1250,8 +1266,25 @@ public interface RealtyBackend {
         return listInboundOffers(Set.of(Party.personal(titleHolderId)));
     }
 
-    /** Who has an open offer on the region. */
-    @NotNull List<Placed> listOfferers(@NotNull String worldGuardRegionId, @NotNull UUID worldId);
+    /**
+     * Who has an open offer on the region, for someone who may answer one. Offers are private, so
+     * the list is empty for anyone else.
+     */
+    @NotNull List<Placed> listOfferers(@NotNull String worldGuardRegionId, @NotNull UUID worldId,
+                                       @NotNull ActorContext ctx);
+
+    /**
+     * Who is buying the region.
+     *
+     * @param bidPayer        whose won bid is being paid, or {@code null}
+     * @param offerPayer      whose accepted offer is being paid, or {@code null}
+     * @param pendingOfferers whose offers are not yet answered
+     */
+    record Buyers(@Nullable Party bidPayer, @Nullable Party offerPayer, @NotNull List<Party> pendingOfferers) {
+    }
+
+    /** Tells anyone who asks: show a sender only the parties they act for. */
+    @NotNull Buyers findBuyers(@NotNull String worldGuardRegionId, @NotNull UUID worldId);
 
     sealed interface WithdrawOfferResult {
         /** The actor is not an authorizer of the party named. Nothing was written. */

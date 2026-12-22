@@ -244,7 +244,7 @@ class SaleFeeLogicTest extends AbstractDatabaseTest {
     }
 
     @Test
-    void titleChange_deletesOldTitleholderFee_unapprovesOtherSellerFees() {
+    void titleChange_deletesTheFeesOfTheOldTitleholderAndItsAgents() {
         String regionId = freehold(TITLE_HOLDER);
         makeAgent(regionId, AGENT);
         logic.setFee(regionId, WORLD_ID, player(TITLE_HOLDER), 3, FeeSide.SELLER, false);
@@ -257,9 +257,7 @@ class SaleFeeLogicTest extends AbstractDatabaseTest {
                 logic.setTitleHolder(regionId, WORLD_ID, NEW_HOLDER, player(TITLE_HOLDER)));
 
         List<FeeListing> fees = logic.listFees(regionId, WORLD_ID);
-        Assertions.assertEquals(2, fees.size());
-        Assertions.assertTrue(fees.stream().noneMatch(f -> Party.personal(TITLE_HOLDER).equals(f.recipient())));
-        Assertions.assertFalse(feeTo(regionId, Party.personal(AGENT)).approved());
+        Assertions.assertEquals(1, fees.size());
         Assertions.assertTrue(feeTo(regionId, GOV).approved(), "a buyer-paid fee needs no approval");
     }
 
@@ -457,16 +455,16 @@ class SaleFeeLogicTest extends AbstractDatabaseTest {
     @Test
     void sameFee_underNewRole_updatesRoleAndApproval() {
         String regionId = freehold(TITLE_HOLDER);
-        makeAgent(regionId, AGENT);
-        logic.setFee(regionId, WORLD_ID, player(AGENT), 2, FeeSide.SELLER, false);
-        logic.setTitleHolder(regionId, WORLD_ID, AGENT, player(TITLE_HOLDER));
-        Assertions.assertFalse(feeTo(regionId, Party.personal(AGENT)).approved());
+        logic.setFee(regionId, WORLD_ID, MANAGER, 2, FeeSide.SELLER, true);
+        logic.setTitleHolder(regionId, WORLD_ID, GOV, ActorContext.console());
+        Assertions.assertFalse(feeTo(regionId, GOV).approved());
 
-        SetFeeResult result = logic.setFee(regionId, WORLD_ID, player(AGENT), 2, FeeSide.SELLER, false);
+        ActorContext authorizer = new ActorContext(MANAGER_ID, Set.of(GOV), Set.of(GOV), false);
+        SetFeeResult result = logic.setFee(regionId, WORLD_ID, authorizer, 2, FeeSide.SELLER, false);
 
         SetFeeResult.Success success = Assertions.assertInstanceOf(SetFeeResult.Success.class, result);
         Assertions.assertFalse(success.needsApproval());
-        FeeListing fee = feeTo(regionId, Party.personal(AGENT));
+        FeeListing fee = feeTo(regionId, GOV);
         Assertions.assertEquals("titleholder", fee.role());
         Assertions.assertTrue(fee.approved());
     }

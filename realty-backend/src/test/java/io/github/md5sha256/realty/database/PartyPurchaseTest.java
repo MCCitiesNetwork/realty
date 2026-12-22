@@ -227,7 +227,96 @@ class PartyPurchaseTest extends AbstractDatabaseTest {
         Assertions.assertEquals(List.of(), logic.listInboundOffers(Set.of(FIRM)));
         Assertions.assertEquals(Set.of(new RealtyBackend.Placed(FIRM, AUTHORIZER),
                         new RealtyBackend.Placed(Party.personal(RIVAL), RIVAL)),
-                Set.copyOf(logic.listOfferers(REGION, WORLD_ID)));
+                Set.copyOf(logic.listOfferers(REGION, WORLD_ID, player(SELLER))));
+    }
+
+    /** Offers are private: rejecting is open to every player, and so is asking for its suggestions. */
+    @Test
+    void offerers_areListedOnlyForWhoeverMayAnswerThem() {
+        offer(RIVAL, Party.personal(RIVAL));
+        List<RealtyBackend.Placed> all = List.of(new RealtyBackend.Placed(Party.personal(RIVAL), RIVAL));
+
+        Assertions.assertEquals(all, logic.listOfferers(REGION, WORLD_ID, player(SELLER)));
+        Assertions.assertEquals(all, logic.listOfferers(REGION, WORLD_ID, spendsFor(COLLEAGUE, AUTHORITY)));
+        Assertions.assertEquals(List.of(), logic.listOfferers(REGION, WORLD_ID, spendsFor(COLLEAGUE, FIRM)));
+        Assertions.assertEquals(List.of(), logic.listOfferers(REGION, WORLD_ID, player(RIVAL)));
+        Assertions.assertEquals(List.of(), logic.listOfferers("nowhere", WORLD_ID, player(SELLER)));
+    }
+
+    @Test
+    void buyers_areThosePayingAndThoseWaiting() {
+        Assertions.assertEquals(new RealtyBackend.Buyers(null, null, List.of()), logic.findBuyers(REGION, WORLD_ID));
+        offer(AUTHORIZER, FIRM);
+        Assertions.assertEquals(new RealtyBackend.Buyers(null, null, List.of(FIRM)), logic.findBuyers(REGION, WORLD_ID));
+        accept(FIRM);
+        Assertions.assertEquals(new RealtyBackend.Buyers(null, FIRM, List.of()), logic.findBuyers(REGION, WORLD_ID));
+    }
+
+    @Test
+    void buyers_nameTheWinnerOnlyOnceBiddingHasEnded() {
+        auction();
+        bid(AUTHORIZER, FIRM, 100);
+        Assertions.assertNull(logic.findBuyers(REGION, WORLD_ID).bidPayer());
+        endBidding();
+        Assertions.assertEquals(FIRM, logic.findBuyers(REGION, WORLD_ID).bidPayer());
+    }
+
+    // --- Mapping a group to another account ---
+
+    /** What the group paid or is owed belongs to the account it paid from. */
+    private static void assertRemapRefused(String why) {
+        RealtyBackend.MapGroupResult.MoneyMoving moving = Assertions.assertInstanceOf(
+                RealtyBackend.MapGroupResult.MoneyMoving.class, logic.mapGroup("police", FIRM), why);
+        Assertions.assertEquals(POLICE, moving.group());
+        Assertions.assertTrue(moving.count() > 0);
+        Assertions.assertEquals(POLICE, logic.findGroupParty("police"));
+    }
+
+    @Test
+    void remap_isRefusedWhileTheGroupPaysForAnOffer_andWhileItIsOwedTheRefund() {
+        offer(AUTHORIZER, POLICE);
+        accept(POLICE);
+        assertRemapRefused("being paid");
+        Assertions.assertInstanceOf(RealtyBackend.PayOfferResult.Success.class,
+                logic.payOffer(REGION, WORLD_ID, spendsFor(AUTHORIZER, POLICE), POLICE, 30));
+        Assertions.assertTrue(logic.confirmPayOffer(REGION, WORLD_ID, POLICE, AUTHORIZER, 30, false));
+        update("UPDATE FreeholdContractOfferPayment SET paymentDeadline = NOW() - INTERVAL 1 DAY");
+        logic.clearExpiredOfferPayments();
+        assertRemapRefused("owed a refund");
+
+        update("DELETE FROM PendingRefund");
+        Assertions.assertInstanceOf(RealtyBackend.MapGroupResult.Changed.class, logic.mapGroup("police", FIRM));
+    }
+
+    @Test
+    void remap_isRefusedWhileTheGroupPaysForABid() {
+        auction();
+        bid(AUTHORIZER, POLICE, 100);
+        endBidding();
+        assertRemapRefused("being paid");
+    }
+
+    @Test
+    void remap_isRefusedUntilTheGroupHasItsProceeds() {
+        Assertions.assertTrue(logic.createFreehold("station", WORLD_ID, 100.0, AUTHORITY, POLICE));
+        openToOffers("station", WORLD_ID);
+        Assertions.assertInstanceOf(RealtyBackend.OfferResult.Success.class,
+                logic.placeOffer("station", WORLD_ID, player(RIVAL), 50, false));
+        Assertions.assertInstanceOf(RealtyBackend.AcceptOfferResult.Success.class, logic.acceptOffer("station",
+                WORLD_ID, spendsFor(AUTHORIZER, POLICE), Party.personal(RIVAL)));
+        assertRemapRefused("proceeds");
+
+        update("UPDATE SaleFee SET status = 'paid'");
+        Assertions.assertInstanceOf(RealtyBackend.MapGroupResult.Changed.class, logic.mapGroup("police", FIRM));
+    }
+
+    /** Money cannot reach a closed account, so another account is the only way to free it. */
+    @Test
+    void remap_isAllowedWhenTheGroupsAccountIsClosed() {
+        offer(AUTHORIZER, POLICE);
+        accept(POLICE);
+
+        Assertions.assertInstanceOf(RealtyBackend.MapGroupResult.Changed.class, logic.mapGroup("police", FIRM, true));
     }
 
     @Test
@@ -322,6 +411,23 @@ class PartyPurchaseTest extends AbstractDatabaseTest {
                 logic.executeBuy(REGION, WORLD_ID, spendsFor(AUTHORIZER, FIRM), false));
         Assertions.assertEquals(1050, asThemself.fees().buyerTotal(), 0.001);
         Assertions.assertEquals(Party.personal(AUTHORIZER), titleHolder());
+    }
+
+    /** Otherwise a firm would buy at the lowest tier each time through a new group. */
+    @Test
+    void levyBracket_countsAnAccountAndItsGroupsAsOneWallet() {
+        levies = only(new LevyDefinition("stamp-duty", true, true, FeeSide.BUYER, null, null,
+                List.of(new LevyRule(Set.of(), Set.of(), List.of(new LevyTier(0, 5), new LevyTier(2, 15))))));
+        Assertions.assertTrue(logic.createFreehold("accounts", WORLD_ID, null, AUTHORITY, GOV));
+        Assertions.assertTrue(logic.createFreehold("groups", WORLD_ID, null, AUTHORITY, POLICE));
+        Assertions.assertTrue(logic.createFreehold("another_wallets", WORLD_ID, null, AUTHORITY, FIRM));
+
+        for (Party buyer : List.of(GOV, POLICE, FIRM)) {
+            RealtyBackend.BuyResult.Success bought = Assertions.assertInstanceOf(RealtyBackend.BuyResult.Success.class,
+                    logic.executeBuy(REGION, WORLD_ID, spendsFor(AUTHORIZER, buyer), buyer, false));
+            Assertions.assertEquals(buyer.equals(FIRM) ? 1050 : 1150, bought.fees().buyerTotal(), 0.001);
+            logic.rollbackBuy(REGION, WORLD_ID, buyer, bought);
+        }
     }
 
     private static LevyCatalog only(LevyDefinition levy) {

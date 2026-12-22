@@ -32,6 +32,7 @@ public final class MessageKeys {
     public static final String PARTY_EMPTY_NAME = "party.empty-name";
     public static final String PARTY_PERSONAL_ACCOUNT_ID = "party.personal-account-id";
     public static final String PARTY_AMBIGUOUS_NAME = "party.ambiguous-name";
+    public static final String PARTY_OFFERER_NEEDS_PREFIX = "party.offerer-needs-prefix";
     public static final String PARTY_NOT_FOUND = "party.not-found";
     public static final String PARTY_INVALID_ID = "party.invalid-id";
     public static final String SYNC_STARTED = "sync.started";
@@ -39,6 +40,7 @@ public final class MessageKeys {
     public static final String SYNC_PROBLEM = "sync.problem";
 
     public static final String ACCESS_UNKNOWN_ROLE = "access.unknown-role";
+    public static final String ACCESS_NAME_NEEDS_PREFIX = "access.name-needs-prefix";
     public static final String ACCESS_ROLE_NEEDS_PREFIX = "access.role-needs-prefix";
     public static final String ACCESS_BUSINESS_REQUIRED = "access.business-required";
 
@@ -53,6 +55,7 @@ public final class MessageKeys {
     public static final String GROUP_UNMAPPED = "group.unmapped";
     public static final String GROUP_NOT_MAPPED = "group.not-mapped";
     public static final String GROUP_STILL_IN_USE = "group.still-in-use";
+    public static final String GROUP_MONEY_MOVING = "group.money-moving";
     public static final String GROUP_LIST_ENTRY = "group.list-entry";
     public static final String GROUP_LIST_EMPTY = "group.list-empty";
 
@@ -90,6 +93,7 @@ public final class MessageKeys {
     public static final String AGENT_INVITE_ACCEPT_SUCCESS = "agent-invite-accept.success";
     public static final String AGENT_INVITE_ACCEPT_NOT_FOUND = "agent-invite-accept.not-found";
     public static final String AGENT_INVITE_ACCEPT_ALREADY_AGENT = "agent-invite-accept.already-agent";
+    public static final String AGENT_INVITE_ACCEPT_IS_TITLEHOLDER = "agent-invite-accept.is-titleholder";
     public static final String AGENT_INVITE_ACCEPT_IS_AUTHORITY = "agent-invite-accept.is-authority";
     public static final String AGENT_INVITE_ACCEPT_ERROR = "agent-invite-accept.error";
 

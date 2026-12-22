@@ -191,6 +191,22 @@ public interface MariaRealtyRegionMapper extends RealtyRegionMapper {
     @Override
     @Select("""
             SELECT COUNT(*)
+            FROM (SELECT ap.partyId
+                  FROM AccountParty ap
+                  WHERE ap.accountId = #{accountId}
+                  UNION ALL
+                  SELECT gp.partyId
+                  FROM GroupParty gp
+                  INNER JOIN AccountParty ap ON ap.partyId = gp.accountPartyId
+                  WHERE ap.accountId = #{accountId}) wallet
+            INNER JOIN FreeholdContract fc ON fc.titleHolderPartyId = wallet.partyId
+            INNER JOIN Contract c ON c.contractId = fc.freeholdContractId AND c.contractType = 'freehold'
+            """)
+    int countRegionsByTitleHolderAccount(@Param("accountId") int accountId);
+
+    @Override
+    @Select("""
+            SELECT COUNT(*)
             FROM RealtyRegion rr
             INNER JOIN Contract c ON c.realtyRegionId = rr.realtyRegionId AND c.contractType = 'freehold'
             INNER JOIN FreeholdContract fc ON fc.freeholdContractId = c.contractId

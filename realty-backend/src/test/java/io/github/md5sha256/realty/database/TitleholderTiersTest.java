@@ -181,17 +181,19 @@ class TitleholderTiersTest extends AbstractDatabaseTest {
     // --- Receiving a title ---
 
     @Test
-    void givingATitleToAFirm_needsToManageIt() {
+    void givingATitleToAFirm_needsAnAuthorizerOfIt() {
         Party own = Party.personal(PLAYER);
         freehold(REGION, own);
-        Assertions.assertInstanceOf(RealtyBackend.SetTitleHolderResult.NotAuthorized.class,
-                logic.transferTitleHolder(REGION, WORLD_ID, FIRM, OUTSIDER));
-        Assertions.assertInstanceOf(RealtyBackend.SetTitleHolderResult.NotAuthorized.class,
-                logic.setTitleHolder(REGION, WORLD_ID, FIRM, OUTSIDER));
+        for (ActorContext notAuthorizer : List.of(OUTSIDER, MEMBER)) {
+            Assertions.assertInstanceOf(RealtyBackend.SetTitleHolderResult.NotAuthorized.class,
+                    logic.transferTitleHolder(REGION, WORLD_ID, FIRM, notAuthorizer));
+            Assertions.assertInstanceOf(RealtyBackend.SetTitleHolderResult.NotAuthorized.class,
+                    logic.setTitleHolder(REGION, WORLD_ID, FIRM, notAuthorizer));
+        }
         Assertions.assertEquals(own, logic.getFreeholdContract(REGION, WORLD_ID).titleHolderParty());
 
         Assertions.assertInstanceOf(RealtyBackend.SetTitleHolderResult.Success.class,
-                logic.transferTitleHolder(REGION, WORLD_ID, FIRM, MEMBER));
+                logic.transferTitleHolder(REGION, WORLD_ID, FIRM, AUTHORIZER));
         Assertions.assertEquals(FIRM, logic.getFreeholdContract(REGION, WORLD_ID).titleHolderParty());
     }
 
@@ -200,6 +202,69 @@ class TitleholderTiersTest extends AbstractDatabaseTest {
         freehold(REGION, Party.personal(OTHER));
         Assertions.assertInstanceOf(RealtyBackend.SetTitleHolderResult.Success.class,
                 logic.transferTitleHolder(REGION, WORLD_ID, FIRM, ADMIN));
+    }
+
+    // --- Agents ---
+
+    @Test
+    void whoeverActsForTheHolder_cannotBeItsAgent() {
+        Assertions.assertInstanceOf(RealtyBackend.MapGroupResult.Created.class, logic.mapGroup("acme",
+                        new Party.Account(42, AccountKind.BUSINESS)));
+        freehold(REGION, FIRM_GROUP);
+        ActorContext authorizerOutsideTheGroup =
+                new ActorContext(PLAYER, Set.of(), Set.of(FIRM_GROUP), false);
+        ActorContext member = new ActorContext(OTHER, Set.of(FIRM_GROUP), Set.of(), false);
+
+        for (ActorContext invitee : List.of(authorizerOutsideTheGroup, member)) {
+            Assertions.assertInstanceOf(RealtyBackend.InviteAgentResult.IsTitleHolder.class,
+                    logic.inviteAgent(REGION, WORLD_ID, authorizerOutsideTheGroup, invitee, true));
+        }
+    }
+
+    @Test
+    void inviteeWhoJoinsTheHolderBeforeAccepting_isRefused() {
+        freehold(REGION, FIRM);
+        Assertions.assertInstanceOf(RealtyBackend.InviteAgentResult.Success.class,
+                logic.inviteAgent(REGION, WORLD_ID, AUTHORIZER, ActorContext.player(OTHER, false), false));
+
+        Assertions.assertInstanceOf(RealtyBackend.AcceptAgentInviteResult.IsTitleHolder.class,
+                logic.acceptAgentInvite(REGION, WORLD_ID,
+                        new ActorContext(OTHER, Set.of(FIRM), Set.of(), false), true));
+        Assertions.assertFalse(isAgent(OTHER));
+    }
+
+    @Test
+    void agentsAndInvites_endWithTheTitleTheyWereGivenUnder() {
+        List<BiPredicate<String, Party>> moves = List.of(
+                (region, to) -> logic.transferTitleHolder(region, WORLD_ID, to, ADMIN)
+                        instanceof RealtyBackend.SetTitleHolderResult.Success,
+                (region, to) -> logic.setTitleHolder(region, WORLD_ID, to, ADMIN)
+                        instanceof RealtyBackend.SetTitleHolderResult.Success);
+        freehold(REGION, FIRM);
+        Party next = Party.personal(PLAYER);
+        for (BiPredicate<String, Party> move : moves) {
+            ActorContext seller = new ActorContext(PLAYER, Set.of(FIRM), Set.of(FIRM), false);
+            Assertions.assertInstanceOf(RealtyBackend.InviteAgentResult.Success.class,
+                    logic.inviteAgent(REGION, WORLD_ID, seller, ActorContext.player(AGENT, false), false));
+            Assertions.assertInstanceOf(RealtyBackend.AcceptAgentInviteResult.Success.class,
+                    logic.acceptAgentInvite(REGION, WORLD_ID, ActorContext.player(AGENT, false), false));
+            Assertions.assertInstanceOf(RealtyBackend.InviteAgentResult.Success.class,
+                    logic.inviteAgent(REGION, WORLD_ID, seller, ActorContext.player(OTHER, false), false));
+
+            Assertions.assertTrue(move.test(REGION, next));
+
+            Assertions.assertFalse(isAgent(AGENT));
+            Assertions.assertInstanceOf(RealtyBackend.AcceptAgentInviteResult.NotFound.class,
+                    logic.acceptAgentInvite(REGION, WORLD_ID, ActorContext.player(OTHER, false), false));
+            next = FIRM;
+        }
+    }
+
+    private static boolean isAgent(UUID player) {
+        try (SqlSessionWrapper wrapper = database.openSession()) {
+            return wrapper.freeholdContractSanctionedAuctioneerMapper()
+                    .existsByRegionAndAuctioneer(REGION, WORLD_ID, player);
+        }
     }
 
     // --- Conflict of interest ---

@@ -271,6 +271,15 @@ public interface MariaPartyMapper extends PartyMapper {
             """)
     int countHistoryNaming(@Param("partyId") int partyId);
 
+    @Override
+    @Select("""
+            SELECT (SELECT COUNT(*) FROM FreeholdContractBidPayment WHERE bidderPartyId = #{partyId})
+                 + (SELECT COUNT(*) FROM FreeholdContractOfferPayment WHERE offererPartyId = #{partyId})
+                 + (SELECT COUNT(*) FROM PendingRefund WHERE buyerPartyId = #{partyId})
+                 + (SELECT COUNT(*) FROM SaleFee WHERE recipientPartyId = #{partyId} AND status <> 'paid')
+            """)
+    int countMoneyMoving(@Param("partyId") int partyId);
+
     @Select("""
             SELECT gp.partyId, gp.groupName, ga.accountId AS groupAccountId, ga.accountKind AS groupAccountKind,
                    (SELECT COUNT(*) FROM LeaseholdContract lc WHERE lc.landlordPartyId = gp.partyId)

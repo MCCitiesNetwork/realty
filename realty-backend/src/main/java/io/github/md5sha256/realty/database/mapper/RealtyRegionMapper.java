@@ -44,6 +44,9 @@ public interface RealtyRegionMapper {
 
     int countRegionsByTitleHolder(int titleHolderPartyId);
 
+    /** Counts the freeholds held by the account and by every group mapped to it: those one wallet holds. */
+    int countRegionsByTitleHolderAccount(int accountId);
+
     int countRegionsByAuthority(int authorityPartyId);
 
     int countRegionsByTenant(@NotNull UUID playerId);

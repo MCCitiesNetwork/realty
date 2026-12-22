@@ -71,6 +71,24 @@ class SucceedPartyTest extends AbstractDatabaseTest {
         }
     }
 
+    /** The firm's authorizer may have appointed them, and the proprietor may not know of them. */
+    @Test
+    void theFirmsAgentsAndInvites_end() {
+        freehold(REGION, COUNCIL, FIRM);
+        ActorContext boss = new ActorContext(BOSS, Set.of(FIRM), Set.of(FIRM), false);
+        ActorContext agent = ActorContext.player(EMPLOYEE, false);
+        ActorContext invited = ActorContext.player(UUID.randomUUID(), false);
+        logic.inviteAgent(REGION, WORLD_ID, boss, agent, false);
+        logic.acceptAgentInvite(REGION, WORLD_ID, agent, false);
+        logic.inviteAgent(REGION, WORLD_ID, boss, invited, false);
+
+        Assertions.assertTrue(succeed().title());
+
+        Assertions.assertInstanceOf(RealtyBackend.AcceptAgentInviteResult.NotFound.class,
+                logic.acceptAgentInvite(REGION, WORLD_ID, invited, false));
+        Assertions.assertEquals(0, logic.removeSanctionedAuctioneer(REGION, WORLD_ID, EMPLOYEE, BOSS));
+    }
+
     /** The first column of every row, as text. */
     private static List<String> query(@NotNull String sql) {
         try (Connection connection = DriverManager.getConnection(CONTAINER.getJdbcUrl(), "root", "rootpass");
@@ -240,7 +258,7 @@ class SucceedPartyTest extends AbstractDatabaseTest {
 
     private static void standingFee(Party recipient, double percent) {
         inDatabase(wrapper -> wrapper.regionFeeMapper().upsert(regionId(wrapper), idOf(wrapper, recipient),
-                FeeSide.SELLER, percent, "agent", EMPLOYEE, true));
+                FeeSide.SELLER, percent, "titleholder", EMPLOYEE, true));
     }
 
     private static List<RegionFeeEntity> standingFees() {
@@ -477,18 +495,14 @@ class SucceedPartyTest extends AbstractDatabaseTest {
     }
 
     @Test
-    void priceAgentsAndOffersStay() {
+    void priceAndOffersStay() {
         freehold(REGION, COUNCIL, FIRM);
-        UUID agent = UUID.randomUUID();
-        inDatabase(wrapper -> wrapper.freeholdContractSanctionedAuctioneerMapper().insert(REGION, WORLD_ID, agent));
         offer(STEVE, 20);
 
         succeed();
 
         Assertions.assertEquals(100.0, contract().price());
         Assertions.assertEquals(List.of(STEVE), offerers());
-        Assertions.assertEquals(List.of(agent.toString()),
-                query("SELECT auctioneerId FROM FreeholdContractSanctionedAuctioneers"));
     }
 
     // --- Access entries ---

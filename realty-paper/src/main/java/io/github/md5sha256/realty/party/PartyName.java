@@ -28,6 +28,25 @@ import java.util.OptionalInt;
 public sealed interface PartyName extends ParsedPartyName
         permits PartyName.Bare, PartyName.Typed, PartyName.Id, PartyName.TypedId {
 
+    /**
+     * Whether two names are the same but for the case of A to Z. Not {@link String#equalsIgnoreCase}, which
+     * also takes some other letters for these, such as a dotless i for an i, and so one firm for another.
+     */
+    static boolean same(@NotNull String first, @NotNull String second) {
+        return lowerAscii(first).equals(lowerAscii(second));
+    }
+
+    private static @NotNull String lowerAscii(@NotNull String name) {
+        StringBuilder lower = new StringBuilder(name);
+        for (int i = 0; i < lower.length(); i++) {
+            char c = lower.charAt(i);
+            if (c >= 'A' && c <= 'Z') {
+                lower.setCharAt(i, (char) (c - 'A' + 'a'));
+            }
+        }
+        return lower.toString();
+    }
+
     record Bare(@NotNull String name) implements PartyName {
         @Override
         public @NotNull String shown() {
@@ -93,7 +112,7 @@ public sealed interface PartyName extends ParsedPartyName
     /**
      * Whether this names {@code party}, for a command that already knows which parties it can act on.
      *
-     * @param shown the party's own name, which a name must equal whatever its case
+     * @param shown the party's own name, which a name must equal, see {@link #same}
      */
     default boolean fits(@NotNull Party party, @NotNull String shown) {
         PartyType type = switch (party) {
@@ -102,8 +121,8 @@ public sealed interface PartyName extends ParsedPartyName
             case Party.Group _ -> PartyType.GROUP;
         };
         return switch (this) {
-            case Bare bare -> bare.name().equalsIgnoreCase(shown);
-            case Typed typed -> typed.type() == type && typed.name().equalsIgnoreCase(shown);
+            case Bare bare -> same(bare.name(), shown);
+            case Typed typed -> typed.type() == type && same(typed.name(), shown);
             case Id id -> party instanceof Party.Account account && account.accountId() == id.accountId();
             case TypedId id -> id.type() == type && party instanceof Party.Account account
                     && account.accountId() == id.accountId();

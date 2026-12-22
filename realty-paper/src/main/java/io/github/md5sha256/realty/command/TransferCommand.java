@@ -85,7 +85,7 @@ public record TransferCommand(
         }
         boolean bypass = player.hasPermission("realty.command.transfer.others");
         RegionRights.Owns owns = RegionRights.Owns.of(region, WorldGuardPlugin.inst().wrapPlayer(player));
-        // The new holder is tested too: an account or group takes a title only from someone who manages it.
+        // The new holder is tested too: an account or group takes a title only from one of its authorizers.
         CompletableFuture.supplyAsync(() -> rights.decide(player, bypass, region, owns,
                 RegionRights.Tier.DISPOSE, titleHolder), executorState.dbExec()).thenAcceptAsync(decision -> {
             if (!decision.may()) {

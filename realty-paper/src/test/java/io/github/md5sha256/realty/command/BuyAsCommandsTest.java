@@ -16,9 +16,8 @@ import io.github.md5sha256.realty.api.event.RegionBuyEvent;
 import io.github.md5sha256.realty.auth.ActorContexts;
 import io.github.md5sha256.realty.command.util.BuyingParty;
 import io.github.md5sha256.realty.command.util.OffererFinder;
+import io.github.md5sha256.realty.command.util.OffererSuggestions;
 import io.github.md5sha256.realty.command.util.WorldGuardRegionResolver;
-import io.github.md5sha256.realty.database.entity.FreeholdContractAuctionEntity;
-import io.github.md5sha256.realty.database.entity.FreeholdContractBid;
 import io.github.md5sha256.realty.database.entity.InboundOfferView;
 import io.github.md5sha256.realty.database.entity.OutboundOfferView;
 import io.github.md5sha256.realty.event.RealtyEventDispatch;
@@ -51,6 +50,7 @@ import org.mockito.ArgumentMatchers;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
@@ -117,17 +117,18 @@ class BuyAsCommandsTest {
         MessageContainer messages = ShippedMessages.load();
         AccessNames names = Mockito.mock(AccessNames.class);
         Mockito.when(names.plainName(ACME)).thenReturn("Acme");
-        Mockito.when(api.listOfferers(PLOT, WORLD)).thenReturn(CompletableFuture.completedFuture(List.of()));
+        Mockito.when(api.listOfferers(PLOT, WORLD, AUTHORIZER)).thenReturn(CompletableFuture.completedFuture(List.of()));
         BuyingParty buying = new BuyingParty(resolver, actors, SuggestionProvider.noSuggestions(), api, names,
                 partyNames, executors, messages);
+        OffererFinder finder = new OffererFinder(api, resolver, actors, buying, names, partyNames, executors, messages);
         AtomicReference<Settings> settings = new AtomicReference<>(Mockito.mock(Settings.class, Mockito.RETURNS_DEEP_STUBS));
         RealtyEventDispatch events = Mockito.mock(RealtyEventDispatch.class);
         Mockito.when(events.fireSync(ArgumentMatchers.any(RegionBuyEvent.class))).thenReturn(true);
         for (CustomCommandBean bean : List.of(
                 new BuyCommand(api, buying, executors, messages, events, partyNames),
                 new AuctionCommandGroup(api, actors, buying, executors, settings, messages, partyNames),
-                new OfferCommandGroup(server, api, actors,
-                        new OffererFinder(api, resolver, buying, names, partyNames, executors, messages), buying,
+                new OfferCommandGroup(server, api, actors, finder,
+                        new OffererSuggestions(finder, buying, executors, Clock.systemUTC()), buying,
                         executors, messages, partyNames, settings))) {
             bean.commands(manager.commandBuilder("realty")).forEach(manager::command);
         }
@@ -196,50 +197,27 @@ class BuyAsCommandsTest {
         Mockito.verify(api).payBid(region, AUTHORIZER, ACME, 5);
         Mockito.verify(api).payOffer(region, AUTHORIZER, ACME, 5);
         Mockito.verify(api).withdrawOffer(PLOT, WORLD, AUTHORIZER, ACME);
-        Mockito.verify(api, Mockito.never()).listActiveAuctions();
-        Mockito.verify(api, Mockito.never()).listOfferListings();
+        Mockito.verify(api, Mockito.never()).findBuyers(ArgumentMatchers.any(), ArgumentMatchers.any());
     }
 
-    private InboundOfferView offer(Party offerer, boolean accepted) {
-        return new InboundOfferView(PLOT, WORLD, ACME, offerer, STEVE, 100, LocalDateTime.of(2026, 12, 20, 0, 0),
-                accepted ? 0.0 : null, accepted ? LocalDateTime.of(2026, 12, 27, 0, 0) : null);
-    }
-
-    private void listedOffers(InboundOfferView... offers) {
-        Mockito.when(api.listOfferListings()).thenReturn(CompletableFuture.completedFuture(List.of(
-                new RealtyBackend.OfferListing("elsewhere", WORLD, SELF, null, null, List.of(offer(ACME, true)), null),
-                new RealtyBackend.OfferListing(PLOT, WORLD, SELF, null, null, List.of(offers), null))));
+    private void buyers(Party bidPayer, Party offerPayer, Party... pendingOfferers) {
+        Mockito.when(api.findBuyers(PLOT, WORLD)).thenReturn(CompletableFuture.completedFuture(
+                new RealtyBackend.Buyers(bidPayer, offerPayer, List.of(pendingOfferers))));
     }
 
     private static final String HINT = "but Acme Inc. does. To act for it, add --as bus:#7.";
 
     @Test
-    void payBid_withoutAs_hintsAtTheAccountWhoseBidIsBeingPaid() {
-        FreeholdContractBid bid = Mockito.mock(FreeholdContractBid.class);
-        Mockito.when(bid.bidder()).thenReturn(ACME);
+    void payBid_withoutAs_hintsOnlyAtTheAccountWhoseBidIsBeingPaid() {
         Mockito.when(api.payBid(region, AUTHORIZER, SELF, 5)).thenReturn(
                 CompletableFuture.completedFuture(new RealtyPaperApi.PayBidResult.NoPaymentRecord(PLOT)));
-        Mockito.when(api.listActiveAuctions()).thenReturn(CompletableFuture.completedFuture(List.of(
-                new RealtyBackend.ActiveAuction(PLOT, WORLD, Mockito.mock(FreeholdContractAuctionEntity.class),
-                        RealtyBackend.ActiveAuction.Phase.AWAITING_PAYMENT, bid, null, null, 0, null))));
 
+        buyers(ACME, null);
         type("realty auction paybid 5");
-
         Assertions.assertTrue(lastReply().endsWith(HINT), lastReply());
-    }
 
-    @Test
-    void payBid_whileBiddingIsStillOpen_hintsAtNobody() {
-        FreeholdContractBid bid = Mockito.mock(FreeholdContractBid.class);
-        Mockito.when(bid.bidder()).thenReturn(ACME);
-        Mockito.when(api.payBid(region, AUTHORIZER, SELF, 5)).thenReturn(
-                CompletableFuture.completedFuture(new RealtyPaperApi.PayBidResult.NoPaymentRecord(PLOT)));
-        Mockito.when(api.listActiveAuctions()).thenReturn(CompletableFuture.completedFuture(List.of(
-                new RealtyBackend.ActiveAuction(PLOT, WORLD, Mockito.mock(FreeholdContractAuctionEntity.class),
-                        RealtyBackend.ActiveAuction.Phase.BIDDING, bid, null, null, 0, null))));
-
+        buyers(null, ACME, ACME);
         type("realty auction paybid 5");
-
         Assertions.assertFalse(lastReply().contains("--as"), lastReply());
     }
 
@@ -250,17 +228,30 @@ class BuyAsCommandsTest {
         Mockito.when(api.withdrawOffer(PLOT, WORLD, AUTHORIZER, SELF)).thenReturn(
                 CompletableFuture.completedFuture(new RealtyBackend.WithdrawOfferResult.NoOffer()));
 
-        listedOffers(offer(ACME, true));
+        buyers(ACME, ACME);
         type("realty offer pay 5");
         Assertions.assertTrue(lastReply().endsWith(HINT), lastReply());
         type("realty offer withdraw");
         Assertions.assertFalse(lastReply().contains("--as"), lastReply());
 
-        listedOffers(offer(ACME, false));
+        buyers(ACME, null, ACME);
         type("realty offer pay 5");
         Assertions.assertFalse(lastReply().contains("--as"), lastReply());
         type("realty offer withdraw");
         Assertions.assertTrue(lastReply().endsWith(HINT), lastReply());
+    }
+
+    /** These commands are open to everyone, so a mistake must not read every offer and auction there is. */
+    @Test
+    void theHint_readsThisPlotOnly() {
+        Mockito.when(api.withdrawOffer(PLOT, WORLD, AUTHORIZER, SELF)).thenReturn(
+                CompletableFuture.completedFuture(new RealtyBackend.WithdrawOfferResult.NoOffer()));
+        buyers(null, null);
+
+        type("realty offer withdraw");
+
+        Mockito.verify(api, Mockito.never()).listActiveAuctions();
+        Mockito.verify(api, Mockito.never()).listOfferListings();
     }
 
     @Test
@@ -284,7 +275,7 @@ class BuyAsCommandsTest {
         Mockito.when(steve.canSee(anna)).thenReturn(true);
         Mockito.doReturn(List.of(anna)).when(server).getOnlinePlayers();
         CompletableFuture<List<RealtyBackend.Placed>> offers = new CompletableFuture<>();
-        Mockito.when(api.listOfferers(PLOT, WORLD)).thenReturn(offers);
+        Mockito.when(api.listOfferers(PLOT, WORLD, AUTHORIZER)).thenReturn(offers);
 
         var suggesting = manager.suggestionFactory().suggest(source, "realty offer accept ");
         Mockito.verify(steve).canSee(anna);
@@ -296,13 +287,28 @@ class BuyAsCommandsTest {
 
     @Test
     void acceptSuggests_thePartiesWithAnOfferOnThePlotHere() {
-        Mockito.when(api.listOfferers(PLOT, WORLD)).thenReturn(CompletableFuture.completedFuture(
+        Mockito.when(api.listOfferers(PLOT, WORLD, AUTHORIZER)).thenReturn(CompletableFuture.completedFuture(
                 List.of(new RealtyBackend.Placed(ACME, STEVE), new RealtyBackend.Placed(SELF, STEVE))));
 
         List<String> offered = manager.suggestionFactory().suggestImmediately(source, "realty offer accept ").list()
                 .stream().map(suggestion -> suggestion.suggestion()).toList();
 
         Assertions.assertEquals(List.of("bus:#7", "Steve"), offered);
+    }
+
+    @Test
+    void acceptSuggestions_areReadOnceWhileTheSellerTypes() {
+        Mockito.when(api.listOfferers(PLOT, WORLD, AUTHORIZER)).thenReturn(CompletableFuture.completedFuture(
+                List.of(new RealtyBackend.Placed(SELF, STEVE))));
+
+        for (String typed : List.of("", "S", "St")) {
+            Assertions.assertEquals(List.of("Steve"), manager.suggestionFactory()
+                    .suggestImmediately(source, "realty offer accept " + typed).list()
+                    .stream().map(Suggestion::suggestion).toList());
+        }
+
+        Mockito.verify(api).listOfferers(PLOT, WORLD, AUTHORIZER);
+        Mockito.verify(actors).forRegion(steve, false, region);
     }
 
     @Test

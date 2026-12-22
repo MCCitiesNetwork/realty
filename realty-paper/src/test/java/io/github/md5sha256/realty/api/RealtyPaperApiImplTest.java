@@ -54,6 +54,7 @@ import io.github.md5sha256.realty.economy.EconomyProvider;
 import io.github.md5sha256.realty.economy.HoldingAccount;
 import io.github.md5sha256.realty.economy.PaymentResult;
 import io.github.md5sha256.realty.economy.SaleSettlement;
+import io.github.md5sha256.realty.economy.TestAccounts;
 import io.github.md5sha256.realty.event.RealtyEventDispatch;
 import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
@@ -68,6 +69,7 @@ import io.github.md5sha256.realty.settings.Settings;
 import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.model.economy.Account;
 import io.paradaux.treasury.model.economy.AccountMember;
+import io.paradaux.treasury.model.economy.AccountType;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.Server;
@@ -243,6 +245,20 @@ class RealtyPaperApiImplTest {
         verify(realtyApi).rollbackPayBid(REGION_ID, WORLD_ID, BUYER, 75.0);
         verify(realtyApi, never()).finalizeBidPurchase(any(), any(), any());
         Assertions.assertFalse(protectedRegion.getOwners().contains(BUYER_ID));
+    }
+
+    @Test
+    void mapGroup_tellsTheBackendWhetherTheGroupsAccountIsClosed() {
+        Party.Account firm = Party.account(77, AccountKind.BUSINESS);
+        when(realtyApi.findGroupParty("police")).thenReturn(Party.group("police", 42, AccountKind.GOVERNMENT));
+        when(treasury.getAccountById(42))
+                .thenReturn(TestAccounts.account(42, AccountType.GOVERNMENT, "Police"))
+                .thenReturn(TestAccounts.account(42, AccountType.GOVERNMENT, "Police").withArchived(true));
+
+        api.mapGroup("police", firm).join();
+        verify(realtyApi).mapGroup("police", firm, false);
+        api.mapGroup("police", firm).join();
+        verify(realtyApi).mapGroup("police", firm, true);
     }
 
     @BeforeEach
@@ -1469,6 +1485,45 @@ class RealtyPaperApiImplTest {
         }
 
         @Test
+        @DisplayName("a vacant subregion loses its old landlord's people, a let one keeps its tenant")
+        void childOwners_areClearedOnlyWhileVacant() throws Exception {
+            RegionManager regionManager = TestRegionManagers.inMemory();
+            regionManager.addRegion(protectedRegion);
+            ProtectedCuboidRegion vacant = childOf(protectedRegion, "vacant");
+            ProtectedCuboidRegion let = childOf(protectedRegion, "let");
+            for (ProtectedCuboidRegion child : List.of(vacant, let)) {
+                child.getOwners().addPlayer(TITLE_HOLDER_ID);
+                child.getMembers().addPlayer(TENANT_ID);
+                regionManager.addRegion(child);
+            }
+            when(regionContainer.get(any())).thenReturn(regionManager);
+            when(server.getWorld(WORLD_ID)).thenReturn(world);
+            when(realtyApi.getRegionWithState("vacant", WORLD_ID)).thenReturn(
+                    new RealtyBackend.RegionWithState(
+                            new RealtyRegionEntity(2, "child", WORLD_ID), RegionState.FOR_LEASE, Map.of()));
+            when(realtyApi.getRegionWithState("let", WORLD_ID)).thenReturn(
+                    new RealtyBackend.RegionWithState(
+                            new RealtyRegionEntity(2, "child", WORLD_ID), RegionState.LEASED, Map.of()));
+            governmentPeople(List.of(), List.of(BUYER_ID));
+
+            titleMovesTo(GOVERNMENT);
+
+            Assertions.assertEquals(0, vacant.getOwners().size());
+            Assertions.assertEquals(0, vacant.getMembers().size());
+            Assertions.assertTrue(let.getOwners().contains(TITLE_HOLDER_ID));
+            Assertions.assertTrue(let.getMembers().contains(TENANT_ID));
+            verify(realtyApi).clearPlotAccess("vacant", WORLD_ID);
+            verify(realtyApi, never()).clearPlotAccess("let", WORLD_ID);
+        }
+
+        private static ProtectedCuboidRegion childOf(ProtectedRegion parent, String id) throws Exception {
+            ProtectedCuboidRegion child = new ProtectedCuboidRegion(id,
+                    BlockVector3.at(1, 1, 1), BlockVector3.at(2, 2, 2));
+            child.setParent(parent);
+            return child;
+        }
+
+        @Test
         @DisplayName("a freehold created for an account is owned by the account's people")
         void freeholdCreatedForAnAccount_itsPeopleOwnTheRegion() {
             governmentPeople(List.of(BUYER_ID), List.of());
@@ -2077,6 +2132,21 @@ class RealtyPaperApiImplTest {
             verify(regionProfileService).applyFlags(wgRegion, RegionState.FOR_LEASE, stored);
             verify(signTextApplicator).updateLoadedSigns(world, REGION_ID, RegionState.FOR_LEASE, stored);
             verify(realtyApi).clearPlotAccess(REGION_ID, WORLD_ID);
+        }
+
+        @Test
+        @DisplayName("the old landlord stops owning a vacant region, and a tenant goes on owning theirs")
+        void ownersAreClearedOnlyWhileVacant() {
+            when(realtyApi.setLandlord(REGION_ID, WORLD_ID, Party.personal(LANDLORD_ID), ActorContext.console(), false))
+                    .thenReturn(new RealtyBackend.SetLandlordResult.Success(Party.personal(TITLE_HOLDER_ID)));
+            protectedRegion.getOwners().addPlayer(TENANT_ID);
+            storedStateIs(RegionState.LEASED, Map.of());
+            api.setLandlord(wgRegion, Party.personal(LANDLORD_ID)).join();
+            Assertions.assertTrue(protectedRegion.getOwners().contains(TENANT_ID));
+
+            storedStateIs(RegionState.FOR_LEASE, Map.of());
+            api.setLandlord(wgRegion, Party.personal(LANDLORD_ID)).join();
+            Assertions.assertEquals(0, protectedRegion.getOwners().size());
         }
 
         @Test
@@ -4727,9 +4797,8 @@ class RealtyPaperApiImplTest {
             released.join();
 
             Assertions.assertEquals(0, protectedRegion.getMembers().size());
-            // Only the tenant stops owning it; an owner the lease did not add stays.
-            Assertions.assertTrue(protectedRegion.getOwners().contains(LANDLORD_ID));
-            Assertions.assertFalse(protectedRegion.getOwners().contains(TENANT_ID));
+            // The landlord acts through the contract; named here, one would keep the region after losing it.
+            Assertions.assertEquals(0, protectedRegion.getOwners().size());
             verify(realtyApi).clearPlotAccess(REGION_ID, WORLD_ID);
         }
 
@@ -4748,9 +4817,24 @@ class RealtyPaperApiImplTest {
             released.join();
 
             Assertions.assertEquals(0, protectedRegion.getMembers().size());
-            Assertions.assertTrue(protectedRegion.getOwners().contains(LANDLORD_ID));
-            Assertions.assertFalse(protectedRegion.getOwners().contains(TENANT_ID));
+            Assertions.assertEquals(0, protectedRegion.getOwners().size());
             verify(realtyApi).clearPlotAccess(REGION_ID, WORLD_ID);
+        }
+
+        @Test
+        @DisplayName("a lease that ended before the region was let again leaves the new tenant")
+        void aLeaseThatEndedAfterARenewedLetting_leavesTheNewTenant() {
+            when(realtyApi.getRegionWithState(REGION_ID, WORLD_ID)).thenReturn(new RealtyBackend.RegionWithState(
+                    new RealtyRegionEntity(1, REGION_ID, WORLD_ID), RegionState.LEASED, Map.of()));
+            protectedRegion.getOwners().addPlayer(TENANT_ID);
+            protectedRegion.getOwners().addPlayer(BUYER_ID);
+            CompletableFuture<Void> released = api.releaseExpiredLease(
+                    new RealtyBackend.ExpiredLeasehold(TENANT_ID, LANDLORD, REGION_ID, WORLD_ID, REALTY_REGION_ID));
+
+            gate.complete("done");
+            released.join();
+
+            Assertions.assertEquals(java.util.Set.of(BUYER_ID), protectedRegion.getOwners().getUniqueIds());
         }
 
         @Test
