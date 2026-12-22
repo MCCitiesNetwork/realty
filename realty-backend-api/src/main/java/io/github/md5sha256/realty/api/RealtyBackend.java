@@ -16,6 +16,7 @@ import io.github.md5sha256.realty.database.entity.TagCountEntity;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -2080,6 +2081,12 @@ public interface RealtyBackend {
 
     /** The region's entries and records; empty when it is not registered. */
     @NotNull PlotAccessState plotAccess(@NotNull String worldGuardRegionId, @NotNull UUID worldId);
+
+    /**
+     * Whether the freehold's title changed hands in the last {@code window}. WorldGuard follows a
+     * title a moment after the database does, so until then its lists may still be the last holder's.
+     */
+    boolean titleMovedWithin(@NotNull String worldGuardRegionId, @NotNull UUID worldId, @NotNull Duration window);
 
     /**
      * Who may build on a region because of an account.

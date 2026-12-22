@@ -263,7 +263,7 @@ export interface paths {
          *
          *     Each domain keeps WorldGuard's three kinds of entry apart rather than flattening them. `players` are UUID entries, named where the module could name them; `playerNames` are legacy name entries, which carry no id at all and which WorldGuard lower-cases on the way in; `groups` are permission groups, which are not players. A region configured the legacy way would otherwise report an empty owner list.
          *
-         *     Who works for an account is not published. When an account holds the title, the owners' `players` is empty, and a member who was let in through an entry is left out. `access` lists those entries.
+         *     Who works for an account is not published. When an account holds the title, the owners' `players` is empty, and a member who was let in through an entry is left out. `access` lists those entries. For a minute after the title changes hands, both `players` lists are empty, because WorldGuard may still hold the last holder's.
          *
          *     The region must be one Realty manages: an unregistered WorldGuard region is a 404 here rather than a pass-through. Answered entirely by the query-service module, so an unreachable module is a 502.
          */

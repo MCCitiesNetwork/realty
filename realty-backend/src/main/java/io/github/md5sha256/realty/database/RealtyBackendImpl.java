@@ -4666,6 +4666,14 @@ public class RealtyBackendImpl implements RealtyBackend {
     }
 
     @Override
+    public boolean titleMovedWithin(@NotNull String worldGuardRegionId, @NotNull UUID worldId,
+                                    @NotNull Duration window) {
+        try (SqlSessionWrapper wrapper = database.openSession(true)) {
+            return wrapper.freeholdHistoryMapper().titleMovedWithin(worldGuardRegionId, worldId, window.toSeconds());
+        }
+    }
+
+    @Override
     public @NotNull List<SyncedPlot> listSyncedPlots() {
         // One transaction, so the three reads see one moment.
         try (SqlSessionWrapper wrapper = database.openSession()) {

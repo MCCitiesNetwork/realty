@@ -34,6 +34,9 @@ public interface FreeholdHistoryMapper {
     @Nullable Double selectLastFreeholdPrice(@NotNull String worldGuardRegionId,
                                           @NotNull UUID worldId);
 
+    /** @return whether the title changed hands, by whatever means, in the last {@code seconds} */
+    boolean titleMovedWithin(@NotNull String worldGuardRegionId, @NotNull UUID worldId, long seconds);
+
     @NotNull List<FreeholdHistoryEntity> searchHistory(@NotNull String worldGuardRegionId,
                                                        @NotNull UUID worldId,
                                                        @Nullable String eventType,

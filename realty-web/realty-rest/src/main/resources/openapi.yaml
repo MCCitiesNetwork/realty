@@ -802,7 +802,9 @@ paths:
 
         Who works for an account is not published. When an account holds the
         title, the owners' `players` is empty, and a member who was let in
-        through an entry is left out. `access` lists those entries.
+        through an entry is left out. `access` lists those entries. For a minute
+        after the title changes hands, both `players` lists are empty, because
+        WorldGuard may still hold the last holder's.
 
 
         The region must be one Realty manages: an unregistered WorldGuard region

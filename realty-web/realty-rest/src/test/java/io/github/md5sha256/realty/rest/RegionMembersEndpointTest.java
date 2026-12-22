@@ -69,12 +69,12 @@ class RegionMembersEndpointTest {
     }
 
     private String body(PlotAccessState access) {
-        return body(() -> access);
+        return body(() -> access, false);
     }
 
-    private String body(Supplier<PlotAccessState> access) {
+    private String body(Supplier<PlotAccessState> access, boolean titleJustMoved) {
         String[] body = new String[1];
-        JavalinTest.test(TestServers.withPlotAccess(access,
+        JavalinTest.test(TestServers.withPlotAccess(access, titleJustMoved,
                 List.of(new RegionStateRow(1, "plot_a", WORLD_ID, "FOR_SALE")),
                 List.of(new RealtyWorldEntity(WORLD_ID, "world")), module()).javalin(), (server, client) ->
                 body[0] = client.get("/v1/region/members?world=world&region=plot_a").body().string());
@@ -121,11 +121,24 @@ class RegionMembersEndpointTest {
     }
 
     @Test
+    void whenATitleHasJustPassedToOneOfTheFirmsOwnPeople_nobodyIsNamed() {
+        // BOSS is a WorldGuard owner either way, so WorldGuard looks up to date though it may not be.
+        PlotAccessState bosss = new PlotAccessState(Party.personal(BOSS), List.of(), Set.of());
+
+        String body = body(() -> bosss, true);
+
+        for (UUID person : NAMES.keySet()) {
+            Assertions.assertFalse(body.contains(person.toString()), body);
+        }
+        Assertions.assertEquals(List.of(), this.asked);
+    }
+
+    @Test
     void whatIsHiddenBeforeOrAfterReadingWorldGuard_staysHidden() {
         PlotAccessState firms = new PlotAccessState(Party.account(7, AccountKind.BUSINESS), List.of(), Set.of(ARCHITECT));
         PlotAccessState nobodys = new PlotAccessState(null, List.of(), Set.of());
         for (List<PlotAccessState> reads : List.of(List.of(firms, nobodys), List.of(nobodys, firms))) {
-            String body = body(new ArrayDeque<>(reads)::remove);
+            String body = body(new ArrayDeque<>(reads)::remove, false);
             Assertions.assertFalse(body.contains(BOSS.toString()), body);
             Assertions.assertFalse(body.contains(ARCHITECT.toString()), body);
             Assertions.assertTrue(body.contains(FRIEND.toString()), body);

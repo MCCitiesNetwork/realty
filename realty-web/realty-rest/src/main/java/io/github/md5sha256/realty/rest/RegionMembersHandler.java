@@ -16,6 +16,7 @@ import io.github.md5sha256.realty.rest.module.RegionMembers;
 import io.javalin.http.Context;
 import org.jetbrains.annotations.NotNull;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -38,6 +39,12 @@ import java.util.UUID;
  * an unreachable module is a 502.</p>
  */
 final class RegionMembersHandler {
+
+    /**
+     * How long after a title moves nobody is named. WorldGuard follows within a tick or two of the
+     * payment, so a minute leaves room for a slow one.
+     */
+    private static final Duration TITLE_SETTLES = Duration.ofMinutes(1);
 
     private final RealtyBackend backend;
     private final Database database;
@@ -74,7 +81,8 @@ final class RegionMembersHandler {
 
         PlotAccessState access = this.backend.plotAccess(regionId, worldId);
         // Whoever is left out here is left out of the name lookup too.
-        boolean behind = isBehind(before, members) || isBehind(access, members);
+        boolean behind = isBehind(before, members) || isBehind(access, members)
+                || this.backend.titleMovedWithin(regionId, worldId, TITLE_SETTLES);
         boolean accountHeld = before.titleHolder() instanceof Party.Account
                 || access.titleHolder() instanceof Party.Account;
         List<UUID> owners = behind || accountHeld ? List.of() : members.owners().playerIds();
@@ -102,7 +110,9 @@ final class RegionMembersHandler {
 
     /**
      * Whether WorldGuard has not yet followed the title to the player who holds it. Its lists are
-     * then still the last holder's, whose people may be a firm's staff.
+     * then still the last holder's, whose people may be a firm's staff. This holds however long
+     * WorldGuard takes, for instance when the server stopped in between; {@link #TITLE_SETTLES}
+     * covers what it cannot see, such as a title that passes to one of the firm's own people.
      */
     private static boolean isBehind(@NotNull PlotAccessState access, @NotNull RegionMembers members) {
         return access.titleHolder() instanceof Party.Personal holder

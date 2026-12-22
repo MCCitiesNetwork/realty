@@ -1048,27 +1048,31 @@ final class TestServers {
                                                     @NotNull List<RegionStateRow> rows,
                                                     @NotNull List<RealtyWorldEntity> worlds,
                                                     @NotNull ModuleClient module) {
-        return withPlotAccess(() -> access, rows, worlds, module);
+        return withPlotAccess(() -> access, false, rows, worlds, module);
     }
 
     /** The same, asking for the access each time it is read. */
     static @NotNull RealtyRestServer withPlotAccess(@NotNull Supplier<RealtyBackend.PlotAccessState> access,
+                                                    boolean titleJustMoved,
                                                     @NotNull List<RegionStateRow> rows,
                                                     @NotNull List<RealtyWorldEntity> worlds,
                                                     @NotNull ModuleClient module) {
-        return new RealtyRestServer(plotAccessBackend(access),
+        return new RealtyRestServer(plotAccessBackend(access, titleJustMoved),
                 new StubDatabase(false, worlds, false, List.of(), List.of(), null, rows),
                 defaultSettings(), module);
     }
 
     private static @NotNull RealtyBackend plotAccessBackend(
-            @NotNull Supplier<RealtyBackend.PlotAccessState> access) {
+            @NotNull Supplier<RealtyBackend.PlotAccessState> access, boolean titleJustMoved) {
         return (RealtyBackend) Proxy.newProxyInstance(
                 RealtyBackend.class.getClassLoader(),
                 new Class<?>[]{RealtyBackend.class},
                 (proxy, method, args) -> {
                     if (method.getName().equals("plotAccess")) {
                         return access.get();
+                    }
+                    if (method.getName().equals("titleMovedWithin")) {
+                        return titleJustMoved;
                     }
                     throw new UnsupportedOperationException(
                             "RealtyBackend#" + method.getName() + " is not stubbed for this test");
