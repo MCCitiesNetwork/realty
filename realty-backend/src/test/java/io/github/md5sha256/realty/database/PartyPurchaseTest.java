@@ -324,6 +324,23 @@ class PartyPurchaseTest extends AbstractDatabaseTest {
         Assertions.assertEquals(Party.personal(AUTHORIZER), titleHolder());
     }
 
+    /** Otherwise a firm would buy at the lowest tier each time through a new group. */
+    @Test
+    void levyBracket_countsAnAccountAndItsGroupsAsOneWallet() {
+        levies = only(new LevyDefinition("stamp-duty", true, true, FeeSide.BUYER, null, null,
+                List.of(new LevyRule(Set.of(), Set.of(), List.of(new LevyTier(0, 5), new LevyTier(2, 15))))));
+        Assertions.assertTrue(logic.createFreehold("accounts", WORLD_ID, null, AUTHORITY, GOV));
+        Assertions.assertTrue(logic.createFreehold("groups", WORLD_ID, null, AUTHORITY, POLICE));
+        Assertions.assertTrue(logic.createFreehold("another_wallets", WORLD_ID, null, AUTHORITY, FIRM));
+
+        for (Party buyer : List.of(GOV, POLICE, FIRM)) {
+            RealtyBackend.BuyResult.Success bought = Assertions.assertInstanceOf(RealtyBackend.BuyResult.Success.class,
+                    logic.executeBuy(REGION, WORLD_ID, spendsFor(AUTHORIZER, buyer), buyer, false));
+            Assertions.assertEquals(buyer.equals(FIRM) ? 1050 : 1150, bought.fees().buyerTotal(), 0.001);
+            logic.rollbackBuy(REGION, WORLD_ID, buyer, bought);
+        }
+    }
+
     private static LevyCatalog only(LevyDefinition levy) {
         return new LevyCatalog() {
             @Override

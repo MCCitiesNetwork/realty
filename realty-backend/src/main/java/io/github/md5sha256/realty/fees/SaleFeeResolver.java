@@ -67,9 +67,7 @@ public final class SaleFeeResolver {
         for (String tag : wrapper.regionTagMapper().selectTagIdsByRegionId(region.worldGuardRegionId(), region.worldId())) {
             tags.add(tag.toLowerCase(Locale.ROOT));
         }
-        Integer buyerPartyId = wrapper.partyMapper().findId(buyer);
-        int buyerPlots = buyerPartyId == null ? 0
-                : wrapper.realtyRegionMapper().countRegionsByTitleHolder(buyerPartyId);
+        int buyerPlots = countPlots(wrapper, buyer);
 
         Party authority = freehold.authority();
         FeeCalculator.LevyInput levyInput = null;
@@ -90,6 +88,20 @@ public final class SaleFeeResolver {
             playerFees.add(new FeeCalculator.PlayerFeeInput(FeeLine.playerFeeSource(fee.role()), recipient, fee.side(), fee.percent()));
         }
         return FeeCalculator.quote(price, buyer, levyInput, tags, buyerPlots, playerFees);
+    }
+
+    /** The freeholds the buyer's wallet holds: buying as a group does not start again at the lowest tier. */
+    private static int countPlots(@NotNull SqlSessionWrapper wrapper, @NotNull Party buyer) {
+        return switch (buyer) {
+            case Party.Personal player -> {
+                Integer partyId = wrapper.partyMapper().findId(player);
+                yield partyId == null ? 0 : wrapper.realtyRegionMapper().countRegionsByTitleHolder(partyId);
+            }
+            case Party.Account account ->
+                    wrapper.realtyRegionMapper().countRegionsByTitleHolderAccount(account.accountId());
+            case Party.Group group ->
+                    wrapper.realtyRegionMapper().countRegionsByTitleHolderAccount(group.accountId());
+        };
     }
 
     /**

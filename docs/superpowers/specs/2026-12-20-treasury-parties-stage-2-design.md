@@ -475,7 +475,8 @@ accounts and groups, and the initiator is the player who typed the command.
 - **Proceeds** go to the titleholder's account, or to the authority when nobody holds the title.
 - **Runner-up.** An expired auction payment moves to the next bid. The new payment copies that
   bid's party and `placedBy`.
-- **Levy brackets** count the titles held by the buying party, not by the player typing.
+- **Levy brackets** count the titles held by the buying party's wallet, not by the player typing. An
+  account and every group mapped to it are one wallet, as they are for property tax.
 - Payments begun under the rules before sale fees still pay the seller directly.
 
 Accounts that require authorization stay refused as parties. Treasury wants an authorizer for money
