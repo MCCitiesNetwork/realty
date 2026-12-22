@@ -1265,8 +1265,25 @@ public interface RealtyBackend {
         return listInboundOffers(Set.of(Party.personal(titleHolderId)));
     }
 
-    /** Who has an open offer on the region. */
-    @NotNull List<Placed> listOfferers(@NotNull String worldGuardRegionId, @NotNull UUID worldId);
+    /**
+     * Who has an open offer on the region, for someone who may answer one. Offers are private, so
+     * the list is empty for anyone else.
+     */
+    @NotNull List<Placed> listOfferers(@NotNull String worldGuardRegionId, @NotNull UUID worldId,
+                                       @NotNull ActorContext ctx);
+
+    /**
+     * Who is buying the region.
+     *
+     * @param bidPayer        whose won bid is being paid, or {@code null}
+     * @param offerPayer      whose accepted offer is being paid, or {@code null}
+     * @param pendingOfferers whose offers are not yet answered
+     */
+    record Buyers(@Nullable Party bidPayer, @Nullable Party offerPayer, @NotNull List<Party> pendingOfferers) {
+    }
+
+    /** Tells anyone who asks: show a sender only the parties they act for. */
+    @NotNull Buyers findBuyers(@NotNull String worldGuardRegionId, @NotNull UUID worldId);
 
     sealed interface WithdrawOfferResult {
         /** The actor is not an authorizer of the party named. Nothing was written. */

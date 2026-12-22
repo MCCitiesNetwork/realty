@@ -87,6 +87,7 @@ import io.github.md5sha256.realty.command.VersionCommand;
 import io.github.md5sha256.realty.command.util.BuyingParty;
 import io.github.md5sha256.realty.command.util.Deadlines;
 import io.github.md5sha256.realty.command.util.OffererFinder;
+import io.github.md5sha256.realty.command.util.OffererSuggestions;
 import io.github.md5sha256.realty.command.util.PartyNameParser;
 import io.github.md5sha256.realty.command.util.PartySuggestions;
 import io.github.md5sha256.realty.command.util.SafeLocationFinder;
@@ -1221,6 +1222,8 @@ public final class Realty extends JavaPlugin {
         AccessNames accessNames = new AccessNames(this.firmStaff, this.partyNames::accountName);
         BuyingParty buyingParty = new BuyingParty(this.partyResolver, this.actorContexts,
                 partyNameSuggestions.spendable(), paperApi, accessNames, this.partyNames, executorState, messageContainer);
+        OffererFinder offererFinder = new OffererFinder(paperApi, this.partyResolver, this.actorContexts, buyingParty,
+                accessNames, this.partyNames, executorState, messageContainer);
         List<CustomCommandBean> commands = List.of(
                 new VersionCommand(version),
                 new PlotAccessCommandGroup(regionRights,
@@ -1276,8 +1279,8 @@ public final class Realty extends JavaPlugin {
                 new OfferCommandGroup(getServer(),
                         paperApi,
                         this.actorContexts,
-                        new OffererFinder(paperApi, this.partyResolver, buyingParty, accessNames, this.partyNames,
-                                executorState, messageContainer),
+                        offererFinder,
+                        new OffererSuggestions(offererFinder, buyingParty, executorState, Clock.systemUTC()),
                         buyingParty,
                         executorState,
                         messageContainer,

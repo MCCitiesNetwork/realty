@@ -1,5 +1,7 @@
 package io.github.md5sha256.realty.party;
 
+import io.github.md5sha256.realty.api.AccountKind;
+import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.localisation.MessageKeys;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -183,5 +185,15 @@ class PartyNameTest {
         PartyName name = (PartyName) PartyName.parse(typed);
         Assertions.assertEquals(typed, name.typed());
         Assertions.assertEquals(name, PartyName.parse(name.typed()));
+    }
+
+    /** A dotless i equals an i to {@code equalsIgnoreCase}, and is another firm's name. */
+    @Test
+    void aNameFits_whateverTheCaseOfItsLetters_butNotALookalike() {
+        Party firm = Party.account(7, AccountKind.BUSINESS);
+
+        Assertions.assertTrue(new PartyName.Typed(PartyType.BUSINESS, "MINT").fits(firm, "Mint"));
+        Assertions.assertFalse(new PartyName.Typed(PartyType.BUSINESS, "Mint").fits(firm, "M\u0131nt"));
+        Assertions.assertFalse(new PartyName.Bare("Mint").fits(firm, "M\u0131nt"));
     }
 }

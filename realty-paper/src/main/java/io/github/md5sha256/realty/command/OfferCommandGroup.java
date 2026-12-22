@@ -12,6 +12,7 @@ import io.github.md5sha256.realty.command.util.BuyingParty;
 import io.github.md5sha256.realty.command.util.Deadlines;
 import io.github.md5sha256.realty.command.util.FeePreview;
 import io.github.md5sha256.realty.command.util.OffererFinder;
+import io.github.md5sha256.realty.command.util.OffererSuggestions;
 import io.github.md5sha256.realty.command.util.ParseBounds;
 import io.github.md5sha256.realty.command.util.PartyNameParser;
 import io.github.md5sha256.realty.command.util.RegionOrFlagParser;
@@ -61,6 +62,7 @@ public record OfferCommandGroup(
         @NotNull RealtyPaperApi api,
         @NotNull ActorContexts actors,
         @NotNull OffererFinder offerers,
+        @NotNull OffererSuggestions offererSuggestions,
         @NotNull BuyingParty buying,
         @NotNull ExecutorState executorState,
         @NotNull MessageContainer messages,
@@ -90,7 +92,7 @@ public record OfferCommandGroup(
                         .build(),
                 base.literal("accept")
                         .permission("realty.command.offer.accept")
-                        .required("offerer", PartyNameParser.partyName(), offererSuggestions())
+                        .required("offerer", PartyNameParser.partyName(), suggestOfferers())
                         .optional("region", WorldGuardRegionResolver.worldGuardRegionResolver())
                         .handler(this::executeAccept)
                         .build(),
@@ -109,7 +111,7 @@ public record OfferCommandGroup(
                         .build(),
                 base.literal("reject")
                         .permission("realty.command.offer.reject")
-                        .required("offerer", PartyNameParser.partyName(), offererSuggestions())
+                        .required("offerer", PartyNameParser.partyName(), suggestOfferers())
                         .optional("region", WorldGuardRegionResolver.worldGuardRegionResolver())
                         .handler(this::executeReject)
                         .build(),
@@ -128,24 +130,21 @@ public record OfferCommandGroup(
     }
 
     /**
-     * The parties with an open offer on the plot the sender stands on; or the players online when
-     * there are none, as the offer may be on a plot named after this argument.
+     * The parties with an open offer on the plot the sender stands on and runs; or the players online
+     * when there are none, as the offer may be on a plot named after this argument.
      */
-    private @NotNull SuggestionProvider<Source> offererSuggestions() {
+    private @NotNull SuggestionProvider<Source> suggestOfferers() {
         return (ctx, input) -> {
-            WorldGuardRegion region = ctx.sender().source() instanceof Player player
-                    ? WorldGuardRegionResolver.resolveAtLocation(player.getLocation()) : null;
             // Built here, as asking whom the sender can see is not safe on another thread.
             List<Suggestion> online = onlinePlayers(ctx, input);
+            if (!(ctx.sender().source() instanceof Player player)) {
+                return CompletableFuture.completedFuture(online);
+            }
+            WorldGuardRegion region = WorldGuardRegionResolver.resolveAtLocation(player.getLocation());
             if (region == null) {
                 return CompletableFuture.completedFuture(online);
             }
-            return api.listOfferers(region.region().getId(), region.world().getUID())
-                    .thenApplyAsync(offerers -> offerers.stream()
-                            .map(offerer -> buying.suggestion(offerer.party()))
-                            .toList(), executorState.dbExec())
-                    .exceptionally(ex -> List.of())
-                    .thenApply(offerers -> offerers.isEmpty() ? online : offerers);
+            return offererSuggestions.on(player, region).thenApply(offerers -> offerers.isEmpty() ? online : offerers);
         };
     }
 

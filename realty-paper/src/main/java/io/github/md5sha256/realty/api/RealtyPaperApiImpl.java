@@ -2899,8 +2899,16 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
 
     @Override
     public @NotNull CompletableFuture<List<RealtyBackend.Placed>> listOfferers(@NotNull String regionId,
-                                                                               @NotNull UUID worldId) {
-        return CompletableFuture.supplyAsync(() -> realtyApi.listOfferers(regionId, worldId), executorState.dbExec());
+                                                                               @NotNull UUID worldId,
+                                                                               @NotNull ActorContext ctx) {
+        return CompletableFuture.supplyAsync(() -> realtyApi.listOfferers(regionId, worldId, ctx),
+                executorState.dbExec());
+    }
+
+    @Override
+    public @NotNull CompletableFuture<RealtyBackend.Buyers> findBuyers(@NotNull String regionId,
+                                                                       @NotNull UUID worldId) {
+        return CompletableFuture.supplyAsync(() -> realtyApi.findBuyers(regionId, worldId), executorState.dbExec());
     }
 
     @Override
@@ -2921,6 +2929,12 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
                 executorState.dbExec());
     }
 
+    private boolean hasClosedAccount(@NotNull String groupName) {
+        Party.Group group = realtyApi.findGroupParty(groupName);
+        return group != null && titleOwners.of(Party.account(group.accountId(), group.accountKind()))
+                instanceof TitleOwners.Owners.Archived;
+    }
+
     @Override
     public @NotNull CompletableFuture<RealtyBackend.UnmapGroupResult> unmapGroup(@NotNull String groupName) {
         return CompletableFuture.supplyAsync(
@@ -2929,12 +2943,6 @@ public class RealtyPaperApiImpl implements RealtyPaperApi, RegionQueue {
     }
 
     @Override
-    private boolean hasClosedAccount(@NotNull String groupName) {
-        Party.Group group = realtyApi.findGroupParty(groupName);
-        return group != null && titleOwners.of(Party.account(group.accountId(), group.accountKind()))
-                instanceof TitleOwners.Owners.Archived;
-    }
-
     public @NotNull CompletableFuture<List<GroupMapping>> listGroupMappings() {
         return CompletableFuture.supplyAsync(realtyApi::listGroupMappings, executorState.dbExec());
     }

@@ -2560,8 +2560,30 @@ public class RealtyBackendImpl implements RealtyBackend {
     }
 
     @Override
-    public @NotNull List<Placed> listOfferers(@NotNull String worldGuardRegionId, @NotNull UUID worldId) {
+    public @NotNull Buyers findBuyers(@NotNull String worldGuardRegionId, @NotNull UUID worldId) {
         try (SqlSessionWrapper wrapper = database.openSession()) {
+            FreeholdContractBidPaymentEntity bid = wrapper.freeholdContractBidPaymentMapper()
+                    .selectByRegion(worldGuardRegionId, worldId);
+            FreeholdContractOfferPaymentEntity offer = wrapper.freeholdContractOfferPaymentMapper()
+                    .selectByRegion(worldGuardRegionId, worldId);
+            return new Buyers(bid == null ? null : bid.bidder(), offer == null ? null : offer.offerer(),
+                    wrapper.freeholdContractOfferMapper().selectByRegion(worldGuardRegionId, worldId).stream()
+                            .filter(open -> offer == null || open.offerId() != offer.offerId())
+                            .map(FreeholdContractOfferEntity::offerer)
+                            .toList());
+        }
+    }
+
+    @Override
+    public @NotNull List<Placed> listOfferers(@NotNull String worldGuardRegionId, @NotNull UUID worldId,
+                                              @NotNull ActorContext ctx) {
+        try (SqlSessionWrapper wrapper = database.openSession()) {
+            FreeholdContractEntity freehold = wrapper.freeholdContractMapper().selectByRegion(worldGuardRegionId, worldId);
+            // Whoever may turn an offer down; fewer people may accept one.
+            if (freehold == null
+                    || !actsForFreehold(wrapper, freehold, worldGuardRegionId, worldId, ctx, ctx.manages())) {
+                return List.of();
+            }
             return wrapper.freeholdContractOfferMapper().selectByRegion(worldGuardRegionId, worldId).stream()
                     .map(offer -> new Placed(offer.offerer(), offer.placedBy()))
                     .toList();

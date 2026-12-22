@@ -227,7 +227,38 @@ class PartyPurchaseTest extends AbstractDatabaseTest {
         Assertions.assertEquals(List.of(), logic.listInboundOffers(Set.of(FIRM)));
         Assertions.assertEquals(Set.of(new RealtyBackend.Placed(FIRM, AUTHORIZER),
                         new RealtyBackend.Placed(Party.personal(RIVAL), RIVAL)),
-                Set.copyOf(logic.listOfferers(REGION, WORLD_ID)));
+                Set.copyOf(logic.listOfferers(REGION, WORLD_ID, player(SELLER))));
+    }
+
+    /** Offers are private: rejecting is open to every player, and so is asking for its suggestions. */
+    @Test
+    void offerers_areListedOnlyForWhoeverMayAnswerThem() {
+        offer(RIVAL, Party.personal(RIVAL));
+        List<RealtyBackend.Placed> all = List.of(new RealtyBackend.Placed(Party.personal(RIVAL), RIVAL));
+
+        Assertions.assertEquals(all, logic.listOfferers(REGION, WORLD_ID, player(SELLER)));
+        Assertions.assertEquals(all, logic.listOfferers(REGION, WORLD_ID, spendsFor(COLLEAGUE, AUTHORITY)));
+        Assertions.assertEquals(List.of(), logic.listOfferers(REGION, WORLD_ID, spendsFor(COLLEAGUE, FIRM)));
+        Assertions.assertEquals(List.of(), logic.listOfferers(REGION, WORLD_ID, player(RIVAL)));
+        Assertions.assertEquals(List.of(), logic.listOfferers("nowhere", WORLD_ID, player(SELLER)));
+    }
+
+    @Test
+    void buyers_areThosePayingAndThoseWaiting() {
+        Assertions.assertEquals(new RealtyBackend.Buyers(null, null, List.of()), logic.findBuyers(REGION, WORLD_ID));
+        offer(AUTHORIZER, FIRM);
+        Assertions.assertEquals(new RealtyBackend.Buyers(null, null, List.of(FIRM)), logic.findBuyers(REGION, WORLD_ID));
+        accept(FIRM);
+        Assertions.assertEquals(new RealtyBackend.Buyers(null, FIRM, List.of()), logic.findBuyers(REGION, WORLD_ID));
+    }
+
+    @Test
+    void buyers_nameTheWinnerOnlyOnceBiddingHasEnded() {
+        auction();
+        bid(AUTHORIZER, FIRM, 100);
+        Assertions.assertNull(logic.findBuyers(REGION, WORLD_ID).bidPayer());
+        endBidding();
+        Assertions.assertEquals(FIRM, logic.findBuyers(REGION, WORLD_ID).bidPayer());
     }
 
     // --- Mapping a group to another account ---

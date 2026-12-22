@@ -31,6 +31,7 @@ public final class MessageKeys {
     public static final String PARTY_EMPTY_NAME = "party.empty-name";
     public static final String PARTY_PERSONAL_ACCOUNT_ID = "party.personal-account-id";
     public static final String PARTY_AMBIGUOUS_NAME = "party.ambiguous-name";
+    public static final String PARTY_OFFERER_NEEDS_PREFIX = "party.offerer-needs-prefix";
     public static final String PARTY_NOT_FOUND = "party.not-found";
     public static final String PARTY_INVALID_ID = "party.invalid-id";
     public static final String SYNC_STARTED = "sync.started";
@@ -53,8 +54,8 @@ public final class MessageKeys {
     public static final String GROUP_UNMAPPED = "group.unmapped";
     public static final String GROUP_NOT_MAPPED = "group.not-mapped";
     public static final String GROUP_STILL_IN_USE = "group.still-in-use";
-    public static final String GROUP_LIST_ENTRY = "group.list-entry";
     public static final String GROUP_MONEY_MOVING = "group.money-moving";
+    public static final String GROUP_LIST_ENTRY = "group.list-entry";
     public static final String GROUP_LIST_EMPTY = "group.list-empty";
 
     // accept-offer

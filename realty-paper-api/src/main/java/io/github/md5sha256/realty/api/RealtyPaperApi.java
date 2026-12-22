@@ -1004,9 +1004,13 @@ public interface RealtyPaperApi {
         return listInboundOffers(Set.of(Party.personal(titleHolderId)));
     }
 
-    /** Who has an open offer on the region. */
+    /** Who has an open offer on the region; empty unless {@code ctx} may answer an offer there. */
     @NotNull CompletableFuture<List<RealtyBackend.Placed>> listOfferers(@NotNull String regionId,
-                                                                        @NotNull UUID worldId);
+                                                                        @NotNull UUID worldId,
+                                                                        @NotNull ActorContext ctx);
+
+    /** Who is buying the region. Tells anyone who asks: show a sender only the parties they act for. */
+    @NotNull CompletableFuture<RealtyBackend.Buyers> findBuyers(@NotNull String regionId, @NotNull UUID worldId);
 
     // --- Sale fees ---
 
@@ -1185,11 +1189,11 @@ public interface RealtyPaperApi {
 
     // --- Group mapping ---
 
+    /** Refused while money is on its way to or from the group, unless its present account is closed. */
     @NotNull CompletableFuture<RealtyBackend.MapGroupResult> mapGroup(
             @NotNull String groupName, @NotNull Party.Account account);
 
     @NotNull CompletableFuture<RealtyBackend.UnmapGroupResult> unmapGroup(@NotNull String groupName);
-    /** Refused while money is on its way to or from the group, unless its present account is closed. */
 
     @NotNull CompletableFuture<List<GroupMapping>> listGroupMappings();
 
