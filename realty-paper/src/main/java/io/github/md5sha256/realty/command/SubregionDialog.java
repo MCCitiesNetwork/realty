@@ -59,6 +59,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 
 /**
  * Guided two-page dialog for creating a subregion from the player's wand selection.
@@ -680,8 +681,13 @@ public final class SubregionDialog {
         String name = state.name;
 
         Landlord landlord = state.landlords.get(state.parentId);
+        boolean canBypass = player.hasPermission(BYPASS_PERMISSION);
+        RegionRights.Owns owns = RegionRights.Owns.of(parentRegion, WorldGuardPlugin.inst().wrapPlayer(player));
+        // Both are asked again as the subregion is created: the dialog may have been open for a while.
+        Predicate<Party> stillTheirs = current -> Objects.equals(current, landlord.parentTitleHolder())
+                && rights.decide(player, canBypass, parentRegion, owns, RegionRights.Tier.MANAGE).may();
         api.quickCreateSubregion(parentRegion, name, state.selection, price, durationSeconds, maxRenewals,
-                        landlord.party(), current -> Objects.equals(current, landlord.parentTitleHolder()))
+                        landlord.party(), stillTheirs)
                 .thenAccept(result -> {
                     switch (result) {
                         case RealtyPaperApi.QuickCreateSubregionResult.Success s -> {

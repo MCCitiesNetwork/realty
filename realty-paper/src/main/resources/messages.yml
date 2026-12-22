@@ -977,7 +977,7 @@ subregion:
     region-exists: <prefix> A region named <yellow><region></yellow> already exists.
     no-freehold: <prefix> Region <yellow><region></yellow> is not a freehold region.
     parent-title-changed: <prefix> <yellow><region></yellow> has changed hands since you opened
-        this. Nothing was created.
+        this, or you no longer run it. Nothing was created.
     not-titleholder: <prefix> You are not the titleholder of region <yellow><region>.</yellow>
     wrong-world: <prefix> Your WorldEdit selection is in a different world than the
         parent region.

@@ -1447,6 +1447,7 @@ public class RealtyPaperApiImpl implements RealtyPaperApi {
             return shown(result, result instanceof RealtyBackend.SetLandlordResult.Success, regionId, worldId);
         }, executorState.dbExec()).thenApplyAsync(shown -> switch (shown.result()) {
             case RealtyBackend.SetLandlordResult.Success success -> {
+                clearVacant(current.region(), shown.stored());
                 current.region().getMembers().clear();
                 showStoredState(current, shown.stored());
                 yield (SetLandlordResult) new SetLandlordResult.Success(
@@ -2012,6 +2013,7 @@ public class RealtyPaperApiImpl implements RealtyPaperApi {
                     settle(lease, regionId);
                     ifInWorldGuard(regionId, worldId, "The lease of " + regionId + " ended", region -> {
                         region.region().getOwners().removePlayer(lease.tenantId());
+                        clearVacant(region.region(), stored);
                         // Members leave with the tenant, or a tenant who added themselves keeps access rent-free.
                         region.region().getMembers().clear();
                         showStoredState(region, stored);
@@ -3133,8 +3135,33 @@ public class RealtyPaperApiImpl implements RealtyPaperApi {
         UUID worldId = world.getUID();
         logFailure(CompletableFuture.runAsync(
                         () -> realtyApi.updateSubregionLandlords(childIds, worldId, newLandlord),
-                        executorState.dbExec()),
+                        executorState.dbExec())
+                        .thenRun(() -> childIds.forEach(childId -> releaseFromOldLandlord(childId, worldId))),
                 () -> "make " + newLandlord + " the landlord of the subregions of " + parentRegionId);
+    }
+
+    /**
+     * Takes the old landlord's people out of a subregion nobody rents. In the subregion's own turn, so that
+     * a tenancy starting now is either seen, or starts after and brings its own owner.
+     */
+    private void releaseFromOldLandlord(@NotNull String childId, @NotNull UUID worldId) {
+        logFailure(serializeByRegion(childId, worldId, () -> CompletableFuture
+                        .supplyAsync(() -> readStoredState(childId, worldId), executorState.dbExec())
+                        .thenAcceptAsync(stored -> ifInWorldGuard(childId, worldId, "The landlord of " + childId
+                                + " changed", child -> clearVacant(child.region(), stored)),
+                                executorState.mainThreadExec())),
+                () -> "take the old landlord's people out of subregion " + childId);
+    }
+
+    /**
+     * Leaves a leasehold nobody rents without owners or members of its own: its landlord acts through the
+     * contract, and one named here would keep the region after losing it. Main thread.
+     */
+    private static void clearVacant(@NotNull ProtectedRegion region, @Nullable RealtyBackend.RegionWithState stored) {
+        if (stored != null && stored.state() == RegionState.FOR_LEASE) {
+            region.getOwners().clear();
+            region.getMembers().clear();
+        }
     }
 
     /** The selection's shape, or for a shape Realty does not create, its bounding box. */

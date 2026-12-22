@@ -129,10 +129,13 @@ class RegionRightsTest {
     }
 
     @Test
-    void freeholdWithoutATitleholder_isRunByItsWorldGuardOwners() {
+    void freeholdWithoutATitleholder_isRunByItsWorldGuardOwnersAndItsAuthority() {
         heldBy(null);
         Assertions.assertTrue(may(Owns.DIRECTLY, Tier.MANAGE));
         Assertions.assertFalse(may(Owns.THROUGH_PARENT, Tier.MANAGE));
+
+        Mockito.when(treasury.getMembers(1)).thenReturn(List.of(row()));
+        Assertions.assertTrue(may(Owns.NO, Tier.MANAGE));
     }
 
     /** The backend asks the same, so WorldGuard's owners alone could never dispose of one. */
@@ -150,6 +153,26 @@ class RegionRightsTest {
     void leasehold_isNotRunByAnOwnerOfTheParentPlotAlone() {
         leasedBy(FIRM, null);
         Assertions.assertFalse(may(Owns.THROUGH_PARENT, Tier.MANAGE));
+    }
+
+    /** Whoever had the subregion before may still be its WorldGuard owner when it has no tenant. */
+    @Test
+    void vacantLeasehold_isNotRunByALeftoverWorldGuardOwner() {
+        leasedBy(FIRM, null);
+        Assertions.assertFalse(may(Owns.DIRECTLY, Tier.MANAGE));
+        Assertions.assertFalse(may(Owns.DIRECTLY, Tier.DISPOSE));
+    }
+
+    @Test
+    void leasehold_isDisposedOfByAnAuthorizerOfTheLandlord_notByItsTenantOrAMember() {
+        leasedBy(FIRM, playerId);
+        Assertions.assertFalse(may(Owns.DIRECTLY, Tier.DISPOSE));
+
+        Mockito.when(treasury.getMembers(7)).thenReturn(List.of(row()));
+        Assertions.assertFalse(may(Owns.NO, Tier.DISPOSE));
+
+        Mockito.when(treasury.getAuthorizers(7)).thenReturn(List.of(row()));
+        Assertions.assertTrue(may(Owns.NO, Tier.DISPOSE));
     }
 
     @Test
