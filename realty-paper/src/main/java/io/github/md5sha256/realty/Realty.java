@@ -86,6 +86,7 @@ import io.github.md5sha256.realty.command.UnsetCommandGroup;
 import io.github.md5sha256.realty.command.VersionCommand;
 import io.github.md5sha256.realty.command.util.BuyingParty;
 import io.github.md5sha256.realty.command.util.Deadlines;
+import io.github.md5sha256.realty.command.util.OffererFinder;
 import io.github.md5sha256.realty.command.util.PartyNameParser;
 import io.github.md5sha256.realty.command.util.PartySuggestions;
 import io.github.md5sha256.realty.command.util.SafeLocationFinder;
@@ -1204,7 +1205,7 @@ public final class Realty extends JavaPlugin {
         RedefineReplies redefineReplies = new RedefineReplies(messageContainer, this.eventDispatch);
         SubregionDialog subregionDialog = new SubregionDialog(paperApi, executorState,
                 this.database, subregionWandManager, this.settings, this.realtyTags,
-                messageContainer, this.actorContexts, regionRights, redefineReplies);
+                messageContainer, this.actorContexts, regionRights, redefineReplies, this.partyNames);
         PluginManager pluginManager = getServer().getPluginManager();
         pluginManager.registerEvents(
                 new SubregionWandListener(this, subregionWand, subregionWandManager,
@@ -1223,7 +1224,8 @@ public final class Realty extends JavaPlugin {
         List<CustomCommandBean> commands = List.of(
                 new VersionCommand(version),
                 new PlotAccessCommandGroup(regionRights,
-                        new PlotAccessResolver(this.partyResolver, this.firmLookup, this.firmStaff),
+                        new PlotAccessResolver(this.partyResolver, this.firmLookup, this.firmStaff, this.logic,
+                                this.partyNames::display, this.partyNames::accountName),
                         new PlotAccessEditor(this.logic, this.plotAccessSync,
                                 () -> new AccessSources(this.titleOwners, this.firmStaff), this.paperApi,
                                 executorState.dbExec(), executorState.mainThreadExec()),
@@ -1274,7 +1276,8 @@ public final class Realty extends JavaPlugin {
                 new OfferCommandGroup(getServer(),
                         paperApi,
                         this.actorContexts,
-                        this.partyResolver,
+                        new OffererFinder(paperApi, this.partyResolver, buyingParty, accessNames, this.partyNames,
+                                executorState, messageContainer),
                         buyingParty,
                         executorState,
                         messageContainer,
@@ -1305,7 +1308,7 @@ public final class Realty extends JavaPlugin {
                         this.eventDispatch, this.partyNames),
                 new TerminateCommand(paperApi, this.actorContexts, executorState, messageContainer,
                         this.eventDispatch),
-                new TransferCommand(paperApi, regionRights, this.actorContexts, this.partyResolver, partySuggestions,
+                new TransferCommand(paperApi, regionRights, this.partyResolver, partySuggestions,
                         executorState, messageContainer, this.eventDispatch, this.partyNames),
                 new UnsetCommandGroup(paperApi, messageContainer, setRouter),
                 new ModuleCommandGroup(this.moduleManager, executorState, messageContainer),

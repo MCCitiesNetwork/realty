@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.command.util;
 
+import com.mojang.brigadier.LiteralMessage;
 import io.github.md5sha256.realty.access.AccessNames;
 import io.github.md5sha256.realty.api.ActorContext;
 import io.github.md5sha256.realty.api.ExecutorState;
@@ -17,9 +18,11 @@ import io.github.md5sha256.realty.util.PartyNames;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import org.bukkit.entity.Player;
+import org.incendo.cloud.brigadier.suggestion.TooltipSuggestion;
 import org.incendo.cloud.context.CommandContext;
 import org.incendo.cloud.paper.util.sender.Source;
 import org.incendo.cloud.parser.flag.CommandFlag;
+import org.incendo.cloud.suggestion.Suggestion;
 import org.incendo.cloud.suggestion.SuggestionProvider;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -167,13 +170,25 @@ public record BuyingParty(@NotNull PartyResolver resolver,
         player.sendMessage(reply);
     }
 
-    /** What to type to name {@code party}. Does blocking I/O: call it on the database executor. */
+    /**
+     * What to type to name {@code party} and no other. An account goes by its id, as a firm's name means
+     * only its default account. May read a name: call it on the database executor.
+     */
     public @NotNull String typedName(@NotNull Party party) {
         return switch (party) {
             case Party.Personal personal -> this.partyNames.display(personal);
-            case Party.Account account -> this.accessNames.typed(account);
+            case Party.Account account -> PartyType.of(account.kind()).typedId(account.accountId());
             case Party.Group group -> PartyType.GROUP.typed(group.groupName());
         };
+    }
+
+    /** Suggests {@link #typedName}, and shows whose account it is. Call it on the database executor. */
+    public @NotNull Suggestion suggestion(@NotNull Party party) {
+        String typed = typedName(party);
+        return party instanceof Party.Account account
+                ? TooltipSuggestion.suggestion(typed, new LiteralMessage(this.accessNames.plainName(account) + ": "
+                        + this.partyNames.display(account)))
+                : Suggestion.suggestion(typed);
     }
 
     private static boolean isAt(@NotNull WorldGuardRegion region, @NotNull String regionId, @NotNull UUID worldId) {

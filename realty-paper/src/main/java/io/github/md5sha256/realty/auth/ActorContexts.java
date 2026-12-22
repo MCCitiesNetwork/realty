@@ -100,12 +100,18 @@ public final class ActorContexts {
                                            @NotNull WorldGuardRegion region, @NotNull Party... extra) {
         String regionId = region.region().getId();
         UUID worldId = region.world().getUID();
+        return forContracts(player, bypass, this.backend.getFreeholdContract(regionId, worldId),
+                this.backend.getLeaseholdContract(regionId, worldId), extra);
+    }
+
+    /** As {@link #forRegion}, for a caller that has already read the region's contracts. */
+    @NotNull ActorContext forContracts(@NotNull OfflinePlayer player, boolean bypass,
+                                       @Nullable FreeholdContractEntity freehold,
+                                       @Nullable LeaseholdContractEntity lease, @NotNull Party... extra) {
         List<Party> candidates = new ArrayList<>();
-        LeaseholdContractEntity lease = this.backend.getLeaseholdContract(regionId, worldId);
         if (lease != null) {
             candidates.add(lease.landlord());
         }
-        FreeholdContractEntity freehold = this.backend.getFreeholdContract(regionId, worldId);
         if (freehold != null) {
             candidates.add(freehold.authority());
             freehold.titleHolder().ifPresent(candidates::add);

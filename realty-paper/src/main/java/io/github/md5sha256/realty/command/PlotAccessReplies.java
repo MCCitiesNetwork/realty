@@ -42,6 +42,7 @@ final class PlotAccessReplies {
             case PlotAccessEditor.AddResult.AlreadyAdded _ -> about(MessageKeys.ADD_ALREADY_ADDED, target, regionId);
             case PlotAccessEditor.AddResult.NotRegistered _ ->
                     this.messages.messageFor(MessageKeys.ADD_NOT_REGISTERED, Placeholder.unparsed("region", regionId));
+            case PlotAccessEditor.AddResult.NotAllowed _ -> this.messages.messageFor(MessageKeys.ADD_NO_PERMISSION);
         };
     }
 
@@ -49,6 +50,10 @@ final class PlotAccessReplies {
                                @NotNull String regionId) {
         return switch (result) {
             case PlotAccessEditor.RemoveResult.Removed _ -> success(REMOVED, target, regionId);
+            case PlotAccessEditor.RemoveResult.RemovedUnconfirmed _ ->
+                    about(MessageKeys.REMOVE_UNCONFIRMED, target, regionId);
+            case PlotAccessEditor.RemoveResult.NotAllowed _ ->
+                    this.messages.messageFor(MessageKeys.REMOVE_NO_PERMISSION);
             case PlotAccessEditor.RemoveResult.NotFound _ -> about(MessageKeys.REMOVE_NOT_FOUND, target, regionId);
             case PlotAccessEditor.RemoveResult.HeldThroughEntry held ->
                     this.messages.messageFor(MessageKeys.REMOVE_HELD_THROUGH_ENTRY,

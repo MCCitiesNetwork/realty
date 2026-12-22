@@ -29,13 +29,15 @@ public final class AccessNames {
         return typed(Party.account(entry.accountId(), entry.accountKind()), entry.roleName());
     }
 
-    private @NotNull String typed(@NotNull Party.Account account, @NotNull String role) {
-        return new PlotAccessName(name(account), role).typed();
+    /** A firm's own name or an account's name, or {@code #<id>} when neither is known. */
+    public @NotNull String plainName(@NotNull Party.Account account) {
+        return account.kind() == AccountKind.BUSINESS
+                && this.staff.forAccount(account.accountId()) instanceof FirmStaff.Result.Staff firm ? firm.name()
+                : this.accountNames.apply(account.accountId());
     }
 
-    /** An account as a sender types it, such as {@code bus:Acme}. */
-    public @NotNull String typed(@NotNull Party.Account account) {
-        return name(account).typed();
+    private @NotNull String typed(@NotNull Party.Account account, @NotNull String role) {
+        return new PlotAccessName(name(account), role).typed();
     }
 
     private @NotNull PartyName name(@NotNull Party.Account account) {

@@ -26,8 +26,10 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
 
 /**
  * Handles {@code /realty add <name> [region]} and {@code /realty remove <name> [region]}: who may build
@@ -89,8 +91,9 @@ public record PlotAccessCommandGroup(@NotNull RegionRights rights,
             sender.sendMessage(messages.messageFor(MessageKeys.ERROR_NO_REGION));
             return;
         }
+        Set<UUID> members = Set.copyOf(region.region().getMembers().getUniqueIds());
         mayAct(sender, region, action)
-                .thenComposeAsync(may -> may ? change(typed, region, action, playerId(sender))
+                .thenComposeAsync(may -> may ? change(typed, region, members, action, sender)
                         : CompletableFuture.completedFuture(messages.messageFor(action.noPermission)),
                         executorState.dbExec())
                 .exceptionally(ex -> {
@@ -101,14 +104,14 @@ public record PlotAccessCommandGroup(@NotNull RegionRights rights,
                 .thenAccept(sender::sendMessage);
     }
 
+    /** Reads WorldGuard, so call it on the main thread. */
     private @NotNull CompletableFuture<Boolean> mayAct(@NotNull CommandSender sender, @NotNull WorldGuardRegion region,
                                                        @NotNull Action action) {
         if (!(sender instanceof Player player) || sender.hasPermission(action.permission() + ".others")) {
             return CompletableFuture.completedFuture(true);
         }
-        // WorldGuard counts a player in an owner group as an owner, so ask it and not the list.
-        boolean ownsInWorldGuard = region.region().isOwner(WorldGuardPlugin.inst().wrapPlayer(player));
-        return rights.may(player, region, ownsInWorldGuard, RegionRights.Tier.MANAGE);
+        RegionRights.Owns owns = RegionRights.Owns.of(region, WorldGuardPlugin.inst().wrapPlayer(player));
+        return rights.may(player, region, owns, RegionRights.Tier.MANAGE);
     }
 
     private static @Nullable UUID playerId(@NotNull CommandSender sender) {
@@ -117,11 +120,17 @@ public record PlotAccessCommandGroup(@NotNull RegionRights rights,
 
     /** Finds who is named, makes the change and gives the reply. Runs on the database executor. */
     private @NotNull CompletableFuture<Component> change(@NotNull String typed, @NotNull WorldGuardRegion region,
-                                                         @NotNull Action action, @Nullable UUID sender) {
+                                                         @NotNull Set<UUID> members, @NotNull Action action,
+                                                         @NotNull CommandSender sender) {
+        UUID senderId = playerId(sender);
+        // Asked again when the region's turn comes, as the plot may be sold before it.
+        Function<WorldGuardRegion, CompletableFuture<Boolean>> mayStill = current -> CompletableFuture
+                .supplyAsync(() -> mayAct(sender, current, action), executorState.mainThreadExec())
+                .thenCompose(Function.identity());
         AccessTarget target = switch (PlotAccessName.parse(typed)) {
             case PlotAccessName.Parsed.Refused(var refusal) -> new AccessTarget.Refused(refusal);
             case PlotAccessName.Parsed.Ok(PlotAccessName name) -> action == Action.ADD
-                    ? resolver.toAdd(name, sender) : resolver.toRemove(name, sender);
+                    ? resolver.toAdd(name, senderId) : resolver.toRemove(name, region, members, senderId);
         };
         if (target instanceof AccessTarget.Refused(var refusal)) {
             return CompletableFuture.completedFuture(PartyArguments.message(messages, refusal));
@@ -129,9 +138,9 @@ public record PlotAccessCommandGroup(@NotNull RegionRights rights,
         String regionId = region.region().getId();
         PlotAccessReplies replies = new PlotAccessReplies(messages, names);
         return switch (action) {
-            case ADD -> editor.add(region, target, sender)
+            case ADD -> editor.add(region, target, senderId, mayStill)
                     .thenApplyAsync(result -> replies.added(result, target, regionId), executorState.dbExec());
-            case REMOVE -> editor.remove(region, target)
+            case REMOVE -> editor.remove(region, target, mayStill)
                     .thenApplyAsync(result -> replies.removed(result, target, regionId), executorState.dbExec());
         };
     }

@@ -18,6 +18,7 @@ import io.github.md5sha256.realty.party.PartyType;
 import io.github.md5sha256.realty.util.PartyNames;
 import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
+import org.incendo.cloud.brigadier.suggestion.TooltipSuggestion;
 import org.incendo.cloud.suggestion.SuggestionProvider;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,7 +52,7 @@ class BuyingPartyTest {
     void setUp() {
         Mockito.when(steve.getUniqueId()).thenReturn(STEVE);
         Mockito.when(partyNames.display(ACME)).thenReturn("Acme Inc.");
-        Mockito.when(names.typed(ACME)).thenReturn("bus:\"Acme Inc.\"");
+        Mockito.when(names.plainName(ACME)).thenReturn("Acme");
         buying = new BuyingParty(resolver, actors, SuggestionProvider.noSuggestions(),
                 Mockito.mock(RealtyPaperApi.class), names, partyNames,
                 new ExecutorState(direct, direct, direct), ShippedMessages.load());
@@ -127,7 +128,18 @@ class BuyingPartyTest {
         buying.sendHintOr(steve, List.of(other, ACME), Component.text("no record"));
 
         Assertions.assertTrue(onlyReply().endsWith(
-                "You have none yourself, but Acme Inc. does. To act for it, add --as bus:\"Acme Inc.\"."), onlyReply());
+                "You have none yourself, but Acme Inc. does. To act for it, add --as bus:#7."), onlyReply());
+    }
+
+    /** A firm's name alone means its default account, and the offer may be from another. */
+    @Test
+    void anAccount_isSuggestedByItsId_andTheTooltipSaysWhose() {
+        TooltipSuggestion acme = Assertions.assertInstanceOf(TooltipSuggestion.class, buying.suggestion(ACME));
+
+        Assertions.assertEquals("bus:#7", acme.suggestion());
+        Assertions.assertEquals("Acme: Acme Inc.", acme.tooltip().getString());
+        Assertions.assertEquals("grp:builders",
+                buying.suggestion(Party.group("builders", 7, AccountKind.BUSINESS)).suggestion());
     }
 
     @Test

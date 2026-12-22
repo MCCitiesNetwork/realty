@@ -90,7 +90,7 @@ public record UnsetCommandGroup(
         }
         String regionId = region.region().getId();
         UUID worldId = region.world().getUID();
-        router.route(sender, region, SetRouting.Kind.HOLDER, SetRouter.HolderTest.MANAGES,
+        router.route(sender, region, SetRouting.Kind.HOLDER, SetRouter.HolderTest.DISPOSES,
                 "realty.command.unset.price.others", MessageKeys.UNSET_NO_PERMISSION,
                 ctx.flags().hasFlag(SetCommandGroup.NOW_FLAG), false, routed ->
         router.reportWriteFailure(api.unsetPrice(regionId, worldId, routed.actor()).thenAccept(result -> {
@@ -125,7 +125,7 @@ public record UnsetCommandGroup(
             return;
         }
         String regionId = region.region().getId();
-        router.route(sender, region, SetRouting.Kind.HOLDER, SetRouter.HolderTest.MANAGES,
+        router.route(sender, region, SetRouting.Kind.HOLDER, SetRouter.HolderTest.DISPOSES,
                 "realty.command.unset.titleholder.others", MessageKeys.UNSET_NO_PERMISSION,
                 ctx.flags().hasFlag(SetCommandGroup.NOW_FLAG), false, routed ->
         router.reportWriteFailure(api.setTitleHolder(region, (Party) null, routed.actor())

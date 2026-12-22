@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
+import org.mockito.InOrder;
 import org.mockito.Mockito;
 
 import java.time.LocalDateTime;
@@ -172,6 +173,56 @@ class PlotAccessSyncTest {
 
         Assertions.assertEquals(Set.of(ANNA), region.getMembers().getUniqueIds());
         Mockito.verify(backend).recordAccessMembers("plot", WORLD_ID, Set.of(), Set.of(STEVE));
+    }
+
+    @Test
+    void aFiredEmployee_isForgottenOnlyOnceTheyAreOut() {
+        ProtectedRegion region = plot("plot", Party.personal(ANNA), List.of(entry("Architect")), Set.of(STEVE));
+        staff = staff(Map.of());
+        Mockito.doAnswer(call -> {
+            Assertions.assertFalse(region.getMembers().contains(STEVE), "taken out first");
+            return null;
+        }).when(backend).recordAccessMembers("plot", WORLD_ID, Set.of(), Set.of(STEVE));
+
+        Assertions.assertEquals(new PlotAccessSync.SyncReport(1, 1, Set.of()), run());
+
+        Mockito.verify(backend).recordAccessMembers("plot", WORLD_ID, Set.of(), Set.of(STEVE));
+    }
+
+    @Test
+    void whenOneIsHiredAndAnotherFired_eachIsRecordedOnItsOwnSideOfTheChange() {
+        ProtectedRegion region = plot("plot", Party.personal(BOSS), List.of(entry("Architect")), Set.of(STEVE));
+        staff = staff(Map.of(ANNA, "Architect"));
+        List<Set<UUID>> membersWhenRecording = new ArrayList<>();
+        Mockito.doAnswer(call -> membersWhenRecording.add(Set.copyOf(region.getMembers().getUniqueIds())))
+                .when(backend).recordAccessMembers(ArgumentMatchers.any(), ArgumentMatchers.any(),
+                        ArgumentMatchers.any(), ArgumentMatchers.any());
+
+        run();
+
+        InOrder order = Mockito.inOrder(backend);
+        order.verify(backend).recordAccessMembers("plot", WORLD_ID, Set.of(ANNA), Set.of());
+        order.verify(backend).recordAccessMembers("plot", WORLD_ID, Set.of(), Set.of(STEVE));
+        Assertions.assertEquals(List.of(Set.of(STEVE), Set.of(ANNA)), membersWhenRecording);
+    }
+
+    @Test
+    void manyChangedPlots_leaveRoomForOtherDatabaseWork() {
+        for (int i = 0; i < 9; i++) {
+            plot("plot" + i, Party.personal(ANNA), List.of(entry("Architect")), Set.of());
+        }
+        Deque<Runnable> pending = new ArrayDeque<>();
+        sync = sync(pending::add);
+
+        CompletableFuture<PlotAccessSync.SyncReport> run = sync.run();
+        int most = 0;
+        while (!pending.isEmpty()) {
+            most = Math.max(most, pending.size());
+            pending.poll().run();
+        }
+
+        Assertions.assertEquals(9, run.join().changed());
+        Assertions.assertEquals(2, most);
     }
 
     @Test

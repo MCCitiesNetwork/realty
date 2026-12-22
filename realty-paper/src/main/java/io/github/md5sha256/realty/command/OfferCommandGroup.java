@@ -11,8 +11,8 @@ import io.github.md5sha256.realty.auth.ActorContexts;
 import io.github.md5sha256.realty.command.util.BuyingParty;
 import io.github.md5sha256.realty.command.util.Deadlines;
 import io.github.md5sha256.realty.command.util.FeePreview;
+import io.github.md5sha256.realty.command.util.OffererFinder;
 import io.github.md5sha256.realty.command.util.ParseBounds;
-import io.github.md5sha256.realty.command.util.PartyArguments;
 import io.github.md5sha256.realty.command.util.PartyNameParser;
 import io.github.md5sha256.realty.command.util.RegionOrFlagParser;
 import io.github.md5sha256.realty.command.util.WorldGuardRegionResolver;
@@ -20,8 +20,6 @@ import io.github.md5sha256.realty.database.entity.InboundOfferView;
 import io.github.md5sha256.realty.database.entity.OutboundOfferView;
 import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
-import io.github.md5sha256.realty.party.PartyResolver;
-import io.github.md5sha256.realty.party.PartyType;
 import io.github.md5sha256.realty.settings.Settings;
 import io.github.md5sha256.realty.util.PartyNames;
 import net.kyori.adventure.text.Component;
@@ -62,7 +60,7 @@ public record OfferCommandGroup(
         @NotNull Server server,
         @NotNull RealtyPaperApi api,
         @NotNull ActorContexts actors,
-        @NotNull PartyResolver resolver,
+        @NotNull OffererFinder offerers,
         @NotNull BuyingParty buying,
         @NotNull ExecutorState executorState,
         @NotNull MessageContainer messages,
@@ -137,15 +135,17 @@ public record OfferCommandGroup(
         return (ctx, input) -> {
             WorldGuardRegion region = ctx.sender().source() instanceof Player player
                     ? WorldGuardRegionResolver.resolveAtLocation(player.getLocation()) : null;
+            // Built here, as asking whom the sender can see is not safe on another thread.
+            List<Suggestion> online = onlinePlayers(ctx, input);
             if (region == null) {
-                return CompletableFuture.completedFuture(onlinePlayers(ctx, input));
+                return CompletableFuture.completedFuture(online);
             }
             return api.listOfferers(region.region().getId(), region.world().getUID())
                     .thenApplyAsync(offerers -> offerers.stream()
-                            .map(offerer -> Suggestion.suggestion(buying.typedName(offerer.party())))
+                            .map(offerer -> buying.suggestion(offerer.party()))
                             .toList(), executorState.dbExec())
                     .exceptionally(ex -> List.of())
-                    .thenApply(offerers -> offerers.isEmpty() ? onlinePlayers(ctx, input) : offerers);
+                    .thenApply(offerers -> offerers.isEmpty() ? online : offerers);
         };
     }
 
@@ -336,8 +336,7 @@ public record OfferCommandGroup(
             sender.sendMessage(messages.messageFor(MessageKeys.ERROR_NO_REGION));
             return;
         }
-        PartyArguments.resolveThen(resolver, executorState, messages, sender, typed, PartyType.ALL,
-                offerer -> accept(sender, region, offerer));
+        offerers.findThen(sender, region, typed, offerer -> accept(sender, region, offerer));
     }
 
     private void accept(@NotNull Player sender, @NotNull WorldGuardRegion region, @NotNull Party offerer) {
@@ -525,8 +524,7 @@ public record OfferCommandGroup(
             sender.sendMessage(messages.messageFor(MessageKeys.ERROR_NO_REGION));
             return;
         }
-        PartyArguments.resolveThen(resolver, executorState, messages, sender, typed, PartyType.ALL,
-                offerer -> reject(sender, region, offerer));
+        offerers.findThen(sender, region, typed, offerer -> reject(sender, region, offerer));
     }
 
     private void reject(@NotNull Player sender, @NotNull WorldGuardRegion region, @NotNull Party offerer) {

@@ -44,6 +44,8 @@ class PlotAccessEditorTest {
     private final ProtectedRegion plot = new ProtectedCuboidRegion("plot", BlockVector3.ZERO, BlockVector3.ONE);
     private FirmStaff.Result staff =
             new FirmStaff.Result.Staff(3, false, BOSS, Map.of(STEVE, "Architect"), "Acme");
+    private FirmStaff.Result otherStaff = new FirmStaff.Result.Unavailable("stopped");
+    private boolean mayAct = true;
     private WorldGuardRegion region;
     private PlotAccessEditor editor;
 
@@ -62,7 +64,7 @@ class PlotAccessEditorTest {
             }
         };
         editor = new PlotAccessEditor(backend, sync,
-                () -> new AccessSources(new TitleOwners(null), accountId -> staff), queue, Runnable::run, Runnable::run);
+                () -> new AccessSources(new TitleOwners(null), accountId -> accountId == 5 ? staff : otherStaff), queue, Runnable::run, Runnable::run);
     }
 
     private void stored(List<PlotAccessEntity> entries, Set<UUID> recorded) {
@@ -71,11 +73,11 @@ class PlotAccessEditorTest {
     }
 
     private PlotAccessEditor.AddResult add(AccessTarget target) {
-        return editor.add(region, target, BOSS).join();
+        return editor.add(region, target, BOSS, current -> CompletableFuture.completedFuture(mayAct)).join();
     }
 
     private PlotAccessEditor.RemoveResult remove(AccessTarget target) {
-        return editor.remove(region, target).join();
+        return editor.remove(region, target, current -> CompletableFuture.completedFuture(mayAct)).join();
     }
 
     private void neverRecords() {
@@ -201,5 +203,84 @@ class PlotAccessEditorTest {
         Assertions.assertEquals(new PlotAccessEditor.RemoveResult.NotFound(), remove(ARCHITECTS));
 
         Mockito.verify(sync, Mockito.times(1)).region("plot", WORLD_ID);
+    }
+
+    /** The plot was sold between the command's own check and its turn. */
+    @Test
+    void whoeverLostTheRightBeforeTheirTurn_changesNothing() {
+        mayAct = false;
+        plot.getMembers().addPlayer(BOSS);
+
+        Assertions.assertEquals(new PlotAccessEditor.AddResult.NotAllowed(), add(STEVE_BY_NAME));
+        Assertions.assertEquals(new PlotAccessEditor.AddResult.NotAllowed(), add(ARCHITECTS));
+        Assertions.assertEquals(new PlotAccessEditor.RemoveResult.NotAllowed(),
+                remove(new AccessTarget.Player(BOSS, "Boss")));
+        Assertions.assertEquals(new PlotAccessEditor.RemoveResult.NotAllowed(), remove(ARCHITECTS));
+
+        Assertions.assertEquals(Set.of(BOSS), plot.getMembers().getUniqueIds());
+        Mockito.verifyNoInteractions(backend, sync);
+    }
+
+    @Test
+    void aRemovedPlayersRecord_isForgottenOnlyOnceTheyAreOut() {
+        staff = new FirmStaff.Result.Staff(3, false, BOSS, Map.of(), "Acme");
+        plot.getMembers().addPlayer(STEVE);
+        stored(List.of(ENTRY), Set.of(STEVE));
+        Mockito.doAnswer(call -> {
+            Assertions.assertFalse(plot.getMembers().contains(STEVE), "taken out first");
+            return null;
+        }).when(backend).recordAccessMembers("plot", WORLD_ID, Set.of(), Set.of(STEVE));
+
+        Assertions.assertEquals(new PlotAccessEditor.RemoveResult.Removed(), remove(STEVE_BY_NAME));
+
+        Mockito.verify(backend).recordAccessMembers("plot", WORLD_ID, Set.of(), Set.of(STEVE));
+    }
+
+    private static final PlotAccessEntity OTHER_ENTRY =
+            new PlotAccessEntity(2, 1, 9, AccountKind.BUSINESS, "", null, LocalDateTime.now());
+
+    /** Both entries are stored, and Steve and Anna came through one or the other. */
+    private void besideAnotherEntry(UUID anna) {
+        plot.getMembers().addPlayer(STEVE);
+        plot.getMembers().addPlayer(anna);
+        plot.getMembers().addPlayer(BOSS);
+        stored(List.of(ENTRY, OTHER_ENTRY), Set.of(STEVE, anna));
+        Mockito.when(backend.removePlotAccess("plot", WORLD_ID, ACME, "Architect")).thenReturn(true);
+    }
+
+    @Test
+    void removingAnEntryBesideAnUnreadableOne_takesItsOwnPeopleOut() {
+        UUID anna = UUID.randomUUID();
+        besideAnotherEntry(anna);
+
+        Assertions.assertEquals(new PlotAccessEditor.RemoveResult.Removed(), remove(ARCHITECTS));
+
+        Assertions.assertEquals(Set.of(anna, BOSS), plot.getMembers().getUniqueIds(),
+                "the other entry's people stay, and so does whoever was added by name");
+        Mockito.verify(backend).recordAccessMembers("plot", WORLD_ID, Set.of(), Set.of(STEVE));
+    }
+
+    @Test
+    void removingAnEntryBesideAReadableOne_leavesThePeopleToTheSync() {
+        otherStaff = new FirmStaff.Result.Staff(4, false, BOSS, Map.of(STEVE, "Cook"), "Bistro");
+        besideAnotherEntry(UUID.randomUUID());
+
+        Assertions.assertEquals(new PlotAccessEditor.RemoveResult.Removed(), remove(ARCHITECTS));
+
+        Assertions.assertTrue(plot.getMembers().contains(STEVE));
+        Mockito.verify(sync).region("plot", WORLD_ID);
+        neverRecords();
+    }
+
+    @Test
+    void removingAnEntryWhenNeitherCanBeRead_saysThatSomeMayStay() {
+        staff = new FirmStaff.Result.Unavailable("stopped");
+        UUID anna = UUID.randomUUID();
+        besideAnotherEntry(anna);
+
+        Assertions.assertEquals(new PlotAccessEditor.RemoveResult.RemovedUnconfirmed(), remove(ARCHITECTS));
+
+        Assertions.assertEquals(Set.of(STEVE, anna, BOSS), plot.getMembers().getUniqueIds());
+        Mockito.verify(sync).region("plot", WORLD_ID);
     }
 }

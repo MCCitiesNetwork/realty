@@ -372,6 +372,7 @@ public final class MessageKeys {
     public static final String REMOVE_SUCCESS_ROLE = "remove.success-role";
     public static final String REMOVE_SUCCESS_GOVERNMENT = "remove.success-government";
     public static final String REMOVE_SUCCESS_GROUP = "remove.success-group";
+    public static final String REMOVE_UNCONFIRMED = "remove.unconfirmed";
     public static final String REMOVE_NOT_FOUND = "remove.not-found";
     public static final String REMOVE_HELD_THROUGH_ENTRY = "remove.held-through-entry";
 
@@ -542,6 +543,7 @@ public final class MessageKeys {
     public static final String SUBREGION_REGION_EXISTS = "subregion.region-exists";
     public static final String SUBREGION_INVALID_NAME = "subregion.invalid-name";
     public static final String SUBREGION_NO_FREEHOLD = "subregion.no-freehold";
+    public static final String SUBREGION_PARENT_TITLE_CHANGED = "subregion.parent-title-changed";
     public static final String SUBREGION_NOT_TITLEHOLDER = "subregion.not-titleholder";
     public static final String SUBREGION_EXCEEDS_BOUNDS = "subregion.exceeds-bounds";
     public static final String SUBREGION_OVERLAPS_SIBLING = "subregion.overlaps-sibling";

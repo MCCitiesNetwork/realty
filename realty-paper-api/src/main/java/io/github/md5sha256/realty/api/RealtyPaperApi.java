@@ -744,6 +744,8 @@ public interface RealtyPaperApi {
                        @NotNull String parentId) implements QuickCreateSubregionResult {}
         record NoFreeholdContract(@NotNull String parentId) implements QuickCreateSubregionResult {}
         record RegionExists(@NotNull String regionId) implements QuickCreateSubregionResult {}
+        /** The parent's titleholder is no longer one the caller accepts. */
+        record ParentTitleChanged(@NotNull String parentId) implements QuickCreateSubregionResult {}
         record Error(@NotNull String message) implements QuickCreateSubregionResult {}
     }
 
@@ -752,13 +754,28 @@ public interface RealtyPaperApi {
      *
      * @param landlord who is paid its rent. A player also owns the WorldGuard region; for an account
      *                 or group it has no owner of its own, and inherits its parent's
+     * @param titleHolderCheck asked, as the subregion is created, about whoever holds the parent's title,
+     *                 {@code null} for nobody; when it refuses them nothing is created. Runs on the
+     *                 database executor
      */
     @NotNull CompletableFuture<QuickCreateSubregionResult> quickCreateSubregion(
             @NotNull WorldGuardRegion parentRegion,
             @NotNull String childName,
             @NotNull Region selection,
             double price, long durationSeconds, int maxRenewals,
-            @NotNull Party landlord);
+            @NotNull Party landlord,
+            @NotNull Predicate<@Nullable Party> titleHolderCheck);
+
+    /** Creates a subregion for lease inside a freehold, whoever holds the parent's title. */
+    default @NotNull CompletableFuture<QuickCreateSubregionResult> quickCreateSubregion(
+            @NotNull WorldGuardRegion parentRegion,
+            @NotNull String childName,
+            @NotNull Region selection,
+            double price, long durationSeconds, int maxRenewals,
+            @NotNull Party landlord) {
+        return quickCreateSubregion(parentRegion, childName, selection, price, durationSeconds, maxRenewals,
+                landlord, titleHolder -> true);
+    }
 
     /** {@link #quickCreateSubregion(WorldGuardRegion, String, Region, double, long, int, Party)} for a player. */
     default @NotNull CompletableFuture<QuickCreateSubregionResult> quickCreateSubregion(

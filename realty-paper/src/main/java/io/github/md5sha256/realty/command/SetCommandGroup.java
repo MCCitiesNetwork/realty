@@ -253,7 +253,7 @@ public record SetCommandGroup(
             sender.sendMessage(messages.messageFor(MessageKeys.ERROR_NO_REGION));
             return;
         }
-        router.route(sender, region, SetRouting.Kind.TERM, SetRouter.HolderTest.MANAGES, othersPermission,
+        router.route(sender, region, SetRouting.Kind.TERM, SetRouter.HolderTest.DISPOSES, othersPermission,
                 MessageKeys.SET_NO_PERMISSION, ctx.flags().hasFlag(NOW_FLAG), unlimitedExtensions, routed -> {
             // Both run on the main thread, where a listener may cancel.
             if (term.price() != null && sender instanceof Player player
@@ -389,19 +389,21 @@ public record SetCommandGroup(
             sender.sendMessage(messages.messageFor(MessageKeys.ERROR_NO_REGION));
             return;
         }
-        PartyArguments.resolveThen(partyResolver, executorState, messages, sender, titleHolderName, PartyType.ALL,
-                titleHolder -> setTitleHolder(ctx, sender, region, titleHolder));
+        PartyArguments.resolveDisplayedThen(partyResolver, partyNames, executorState, messages, sender,
+                titleHolderName, PartyType.ALL,
+                (titleHolder, displayName) -> setTitleHolder(ctx, sender, region, titleHolder, displayName));
     }
 
     private void setTitleHolder(@NotNull CommandContext<Source> ctx, @NotNull CommandSender sender,
-                                @NotNull WorldGuardRegion region, @NotNull Party titleHolder) {
+                                @NotNull WorldGuardRegion region, @NotNull Party titleHolder,
+                                @NotNull String displayName) {
         // The new holder is tested too: an account or group takes a title only from someone who manages it.
-        router.route(sender, region, SetRouting.Kind.HOLDER, SetRouter.HolderTest.MANAGES,
+        router.route(sender, region, SetRouting.Kind.HOLDER, SetRouter.HolderTest.DISPOSES,
                 "realty.command.set.titleholder.others", MessageKeys.SET_NO_PERMISSION,
                 ctx.flags().hasFlag(NOW_FLAG), false, routed -> {
             if (!SetRouting.mayGive(routed.actor(), titleHolder)) {
                 sender.sendMessage(messages.messageFor(MessageKeys.SET_TITLEHOLDER_NOT_ALLOWED_TO_GIVE,
-                        Placeholder.unparsed("party", partyNames.display(titleHolder))));
+                        Placeholder.unparsed("party", displayName)));
                 return;
             }
             // On the main thread, where a listener may cancel, and before anything is written.
@@ -414,7 +416,7 @@ public record SetCommandGroup(
                 switch (result) {
                     case RealtyPaperApi.SetTitleHolderResult.Success success -> {
                         sender.sendMessage(messages.messageFor(MessageKeys.SET_TITLEHOLDER_SUCCESS,
-                                Placeholder.unparsed("titleholder", partyNames.display(titleHolder)),
+                                Placeholder.unparsed("titleholder", displayName),
                                 Placeholder.unparsed("region", success.regionId())));
                         events.fireSync(new TitleTransferredEvent(region, titleHolder,
                                 success.previousTitleHolder()));
@@ -434,7 +436,7 @@ public record SetCommandGroup(
                                     Placeholder.unparsed("region", inPayment.regionId())));
                     case RealtyPaperApi.SetTitleHolderResult.NoChange unchanged ->
                             sender.sendMessage(messages.messageFor(MessageKeys.SET_TITLEHOLDER_ALREADY_TITLEHOLDER,
-                                    Placeholder.unparsed("titleholder", partyNames.display(titleHolder)),
+                                    Placeholder.unparsed("titleholder", displayName),
                                     Placeholder.unparsed("region", unchanged.regionId())));
                     case RealtyPaperApi.SetTitleHolderResult.Error error ->
                             sender.sendMessage(messages.messageFor(MessageKeys.SET_TITLEHOLDER_ERROR,

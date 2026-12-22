@@ -16,13 +16,14 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
@@ -54,8 +55,11 @@ public final class FirmClosure {
     private final Executor mainThreadExecutor;
     private final Logger logger;
 
-    /** What was last warned of about each archived account, so that it is logged once. */
-    private final Map<Integer, String> warned = new ConcurrentHashMap<>();
+    /**
+     * What was last warned of about each archived account, so that it is logged once. Only a run uses it,
+     * and runs never overlap.
+     */
+    private final Map<Integer, String> warned = new HashMap<>();
     /** The run in progress. Guarded by {@code this}. */
     private @Nullable CompletableFuture<Void> running;
 
@@ -159,7 +163,7 @@ public final class FirmClosure {
     }
 
     private @NotNull CompletableFuture<Void> passOn(@NotNull Closed firm) {
-        Set<String> received = ConcurrentHashMap.newKeySet();
+        Set<String> received = new HashSet<>();
         return CompletableFuture.supplyAsync(() -> this.backend.regionsNaming(firm.account()), this.dbExecutor)
                 .thenCompose(regions -> each(regions, region -> passOn(firm, region, received)))
                 .thenRunAsync(() -> {

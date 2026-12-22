@@ -2,6 +2,9 @@ package io.github.md5sha256.realty.access;
 
 import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.Party;
+import io.github.md5sha256.realty.api.RealtyBackend;
+import io.github.md5sha256.realty.api.WorldGuardRegion;
+import io.github.md5sha256.realty.database.entity.PlotAccessEntity;
 import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.party.FirmLookup;
 import io.github.md5sha256.realty.party.FirmStaff;
@@ -13,12 +16,16 @@ import io.github.md5sha256.realty.party.PartyType;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.IntFunction;
 
 /**
  * Finds who a {@link PlotAccessName} names. Both methods ask Treasury, Business and the database, so
@@ -33,11 +40,23 @@ public final class PlotAccessResolver {
     private final PartyResolver parties;
     private final FirmLookup firms;
     private final FirmStaff staff;
+    private final RealtyBackend backend;
+    private final Function<UUID, String> playerNames;
+    private final IntFunction<String> accountNames;
 
-    public PlotAccessResolver(@NotNull PartyResolver parties, @NotNull FirmLookup firms, @NotNull FirmStaff staff) {
+    /**
+     * @param playerNames  a player's last known name, which may be read from disk
+     * @param accountNames an account's name in Treasury, or {@code #<id>} for one without a name
+     */
+    public PlotAccessResolver(@NotNull PartyResolver parties, @NotNull FirmLookup firms, @NotNull FirmStaff staff,
+                              @NotNull RealtyBackend backend, @NotNull Function<UUID, String> playerNames,
+                              @NotNull IntFunction<String> accountNames) {
         this.parties = parties;
         this.firms = firms;
         this.staff = staff;
+        this.backend = backend;
+        this.playerNames = playerNames;
+        this.accountNames = accountNames;
     }
 
     /** A firm must be open and have the role, and Business must be running to say so. */
@@ -51,10 +70,64 @@ public final class PlotAccessResolver {
     }
 
     /**
-     * Finds what an entry was stored as. The role is not looked up, because the firm may have
-     * deleted it since, and the entry must still be removable.
+     * Finds who to remove among those who have access to the region, so that an account that has since
+     * been archived, a role the firm has deleted and a player the server no longer knows by name can
+     * all still be removed. A name that fits nobody there is resolved as any other.
+     *
+     * @param members the region's member players, read on the main thread
      */
-    public @NotNull AccessTarget toRemove(@NotNull PlotAccessName name, @Nullable UUID sender) {
+    public @NotNull AccessTarget toRemove(@NotNull PlotAccessName name, @NotNull WorldGuardRegion region,
+                                          @NotNull Set<UUID> members, @Nullable UUID sender) {
+        List<AccessTarget> found = new ArrayList<>();
+        for (PlotAccessEntity entry : this.backend.plotAccess(region.region().getId(), region.world().getUID())
+                .entries()) {
+            FirmStaff.Result firm = entry.accountKind() == AccountKind.BUSINESS
+                    ? this.staff.forAccount(entry.accountId()) : new FirmStaff.Result.NoFirm();
+            String shown = firm instanceof FirmStaff.Result.Staff staffed ? staffed.name()
+                    : this.accountNames.apply(entry.accountId());
+            Party.Account account = new Party.Account(entry.accountId(), entry.accountKind());
+            if (entry.roleName().equalsIgnoreCase(name.role()) && name.name().fits(account, shown)) {
+                found.add(new AccessTarget.Entry(account, entry.roleName(), shown));
+            }
+        }
+        Optional<String> playerName = playerName(name);
+        if (playerName.isPresent()) {
+            for (UUID member : members) {
+                String known = this.playerNames.apply(member);
+                if (known.equalsIgnoreCase(playerName.get())) {
+                    found.add(new AccessTarget.Player(member, known));
+                }
+            }
+        }
+        if (found.size() == 1) {
+            return found.getFirst();
+        }
+        List<String> choices = found.stream().map(PlotAccessResolver::typedExactly).distinct().toList();
+        return choices.size() > 1 ? new AccessTarget.Refused(new PartyRefusal(MessageKeys.PARTY_AMBIGUOUS_NAME,
+                name.name().shown(), Map.of(PartyPlaceholders.CHOICES, String.join(", ", choices))))
+                : toRemoveUnmatched(name, sender);
+    }
+
+    /** What a sender types to mean this target and no other. */
+    private static @NotNull String typedExactly(@NotNull AccessTarget target) {
+        return switch (target) {
+            case AccessTarget.Player player -> PartyType.PLAYER.typed(player.name());
+            case AccessTarget.Group group -> PartyType.GROUP.typed(group.name());
+            case AccessTarget.Entry entry -> new PlotAccessName(new PartyName.TypedId(
+                    PartyType.of(entry.account().kind()), entry.account().accountId()), entry.role()).typed();
+            case AccessTarget.Refused refused -> refused.refusal().name();
+        };
+    }
+
+    private static @NotNull Optional<String> playerName(@NotNull PlotAccessName name) {
+        return switch (name.name()) {
+            case PartyName.Bare bare -> Optional.of(bare.name());
+            case PartyName.Typed typed when typed.type() == PartyType.PLAYER -> Optional.of(typed.name());
+            default -> Optional.empty();
+        };
+    }
+
+    private @NotNull AccessTarget toRemoveUnmatched(@NotNull PlotAccessName name, @Nullable UUID sender) {
         AccessTarget target = resolve(name, sender);
         return target instanceof AccessTarget.Entry entry && entry.account().kind() == AccountKind.BUSINESS
                 && this.staff.forAccount(entry.account().accountId()) instanceof FirmStaff.Result.Staff firm
