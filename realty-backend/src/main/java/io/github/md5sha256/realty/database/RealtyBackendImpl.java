@@ -4290,9 +4290,7 @@ public class RealtyBackendImpl implements RealtyBackend {
         if (Objects.equals(previous, next)) {
             return;
         }
-        wrapper.freeholdContractSanctionedAuctioneerMapper().deleteAllByRegionId(realtyRegionId);
-        wrapper.freeholdContractAgentInviteMapper().deleteAllByRegionId(realtyRegionId);
-        deleteAgentFees(wrapper, realtyRegionId);
+        endAgents(wrapper, realtyRegionId);
         RegionFeeMapper fees = wrapper.regionFeeMapper();
         // By role alone: an account's fee was set by a person who is not the titleholder.
         fees.deleteByRole(realtyRegionId, ROLE_TITLEHOLDER);
@@ -4304,8 +4302,10 @@ public class RealtyBackendImpl implements RealtyBackend {
         fees.unapproveSellerFees(realtyRegionId, namedPartyId(wrapper, next), Party.playerUuidOf(next).orElse(null));
     }
 
-    /** Deletes every agent's fee on the region, when all its agents are cleared. */
-    private static void deleteAgentFees(@NotNull SqlSessionWrapper wrapper, int realtyRegionId) {
+    /** Ends every agent of the region, with their fees and the invites still open. */
+    private static void endAgents(@NotNull SqlSessionWrapper wrapper, int realtyRegionId) {
+        wrapper.freeholdContractSanctionedAuctioneerMapper().deleteAllByRegionId(realtyRegionId);
+        wrapper.freeholdContractAgentInviteMapper().deleteAllByRegionId(realtyRegionId);
         wrapper.regionFeeMapper().deleteByRole(realtyRegionId, ROLE_AGENT);
     }
 
@@ -4757,7 +4757,7 @@ public class RealtyBackendImpl implements RealtyBackend {
         }
     }
 
-    /** Not through {@link #onTitleChanged}: this is no sale, so the fees' approvals stay. */
+    /** Not through {@link #onTitleChanged}: this is no sale, so the fees' approvals stay. The firm's agents go. */
     private static void succeedFreehold(@NotNull SqlSessionWrapper wrapper, @NotNull RealtyRegionEntity region,
                                         @NotNull FreeholdContractEntity freehold, boolean title, boolean authority,
                                         int toPartyId) {
@@ -4768,6 +4768,7 @@ public class RealtyBackendImpl implements RealtyBackend {
         if (title) {
             freeholds.updateTitleHolderByRegion(region.worldGuardRegionId(), region.worldId(), toPartyId,
                     false, null, null);
+            endAgents(wrapper, region.realtyRegionId());
             wrapper.freeholdHistoryMapper().insert(region.worldGuardRegionId(), region.worldId(),
                     HistoryEventType.SET_TITLEHOLDER.name(), toPartyId,
                     authority ? toPartyId : namedPartyId(wrapper, freehold.authority()),

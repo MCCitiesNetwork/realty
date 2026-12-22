@@ -180,7 +180,8 @@ tax would stop while its people kept the buildings.
 | `bus:` entries naming it, on any plot | Deleted, with the people they added |
 
 This is a change of owner without a sale, so it does not use the title-change path. Price, listing,
-auctions, offers received, agents, fee approvals, and people added by name all stay. The plot's
+auctions, offers received, fee approvals, and people added by name all stay. Agents go, with their fees
+and open invites: any authorizer of the firm may have appointed them, and the proprietor may not know. The plot's
 WorldGuard owners become the proprietor alone, so former staff lose the access they had through the
 firm. Bids and offers the proprietor made personally on the firm's plots are withdrawn and
 refunded, because a party never deals with itself.
@@ -642,7 +643,7 @@ Cloud, amounts are rounded through `Money`, and new keys are merged into the ope
   a player both named and in a role; a source that throws; a title sold during a run.
 - **Closed firms:** each row of the table in section 1; an account archived while its firm is open;
   a partly drained firm; Business missing or failing; a run cut short and repeated; the tax run
-  charges the proprietor; price, agents and people added by name survive.
+  charges the proprietor; price and people added by name survive, agents do not.
 - **Tax:** exempt kinds and parties; a group and its account counted together; the destination
   skipped; the player's deduplication key unchanged, byte for byte.
 - **REST:** the members endpoint for a plot held by an account and for one with entries names no
