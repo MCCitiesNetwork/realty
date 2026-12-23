@@ -15,6 +15,14 @@ government-account: "DCGovernment"
 # Useful for authority, government, or server-owned accounts.
 exempt-uuids: []
 
+# Which kinds of account pay no property tax. A group follows the account it is mapped to.
+exempt-account-types:
+  business: false
+  government: true
+  system: true
+# Parties that pay no property tax, such as "bus:Acme" or "#42". Players may be listed here too.
+exempt-parties: []
+
 # ---------------------------------------------------------------------------
 # THE PROPERTY TAX IS THIS LIST. There is no tax outside it: a plot matching no
 # rule is untaxed and counted nowhere. To stop collection entirely set

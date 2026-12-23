@@ -49,3 +49,7 @@ schematic-capture-blocks-per-tick: 20000
 # authorizers of the account) or "authorizers" (authorizers only). Handing the role to another party,
 # and selling or pricing land the account holds, always needs an authorizer.
 account-managers: members
+# How often, in seconds, the people who may build on a plot because of an account, a firm or a role
+# are brought into step with Treasury and Business. Neither announces a change, so someone fired can
+# build until the next run. Minimum 60. /realty sync runs it at once.
+plot-access-sync-seconds: 300

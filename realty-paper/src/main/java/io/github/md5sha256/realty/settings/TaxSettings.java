@@ -19,6 +19,8 @@ public record TaxSettings(
         @Setting("enabled") boolean enabled,
         @Setting("government-account") @NotNull String governmentAccount,
         @Setting("exempt-uuids") @NotNull List<UUID> exemptUuids,
+        @Setting("exempt-account-types") @Nullable ExemptAccountTypes exemptAccountTypes,
+        @Setting("exempt-parties") @NotNull List<String> exemptParties,
         @Setting("rules") @Nullable List<TaxRule> rules
 ) {
 
@@ -29,9 +31,19 @@ public record TaxSettings(
         if (exemptUuids == null) {
             exemptUuids = List.of();
         }
+        if (exemptAccountTypes == null) {
+            exemptAccountTypes = new ExemptAccountTypes(null, null, null);
+        }
+        if (exemptParties == null) {
+            exemptParties = List.of();
+        }
         if (rules == null) {
             rules = List.of();
         }
+    }
+
+    public @NotNull ExemptAccountTypes exemptAccountTypes() {
+        return exemptAccountTypes;
     }
 
     /** The tax brackets, in precedence order. Empty means no property tax. */

@@ -175,4 +175,13 @@ public interface MariaSaleFeeMapper extends SaleFeeMapper {
             """)
     int markFailed(@Param("saleFeeId") int saleFeeId, @Param("error") @NotNull String error);
 
+    @Override
+    @Update("""
+            UPDATE SaleFee
+            SET recipientPartyId = #{toPartyId},
+                attempts = 0
+            WHERE recipientPartyId = #{fromPartyId}
+            AND status IN ('locked', 'failed')
+            """)
+    int updateUnpaidRecipient(@Param("fromPartyId") int fromPartyId, @Param("toPartyId") int toPartyId);
 }

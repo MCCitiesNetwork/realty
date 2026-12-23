@@ -18,6 +18,8 @@ import io.github.md5sha256.realty.database.mapper.LeaseholdModificationMapper;
 import io.github.md5sha256.realty.database.mapper.LevyChoiceMapper;
 import io.github.md5sha256.realty.database.mapper.PartyMapper;
 import io.github.md5sha256.realty.database.mapper.PendingRefundMapper;
+import io.github.md5sha256.realty.database.mapper.PlotAccessMapper;
+import io.github.md5sha256.realty.database.mapper.PlotAccessMemberMapper;
 import io.github.md5sha256.realty.database.mapper.RealtyRegionMapper;
 import io.github.md5sha256.realty.database.mapper.RealtySchematicMapper;
 import io.github.md5sha256.realty.database.mapper.RealtySignMapper;
@@ -89,6 +91,10 @@ public interface SqlSessionWrapper extends Closeable {
     @NotNull SaleFeeMapper saleFeeMapper();
 
     @NotNull PendingRefundMapper pendingRefundMapper();
+
+    @NotNull PlotAccessMapper plotAccessMapper();
+
+    @NotNull PlotAccessMemberMapper plotAccessMemberMapper();
 
     @Override
     void close();

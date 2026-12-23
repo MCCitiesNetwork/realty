@@ -63,6 +63,19 @@ class SettingsConfigTest {
     }
 
     @Test
+    void plotAccessSync_isEveryFiveMinutes_andAtMostOnceAMinute() throws IOException {
+        Settings shipped = loadShipped().get(Settings.class);
+        Assertions.assertNotNull(shipped);
+        Assertions.assertEquals(300, shipped.plotAccessSyncSeconds());
+
+        ConfigurationNode node = loadShipped();
+        node.node("plot-access-sync-seconds").set(59);
+        Settings raised = node.get(Settings.class);
+        Assertions.assertNotNull(raised);
+        Assertions.assertEquals(60, raised.plotAccessSyncSeconds());
+    }
+
+    @Test
     void packagedDefaults_nameAGovernmentAccount() throws IOException {
         Settings settings = loadShipped().get(Settings.class);
 

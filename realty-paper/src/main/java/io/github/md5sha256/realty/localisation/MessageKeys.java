@@ -33,6 +33,15 @@ public final class MessageKeys {
     public static final String PARTY_AMBIGUOUS_NAME = "party.ambiguous-name";
     public static final String PARTY_NOT_FOUND = "party.not-found";
     public static final String PARTY_INVALID_ID = "party.invalid-id";
+    public static final String SYNC_STARTED = "sync.started";
+    public static final String SYNC_FINISHED = "sync.finished";
+    public static final String SYNC_PROBLEM = "sync.problem";
+
+    public static final String ACCESS_UNKNOWN_ROLE = "access.unknown-role";
+    public static final String ACCESS_NAME_NEEDS_PREFIX = "access.name-needs-prefix";
+    public static final String ACCESS_ROLE_NEEDS_PREFIX = "access.role-needs-prefix";
+    public static final String ACCESS_BUSINESS_REQUIRED = "access.business-required";
+
     public static final String PARTY_HOLDING_ACCOUNT = "party.holding-account";
     public static final String PARTY_UNKNOWN_ID = "party.unknown-id";
     public static final String PARTY_NOT_ACCEPTED = "party.not-accepted";
@@ -60,6 +69,12 @@ public final class MessageKeys {
     public static final String ADD_CHECK_PERMISSIONS_ERROR = "add.check-permissions-error";
     public static final String ADD_NO_PERMISSION = "add.no-permission";
     public static final String ADD_SUCCESS = "add.success";
+    public static final String ADD_SUCCESS_STAFF = "add.success-staff";
+    public static final String ADD_SUCCESS_ROLE = "add.success-role";
+    public static final String ADD_SUCCESS_GOVERNMENT = "add.success-government";
+    public static final String ADD_SUCCESS_GROUP = "add.success-group";
+    public static final String ADD_ALREADY_ADDED = "add.already-added";
+    public static final String ADD_NOT_REGISTERED = "add.not-registered";
 
     // agent-invite
     public static final String AGENT_INVITE_SUCCESS = "agent-invite.success";
@@ -348,6 +363,13 @@ public final class MessageKeys {
     public static final String REMOVE_CHECK_PERMISSIONS_ERROR = "remove.check-permissions-error";
     public static final String REMOVE_NO_PERMISSION = "remove.no-permission";
     public static final String REMOVE_SUCCESS = "remove.success";
+    public static final String REMOVE_SUCCESS_STAFF = "remove.success-staff";
+    public static final String REMOVE_SUCCESS_ROLE = "remove.success-role";
+    public static final String REMOVE_SUCCESS_GOVERNMENT = "remove.success-government";
+    public static final String REMOVE_SUCCESS_GROUP = "remove.success-group";
+    public static final String REMOVE_UNCONFIRMED = "remove.unconfirmed";
+    public static final String REMOVE_NOT_FOUND = "remove.not-found";
+    public static final String REMOVE_HELD_THROUGH_ENTRY = "remove.held-through-entry";
 
     // extend
     public static final String EXTEND_SUCCESS = "extend.success";
@@ -718,6 +740,7 @@ public final class MessageKeys {
     public static final String NOTIFICATION_SALE_PAYOUT = "notification.sale-payout";
     public static final String NOTIFICATION_SALE_PROCEEDS = "notification.sale-proceeds";
     public static final String NOTIFICATION_SALE_PROCEEDS_NO_FEES = "notification.sale-proceeds-no-fees";
+    public static final String NOTIFICATION_FIRM_CLOSED = "notification.firm-closed";
     public static final String NOTIFICATION_REFUND_PAID = "notification.refund-paid";
     public static final String NOTIFICATION_FEE_AWAITING_APPROVAL = "notification.fee-awaiting-approval";
 

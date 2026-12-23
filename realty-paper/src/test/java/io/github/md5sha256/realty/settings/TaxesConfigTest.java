@@ -209,4 +209,43 @@ class TaxesConfigTest {
         Assertions.assertEquals(BigDecimal.ZERO,
                 PropertyTaxPolicy.compile(settings, LOG).taxForOwner(plots(100)));
     }
+
+    @Test
+    @DisplayName("the shipped file exempts governments and system accounts, and no named party")
+    void shippedExemptions() throws IOException {
+        TaxSettings settings = shippedSettings();
+        Assertions.assertEquals(new ExemptAccountTypes(false, true, true), settings.exemptAccountTypes());
+        Assertions.assertEquals(List.of(), settings.exemptParties());
+    }
+
+    @Test
+    @DisplayName("a file from before accounts were taxed loads with the same exemptions")
+    void olderFileHasTheDefaultExemptions() throws ConfigurateException {
+        TaxSettings settings = YamlConfigurationLoader.builder()
+                .buildAndLoadString("""
+                        enabled: true
+                        government-account: "DCGovernment"
+                        exempt-uuids: []
+                        """)
+                .get(TaxSettings.class);
+        Assertions.assertNotNull(settings);
+        Assertions.assertEquals(new ExemptAccountTypes(false, true, true), settings.exemptAccountTypes());
+        Assertions.assertEquals(List.of(), settings.exemptParties());
+    }
+
+    @Test
+    @DisplayName("each exemption is read from its own key")
+    void exemptionsAreRead() throws ConfigurateException {
+        TaxSettings settings = YamlConfigurationLoader.builder()
+                .buildAndLoadString("""
+                        exempt-account-types:
+                          business: true
+                          government: false
+                        exempt-parties: ["bus:Acme", "#42"]
+                        """)
+                .get(TaxSettings.class);
+        Assertions.assertNotNull(settings);
+        Assertions.assertEquals(new ExemptAccountTypes(true, false, true), settings.exemptAccountTypes());
+        Assertions.assertEquals(List.of("bus:Acme", "#42"), settings.exemptParties());
+    }
 }

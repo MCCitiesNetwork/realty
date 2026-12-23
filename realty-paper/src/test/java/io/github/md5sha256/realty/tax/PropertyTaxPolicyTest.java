@@ -39,7 +39,7 @@ class PropertyTaxPolicyTest {
 
     private static PropertyTaxPolicy policy(TaxRule... rules) {
         return PropertyTaxPolicy.compile(
-                new TaxSettings(true, "DCGovernment", List.of(), List.of(rules)), LOG);
+                new TaxSettings(true, "DCGovernment", List.of(), null, List.of(), List.of(rules)), LOG);
     }
 
     /** One rule: the district's zoned land on the cubic, exempt at 2. */

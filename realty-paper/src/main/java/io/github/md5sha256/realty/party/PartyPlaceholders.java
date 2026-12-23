@@ -15,5 +15,14 @@ public final class PartyPlaceholders {
     /** The prefixed forms of an ambiguous name, to choose from. */
     public static final String CHOICES = "choices";
 
+    /** A firm's name. */
+    public static final String FIRM = "firm";
+
+    /** A role in a firm. */
+    public static final String ROLE = "role";
+
+    /** The form to write instead. */
+    public static final String EXAMPLE = "example";
+
     private PartyPlaceholders() {}
 }

@@ -50,6 +50,10 @@ class PartyNameBrigadierTest {
                         .optional("name", RegionOrFlagParser.of(PartyNameParser.<Object>partyName()))
                         .flag(CommandFlag.builder("page").withComponent(IntegerParser.integerParser(1)))
                 .handler(ctx -> {}));
+        manager.command(realty.literal("add")
+                        .required("name", PartyNameParser.partyName())
+                        .optional("region", StringParser.<Object>stringParser())
+                .handler(ctx -> {}));
         // Shaped like /realty set duration: a region that is not a party name.
         manager.command(realty.literal("set").literal("duration")
                 .required("duration", IntegerParser.integerParser())
@@ -84,6 +88,11 @@ class PartyNameBrigadierTest {
             "realty set landlord gov:#12",
             "realty group map mayors bus:\"Acme Inc.\"",
             "realty list grp:mayors --page 2",
+            "realty add Steve sia1_10b",
+            "realty add bus:Acme/Architect sia1_10b",
+            "realty add bus:\"Acme Inc./Site Manager\" sia1_10b",
+            "realty add bus:#12/Architect",
+            "realty add grp:builders sia1_10b",
     })
     void brigadierAcceptsTheCommand(String input) {
         ParseResults<Object> results = parse(input);

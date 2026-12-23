@@ -71,6 +71,7 @@ titles:
   # anything uncategorised
   notification.region-bought:         Region sold
   notification.ownership-transferred: Ownership transferred
+  notification.firm-closed:           Firm closed
   notification.refund-paid:           Refund paid
   notification.sale-proceeds:         Sale proceeds
   notification.sale-proceeds-no-fees: Sale proceeds, no fees

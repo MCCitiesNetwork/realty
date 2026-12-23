@@ -55,7 +55,7 @@ class RegionRightsTest {
         region = new WorldGuardRegion(new ProtectedCuboidRegion("plot", BlockVector3.ZERO, BlockVector3.ONE), world);
         ActorContexts actors = new ActorContexts(treasury, null,
                 new AtomicReference<>(new Settings(null, null, null, null, new SimpleDateFormat("yyyy"),
-                        0, 0, 0, 0, List.of(), null, 0, 0, 0, 0, AccountManagers.MEMBERS)), backend);
+                        0, 0, 0, 0, List.of(), null, 0, 0, 0, 0, AccountManagers.MEMBERS, 300)), backend);
         rights = new RegionRights(actors, backend, new ExecutorState(Runnable::run,
                 MoreExecutors.newDirectExecutorService(), MoreExecutors.newDirectExecutorService()));
     }

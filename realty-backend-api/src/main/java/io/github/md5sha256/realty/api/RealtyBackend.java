@@ -9,6 +9,7 @@ import io.github.md5sha256.realty.database.entity.InboundOfferView;
 import io.github.md5sha256.realty.database.entity.LeaseholdContractEntity;
 import io.github.md5sha256.realty.database.entity.LeaseholdModificationView;
 import io.github.md5sha256.realty.database.entity.OutboundOfferView;
+import io.github.md5sha256.realty.database.entity.PlotAccessEntity;
 import io.github.md5sha256.realty.database.entity.RealtyRegionEntity;
 import io.github.md5sha256.realty.database.entity.StatisticsEntity;
 import io.github.md5sha256.realty.database.entity.TagCountEntity;
@@ -1966,6 +1967,89 @@ public interface RealtyBackend {
      * @return the levy's name, or {@code null} when none applies or the region has no freehold
      */
     @Nullable String chosenLevy(@NotNull String worldGuardRegionId, @NotNull UUID worldId);
+
+    // --- Plot access ---
+
+    enum AddAccessResult { ADDED, ALREADY_ADDED, NOT_REGISTERED }
+
+    /**
+     * Lets an account's people build on a region.
+     *
+     * @param account  a firm's or government account; a system account has no people
+     * @param roleName the firm's role, or {@code ""} for everyone; matched without regard to case
+     * @param addedBy  who adds it, or {@code null} for the console
+     */
+    @NotNull AddAccessResult addPlotAccess(@NotNull String worldGuardRegionId, @NotNull UUID worldId,
+                                           @NotNull Party.Account account, @NotNull String roleName,
+                                           @Nullable UUID addedBy);
+
+    /** @return whether the region had this entry */
+    boolean removePlotAccess(@NotNull String worldGuardRegionId, @NotNull UUID worldId,
+                             @NotNull Party.Account account, @NotNull String roleName);
+
+    /** The region's entries and records; empty when it is not registered. */
+    @NotNull PlotAccessState plotAccess(@NotNull String worldGuardRegionId, @NotNull UUID worldId);
+
+    /**
+     * Who may build on a region because of an account.
+     *
+     * @param titleHolder the freehold's titleholder, or {@code null} when it has none or is no freehold
+     * @param entries     the accounts and roles let in, oldest first
+     * @param recorded    the WorldGuard members Realty added because of an entry
+     */
+    record PlotAccessState(@Nullable Party titleHolder, @NotNull List<PlotAccessEntity> entries,
+                           @NotNull Set<UUID> recorded) {
+    }
+
+    /** Every region that an account or group holds, or that has an entry or a recorded member. */
+    @NotNull List<SyncedPlot> listSyncedPlots();
+
+    record SyncedPlot(@NotNull String regionId, @NotNull UUID worldId, @NotNull PlotAccessState access) {
+    }
+
+    /** Records the members Realty adds to a region because of an entry, and forgets others. */
+    void recordAccessMembers(@NotNull String worldGuardRegionId, @NotNull UUID worldId,
+                             @NotNull Set<UUID> added, @NotNull Set<UUID> forgotten);
+
+    /** Removes every entry and record of a region, as when its members are cleared. */
+    void clearPlotAccess(@NotNull String worldGuardRegionId, @NotNull UUID worldId);
+
+    // --- Closed firms ---
+
+    /**
+     * Every business account that a title, lease, authority, levy, standing fee, purchase, unpaid fee
+     * line, refund or access entry names. One that only history names is left out.
+     */
+    @NotNull List<Party.Account> listBusinessAccountsInUse();
+
+    /** Every region on which {@link #succeedParty} has something of the account's to pass on. */
+    @NotNull List<RegionRef> regionsNaming(@NotNull Party.Account account);
+
+    record RegionRef(@NotNull String regionId, @NotNull UUID worldId) {
+    }
+
+    /**
+     * Passes a closed firm's place on one region to its proprietor: titles, leases, authority and
+     * standing fees become the proprietor's, the firm's purchases are withdrawn and its access entries
+     * deleted. Price, listing, agents and offers received stay. When the proprietor becomes the seller,
+     * their own purchases there are withdrawn too. Repeating it changes nothing.
+     *
+     * <p>Nothing happens while a purchase to withdraw has an instalment under way or is paid in full,
+     * or while its refund has no holding account to come from. Try again later.</p>
+     */
+    @NotNull Succession succeedParty(@NotNull String worldGuardRegionId, @NotNull UUID worldId,
+                                     @NotNull Party.Account from, @NotNull Party.Personal to);
+
+    /** What passed on one region. */
+    record Succession(boolean title, boolean landlord, boolean authority, boolean accessEntries) {
+        public static final Succession NOTHING = new Succession(false, false, false, false);
+    }
+
+    /**
+     * Passes on what no region holds: the levy chosen as an authority, unpaid fee lines and pending
+     * refunds. One whose transfer is under way is left alone, so repeat it later.
+     */
+    void succeedPartyElsewhere(@NotNull Party.Account from, @NotNull Party.Personal to);
 
     // --- Schematics ---
 

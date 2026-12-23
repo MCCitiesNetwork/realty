@@ -6,9 +6,11 @@ import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.PlainText;
 import io.github.md5sha256.realty.localisation.ShippedMessages;
+import io.github.md5sha256.realty.util.PartyNames;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -65,5 +67,20 @@ class InfoCommandFeesTest {
         assertEquals(List.of(), fees);
         assertEquals(1, logged.size());
         assertEquals(java.util.logging.Level.FINE, logged.getFirst().getLevel());
+    }
+
+    @Test
+    void members_showsEntriesAsTyped_andPeopleLetInByOneInNoList() {
+        UUID steve = UUID.randomUUID();
+        UUID anna = UUID.randomUUID();
+
+        assertEquals("Anna, " + PartyNames.group("builders") + ", bus:Acme/Architect",
+                InfoCommand.members(Set.of(steve, anna), Set.of("builders"), Set.of(steve),
+                        List.of("bus:Acme/Architect"), player -> player.equals(anna) ? "Anna" : "Steve"));
+    }
+
+    @Test
+    void members_withNobody_saysNone() {
+        assertEquals("None", InfoCommand.members(Set.of(), Set.of(), Set.of(), List.of(), UUID::toString));
     }
 }

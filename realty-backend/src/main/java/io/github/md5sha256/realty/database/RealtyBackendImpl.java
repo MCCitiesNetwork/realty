@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.database;
 
+import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.ActorContext;
 import io.github.md5sha256.realty.api.CurrencyFormatter;
 import io.github.md5sha256.realty.api.DurationFormatter;
@@ -41,11 +42,14 @@ import io.github.md5sha256.realty.database.entity.MarkedVacantLeaseholdView;
 import io.github.md5sha256.realty.database.entity.OfferListingRow;
 import io.github.md5sha256.realty.database.entity.OutboundOfferView;
 import io.github.md5sha256.realty.database.entity.PendingRefundEntity;
+import io.github.md5sha256.realty.database.entity.PlotAccessEntity;
+import io.github.md5sha256.realty.database.entity.PlotAccessMemberEntity;
 import io.github.md5sha256.realty.database.entity.RealtyRegionEntity;
 import io.github.md5sha256.realty.database.entity.RealtySchematicEntity;
 import io.github.md5sha256.realty.database.entity.RegionFeeEntity;
 import io.github.md5sha256.realty.database.entity.SaleFeeEntity;
 import io.github.md5sha256.realty.database.entity.StatisticsEntity;
+import io.github.md5sha256.realty.database.entity.SyncedPlotRow;
 import io.github.md5sha256.realty.database.entity.TagCountEntity;
 import io.github.md5sha256.realty.database.entity.TerminatedLeaseholdView;
 import io.github.md5sha256.realty.database.mapper.FreeholdContractAuctionMapper;
@@ -55,6 +59,7 @@ import io.github.md5sha256.realty.database.mapper.FreeholdContractMapper;
 import io.github.md5sha256.realty.database.mapper.FreeholdContractOfferMapper;
 import io.github.md5sha256.realty.database.mapper.FreeholdContractOfferPaymentMapper;
 import io.github.md5sha256.realty.database.mapper.LeaseholdContractMapper;
+import io.github.md5sha256.realty.database.mapper.LevyChoiceMapper;
 import io.github.md5sha256.realty.database.mapper.PartyMapper;
 import io.github.md5sha256.realty.database.mapper.RealtyRegionMapper;
 import io.github.md5sha256.realty.database.mapper.RegionFeeMapper;
@@ -92,8 +97,12 @@ import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
 
 public class RealtyBackendImpl implements RealtyBackend {
+
+    /** The length of {@code PlotAccess.roleName}. */
+    private static final int MAX_ROLE_NAME = 64;
 
     private final Database database;
     private final Function<Party, CompletableFuture<String>> partyNameResolver;
@@ -2853,6 +2862,8 @@ public class RealtyBackendImpl implements RealtyBackend {
     /** The {@code PendingRefund.reason} of instalments held for a payment that expired. */
     private static final String REFUND_BID_EXPIRED = "bid-expired";
     private static final String REFUND_OFFER_EXPIRED = "offer-expired";
+    /** The {@code PendingRefund.reason} of instalments held for a purchase withdrawn when a firm closed. */
+    private static final String REFUND_FIRM_CLOSED = "firm-closed";
     /** The {@code PendingRefund.reason} of an instalment whose money arrived after its sale ended. */
     private static final String REFUND_SALE_ENDED = "sale-ended";
 
@@ -3316,14 +3327,33 @@ public class RealtyBackendImpl implements RealtyBackend {
                 || Money.atLeast(payment.currentPayment(), payment.totalDue())) {
             return null;
         }
+        Integer refundId = endBidPayment(wrapper, region, payment,
+                new Refund(namedPartyId(wrapper, payment.bidder()), payment.placedBy(), REFUND_BID_EXPIRED));
+        return new ExpiredBidPayment(new Placed(payment.bidder(), payment.placedBy()), payment.currentPayment(), region.worldGuardRegionId(),
+                region.worldId(), payment.oldRules(), refundId);
+    }
+
+    /**
+     * Whom a payment that ends is owed back to.
+     *
+     * @param player who is told when it is paid
+     */
+    private record Refund(int partyId, @NotNull UUID player, @NotNull String reason) {
+    }
+
+    /**
+     * Ends a won auction's payment under the freehold lock: what was paid is recorded as owed back, and
+     * the next bidder is offered the region, or the auction ends when there is none.
+     *
+     * @return the refund's id, or null when nothing is owed from the holding account
+     */
+    private @Nullable Integer endBidPayment(@NotNull SqlSessionWrapper wrapper, @NotNull RealtyRegionEntity region,
+                                            @NotNull FreeholdContractBidPaymentEntity payment,
+                                            @NotNull Refund refund) {
+        FreeholdContractBidPaymentMapper paymentMapper = wrapper.freeholdContractBidPaymentMapper();
         paymentMapper.deleteByBidId(payment.bidId());
         wrapper.saleFeeMapper().deleteUnpaidBySale(SALE_BID, payment.bidId());
-        Integer refundId = null;
-        if (!payment.oldRules() && payment.currentPayment() > 0) {
-            refundId = wrapper.pendingRefundMapper().insert(namedPartyId(wrapper, payment.bidder()), payment.placedBy(),
-                    payment.currentPayment(),
-                    region.worldGuardRegionId(), region.worldId(), REFUND_BID_EXPIRED);
-        }
+        Integer refundId = oweBack(wrapper, region, refund, payment.currentPayment(), payment.oldRules());
         FreeholdContractAuctionEntity auction = wrapper.freeholdContractAuctionMapper()
                 .selectById(payment.freeholdContractAuctionId());
         if (auction != null) {
@@ -3338,8 +3368,17 @@ public class RealtyBackendImpl implements RealtyBackend {
                 wrapper.freeholdContractAuctionMapper().markEnded(auction.freeholdContractAuctionId());
             }
         }
-        return new ExpiredBidPayment(new Placed(payment.bidder(), payment.placedBy()), payment.currentPayment(), region.worldGuardRegionId(),
-                region.worldId(), payment.oldRules(), refundId);
+        return refundId;
+    }
+
+    /** Under the old rules the seller has the money already, so nothing is owed from the holding account. */
+    private static @Nullable Integer oweBack(@NotNull SqlSessionWrapper wrapper, @NotNull RealtyRegionEntity region,
+                                             @NotNull Refund refund, double paid, boolean oldRules) {
+        if (oldRules || paid <= 0) {
+            return null;
+        }
+        return wrapper.pendingRefundMapper().insert(refund.partyId(), refund.player(), paid,
+                region.worldGuardRegionId(), region.worldId(), refund.reason());
     }
 
     /**
@@ -3408,16 +3447,20 @@ public class RealtyBackendImpl implements RealtyBackend {
                 || Money.atLeast(payment.currentPayment(), payment.totalDue())) {
             return null;
         }
-        paymentMapper.deleteByOfferId(payment.offerId());
-        wrapper.saleFeeMapper().deleteUnpaidBySale(SALE_OFFER, payment.offerId());
-        Integer refundId = null;
-        if (!payment.oldRules() && payment.currentPayment() > 0) {
-            refundId = wrapper.pendingRefundMapper().insert(namedPartyId(wrapper, payment.offerer()), payment.placedBy(),
-                    payment.currentPayment(),
-                    region.worldGuardRegionId(), region.worldId(), REFUND_OFFER_EXPIRED);
-        }
+        Integer refundId = endOfferPayment(wrapper, region, payment,
+                new Refund(namedPartyId(wrapper, payment.offerer()), payment.placedBy(), REFUND_OFFER_EXPIRED));
         return new ExpiredOfferPayment(new Placed(payment.offerer(), payment.placedBy()), payment.currentPayment(), region.worldGuardRegionId(),
                 region.worldId(), payment.oldRules(), refundId);
+    }
+
+    /** As {@link #endBidPayment}, for an accepted offer, which has no next bidder. */
+    private static @Nullable Integer endOfferPayment(@NotNull SqlSessionWrapper wrapper,
+                                                     @NotNull RealtyRegionEntity region,
+                                                     @NotNull FreeholdContractOfferPaymentEntity payment,
+                                                     @NotNull Refund refund) {
+        wrapper.freeholdContractOfferPaymentMapper().deleteByOfferId(payment.offerId());
+        wrapper.saleFeeMapper().deleteUnpaidBySale(SALE_OFFER, payment.offerId());
+        return oweBack(wrapper, region, refund, payment.currentPayment(), payment.oldRules());
     }
 
     // --- Deadlines paused while the holding account is unusable ---
@@ -4247,9 +4290,7 @@ public class RealtyBackendImpl implements RealtyBackend {
         if (Objects.equals(previous, next)) {
             return;
         }
-        wrapper.freeholdContractSanctionedAuctioneerMapper().deleteAllByRegionId(realtyRegionId);
-        wrapper.freeholdContractAgentInviteMapper().deleteAllByRegionId(realtyRegionId);
-        deleteAgentFees(wrapper, realtyRegionId);
+        endAgents(wrapper, realtyRegionId);
         RegionFeeMapper fees = wrapper.regionFeeMapper();
         // By role alone: an account's fee was set by a person who is not the titleholder.
         fees.deleteByRole(realtyRegionId, ROLE_TITLEHOLDER);
@@ -4261,8 +4302,10 @@ public class RealtyBackendImpl implements RealtyBackend {
         fees.unapproveSellerFees(realtyRegionId, namedPartyId(wrapper, next), Party.playerUuidOf(next).orElse(null));
     }
 
-    /** Deletes every agent's fee on the region, when all its agents are cleared. */
-    private static void deleteAgentFees(@NotNull SqlSessionWrapper wrapper, int realtyRegionId) {
+    /** Ends every agent of the region, with their fees and the invites still open. */
+    private static void endAgents(@NotNull SqlSessionWrapper wrapper, int realtyRegionId) {
+        wrapper.freeholdContractSanctionedAuctioneerMapper().deleteAllByRegionId(realtyRegionId);
+        wrapper.freeholdContractAgentInviteMapper().deleteAllByRegionId(realtyRegionId);
         wrapper.regionFeeMapper().deleteByRole(realtyRegionId, ROLE_AGENT);
     }
 
@@ -4541,4 +4584,280 @@ public class RealtyBackendImpl implements RealtyBackend {
         }
     }
 
+    // --- Plot access ---
+
+    @Override
+    public @NotNull AddAccessResult addPlotAccess(@NotNull String worldGuardRegionId, @NotNull UUID worldId,
+                                                  @NotNull Party.Account account, @NotNull String roleName,
+                                                  @Nullable UUID addedBy) {
+        if (account.kind() == AccountKind.SYSTEM) {
+            throw new IllegalArgumentException("a system account has nobody to let in");
+        }
+        if (roleName.length() > MAX_ROLE_NAME) {
+            throw new IllegalArgumentException("a role name has at most " + MAX_ROLE_NAME + " characters");
+        }
+        try (SqlSessionWrapper wrapper = database.openSession()) {
+            Integer realtyRegionId = realtyRegionIdOf(wrapper, worldGuardRegionId, worldId);
+            if (realtyRegionId == null) {
+                return AddAccessResult.NOT_REGISTERED;
+            }
+            int rows = wrapper.plotAccessMapper()
+                    .insert(realtyRegionId, account.accountId(), account.kind(), roleName, addedBy);
+            wrapper.session().commit();
+            return rows > 0 ? AddAccessResult.ADDED : AddAccessResult.ALREADY_ADDED;
+        }
+    }
+
+    @Override
+    public boolean removePlotAccess(@NotNull String worldGuardRegionId, @NotNull UUID worldId,
+                                    @NotNull Party.Account account, @NotNull String roleName) {
+        try (SqlSessionWrapper wrapper = database.openSession()) {
+            Integer realtyRegionId = realtyRegionIdOf(wrapper, worldGuardRegionId, worldId);
+            if (realtyRegionId == null) {
+                return false;
+            }
+            int rows = wrapper.plotAccessMapper().delete(realtyRegionId, account.accountId(), roleName);
+            wrapper.session().commit();
+            return rows > 0;
+        }
+    }
+
+    @Override
+    public @NotNull PlotAccessState plotAccess(@NotNull String worldGuardRegionId, @NotNull UUID worldId) {
+        try (SqlSessionWrapper wrapper = database.openSession()) {
+            Integer realtyRegionId = realtyRegionIdOf(wrapper, worldGuardRegionId, worldId);
+            if (realtyRegionId == null) {
+                return new PlotAccessState(null, List.of(), Set.of());
+            }
+            FreeholdContractEntity freehold = wrapper.freeholdContractMapper()
+                    .selectByRegion(worldGuardRegionId, worldId);
+            return new PlotAccessState(freehold == null ? null : freehold.titleHolderParty(),
+                    wrapper.plotAccessMapper().selectByRegion(realtyRegionId),
+                    wrapper.plotAccessMemberMapper().selectByRegion(realtyRegionId).stream()
+                            .map(PlotAccessMemberEntity::playerUuid).collect(Collectors.toUnmodifiableSet()));
+        }
+    }
+
+    @Override
+    public @NotNull List<SyncedPlot> listSyncedPlots() {
+        // One transaction, so the three reads see one moment.
+        try (SqlSessionWrapper wrapper = database.openSession()) {
+            List<SyncedPlotRow> rows = wrapper.plotAccessMapper().selectSyncedPlots();
+            Map<Integer, List<PlotAccessEntity>> entries = wrapper.plotAccessMapper().selectAll().stream()
+                    .collect(Collectors.groupingBy(PlotAccessEntity::realtyRegionId));
+            Map<Integer, Set<UUID>> recorded = wrapper.plotAccessMemberMapper().selectAll().stream()
+                    .collect(Collectors.groupingBy(PlotAccessMemberEntity::realtyRegionId,
+                            Collectors.mapping(PlotAccessMemberEntity::playerUuid, Collectors.toUnmodifiableSet())));
+            // A firm may hold many plots, so each party is read once.
+            Map<Integer, Party> parties = new HashMap<>();
+            List<SyncedPlot> plots = new ArrayList<>(rows.size());
+            for (SyncedPlotRow row : rows) {
+                Party titleHolder = row.titleHolderPartyId() == null ? null
+                        : parties.computeIfAbsent(row.titleHolderPartyId(), id -> wrapper.partyMapper().selectById(id));
+                plots.add(new SyncedPlot(row.worldGuardRegionId(), row.worldId(), new PlotAccessState(titleHolder,
+                        entries.getOrDefault(row.realtyRegionId(), List.of()),
+                        recorded.getOrDefault(row.realtyRegionId(), Set.of()))));
+            }
+            return plots;
+        }
+    }
+
+    @Override
+    public void recordAccessMembers(@NotNull String worldGuardRegionId, @NotNull UUID worldId,
+                                    @NotNull Set<UUID> added, @NotNull Set<UUID> forgotten) {
+        if (added.isEmpty() && forgotten.isEmpty()) {
+            return;
+        }
+        try (SqlSessionWrapper wrapper = database.openSession()) {
+            Integer realtyRegionId = realtyRegionIdOf(wrapper, worldGuardRegionId, worldId);
+            if (realtyRegionId == null) {
+                return;
+            }
+            for (UUID member : added) {
+                wrapper.plotAccessMemberMapper().insert(realtyRegionId, member);
+            }
+            for (UUID member : forgotten) {
+                wrapper.plotAccessMemberMapper().delete(realtyRegionId, member);
+            }
+            wrapper.session().commit();
+        }
+    }
+
+    @Override
+    public void clearPlotAccess(@NotNull String worldGuardRegionId, @NotNull UUID worldId) {
+        try (SqlSessionWrapper wrapper = database.openSession()) {
+            Integer realtyRegionId = realtyRegionIdOf(wrapper, worldGuardRegionId, worldId);
+            if (realtyRegionId == null) {
+                return;
+            }
+            wrapper.plotAccessMapper().deleteByRegion(realtyRegionId);
+            wrapper.plotAccessMemberMapper().deleteByRegion(realtyRegionId);
+            wrapper.session().commit();
+        }
+    }
+
+    // --- Closed firms ---
+
+    @Override
+    public @NotNull List<Party.Account> listBusinessAccountsInUse() {
+        try (SqlSessionWrapper wrapper = database.openSession(true)) {
+            return wrapper.partyMapper().selectBusinessAccountsInUse();
+        }
+    }
+
+    @Override
+    public @NotNull List<RegionRef> regionsNaming(@NotNull Party.Account account) {
+        try (SqlSessionWrapper wrapper = database.openSession(true)) {
+            return wrapper.partyMapper().selectRegionsNaming(wrapper.partyMapper().findId(account), account.accountId());
+        }
+    }
+
+    @Override
+    public @NotNull Succession succeedParty(@NotNull String worldGuardRegionId, @NotNull UUID worldId,
+                                            @NotNull Party.Account from, @NotNull Party.Personal to) {
+        int toPartyId = partyIdCreatingIfAbsent(to);
+        try (SqlSessionWrapper wrapper = database.openSession()) {
+            // The freehold first and then the auction, as cancelAuction takes them.
+            FreeholdContractEntity freehold = wrapper.freeholdContractMapper()
+                    .selectByRegionForUpdate(worldGuardRegionId, worldId);
+            wrapper.freeholdContractAuctionMapper().selectActiveByRegionForUpdate(worldGuardRegionId, worldId);
+            RealtyRegionEntity region = wrapper.realtyRegionMapper()
+                    .selectByWorldGuardRegion(worldGuardRegionId, worldId);
+            if (region == null) {
+                return Succession.NOTHING;
+            }
+            Integer fromPartyId = wrapper.partyMapper().findId(from);
+            boolean title = false;
+            boolean landlord = false;
+            boolean authority = false;
+            if (fromPartyId != null) {
+                List<Party> buyers = new ArrayList<>(List.of(from));
+                if (freehold != null && freeholdHolder(freehold).equals(from)) {
+                    // The proprietor becomes the seller, and nobody buys from themselves.
+                    buyers.add(to);
+                }
+                if (!purchasesCanEnd(wrapper, region, buyers)) {
+                    return Succession.NOTHING;
+                }
+                for (Party buyer : buyers) {
+                    endPurchases(wrapper, region, buyer, toPartyId, to.playerUuid());
+                }
+                if (freehold != null) {
+                    title = from.equals(freehold.titleHolderParty());
+                    authority = from.equals(freehold.authority());
+                    succeedFreehold(wrapper, region, freehold, title, authority, toPartyId);
+                }
+                landlord = succeedLandlord(wrapper, region, from, toPartyId);
+                wrapper.regionFeeMapper().deleteWhereBothPaid(region.realtyRegionId(), fromPartyId, toPartyId);
+                wrapper.regionFeeMapper().updateRecipient(region.realtyRegionId(), fromPartyId, toPartyId);
+            }
+            int entries = wrapper.plotAccessMapper().deleteByAccount(region.realtyRegionId(), from.accountId());
+            wrapper.session().commit(true);
+            return new Succession(title, landlord, authority, entries > 0);
+        }
+    }
+
+    /** Not through {@link #onTitleChanged}: this is no sale, so the fees' approvals stay. The firm's agents go. */
+    private static void succeedFreehold(@NotNull SqlSessionWrapper wrapper, @NotNull RealtyRegionEntity region,
+                                        @NotNull FreeholdContractEntity freehold, boolean title, boolean authority,
+                                        int toPartyId) {
+        FreeholdContractMapper freeholds = wrapper.freeholdContractMapper();
+        if (authority) {
+            freeholds.updateAuthorityByRegion(region.worldGuardRegionId(), region.worldId(), toPartyId);
+        }
+        if (title) {
+            freeholds.updateTitleHolderByRegion(region.worldGuardRegionId(), region.worldId(), toPartyId,
+                    false, null, null);
+            endAgents(wrapper, region.realtyRegionId());
+            wrapper.freeholdHistoryMapper().insert(region.worldGuardRegionId(), region.worldId(),
+                    HistoryEventType.SET_TITLEHOLDER.name(), toPartyId,
+                    authority ? toPartyId : namedPartyId(wrapper, freehold.authority()),
+                    freehold.price() != null ? freehold.price() : 0);
+        }
+    }
+
+    /** @return whether {@code from} was the landlord */
+    private static boolean succeedLandlord(@NotNull SqlSessionWrapper wrapper, @NotNull RealtyRegionEntity region,
+                                           @NotNull Party.Account from, int toPartyId) {
+        LeaseholdContractMapper leases = wrapper.leaseholdContractMapper();
+        LeaseholdContractEntity lease = leases.selectByRegion(region.worldGuardRegionId(), region.worldId());
+        // Read first: the update may pass over every lease, and fails if another was written meanwhile.
+        if (lease == null || !lease.landlord().equals(from) || leases.updateLandlordByRegion(
+                region.worldGuardRegionId(), region.worldId(), toPartyId, namedPartyId(wrapper, from), false) == 0) {
+            return false;
+        }
+        wrapper.leaseholdHistoryMapper().insert(region.worldGuardRegionId(), region.worldId(),
+                HistoryEventType.SET_LANDLORD.name(), lease.tenantId(), toPartyId, lease.price(),
+                lease.durationSeconds(), null);
+        return true;
+    }
+
+    /**
+     * Whether no purchase by these buyers is in a state that ending it could lose money: an instalment
+     * whose transfer is under way, a price paid in full that only waits to be finalized, or a part
+     * payment while no holding account can refund it.
+     */
+    private boolean purchasesCanEnd(@NotNull SqlSessionWrapper wrapper, @NotNull RealtyRegionEntity region,
+                                    @NotNull List<Party> buyers) {
+        FreeholdContractBidPaymentEntity bid = wrapper.freeholdContractBidPaymentMapper()
+                .selectByRegion(region.worldGuardRegionId(), region.worldId());
+        if (bid != null && buyers.contains(bid.bidder())
+                && !paymentCanEnd(bid.pendingPayment(), bid.currentPayment(), bid.totalDue(), bid.oldRules())) {
+            return false;
+        }
+        FreeholdContractOfferPaymentEntity offer = wrapper.freeholdContractOfferPaymentMapper()
+                .selectByRegion(region.worldGuardRegionId(), region.worldId());
+        return offer == null || !buyers.contains(offer.offerer())
+                || paymentCanEnd(offer.pendingPayment(), offer.currentPayment(), offer.totalDue(), offer.oldRules());
+    }
+
+    private boolean paymentCanEnd(double pending, double paid, double due, boolean oldRules) {
+        return pending <= 0 && !Money.atLeast(paid, due) && (oldRules || holdingAvailable.getAsBoolean());
+    }
+
+    /** Withdraws the buyer's payment, bids and offers on the region, and owes what they paid to the proprietor. */
+    private void endPurchases(@NotNull SqlSessionWrapper wrapper, @NotNull RealtyRegionEntity region,
+                              @NotNull Party buyer, int refundPartyId, @NotNull UUID refundPlayer) {
+        Integer buyerPartyId = wrapper.partyMapper().findId(buyer);
+        if (buyerPartyId == null) {
+            return;
+        }
+        Refund refund = new Refund(refundPartyId, refundPlayer, REFUND_FIRM_CLOSED);
+        FreeholdContractBidPaymentEntity bid = wrapper.freeholdContractBidPaymentMapper()
+                .selectByRegion(region.worldGuardRegionId(), region.worldId());
+        if (bid != null && bid.bidder().equals(buyer)) {
+            // Before the bids go: the next bidder is found among those who did not bid higher. All of this
+            // buyer's bids are passed over, so a lower one of theirs is not next.
+            endBidPayment(wrapper, region, bid, refund);
+        }
+        wrapper.freeholdContractBidMapper()
+                .deleteByBidder(region.worldGuardRegionId(), region.worldId(), buyerPartyId);
+        FreeholdContractOfferPaymentEntity offer = wrapper.freeholdContractOfferPaymentMapper()
+                .selectByRegion(region.worldGuardRegionId(), region.worldId());
+        if (offer != null && offer.offerer().equals(buyer)) {
+            endOfferPayment(wrapper, region, offer, refund);
+        }
+        wrapper.freeholdContractOfferMapper()
+                .deleteOfferByOfferer(region.worldGuardRegionId(), region.worldId(), buyerPartyId);
+    }
+
+    @Override
+    public void succeedPartyElsewhere(@NotNull Party.Account from, @NotNull Party.Personal to) {
+        int toPartyId = partyIdCreatingIfAbsent(to);
+        try (SqlSessionWrapper wrapper = database.openSession()) {
+            Integer fromPartyId = wrapper.partyMapper().findId(from);
+            if (fromPartyId == null) {
+                return;
+            }
+            LevyChoiceMapper levyChoices = wrapper.levyChoiceMapper();
+            if (levyChoices.selectAuthorityLevy(toPartyId) != null) {
+                levyChoices.deleteAuthorityLevy(fromPartyId);
+            } else {
+                levyChoices.updateAuthority(fromPartyId, toPartyId);
+            }
+            wrapper.saleFeeMapper().updateUnpaidRecipient(fromPartyId, toPartyId);
+            wrapper.pendingRefundMapper().updatePendingBuyer(fromPartyId, toPartyId, to.playerUuid());
+            wrapper.session().commit(true);
+        }
+    }
 }

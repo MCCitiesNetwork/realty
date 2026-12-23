@@ -26,8 +26,12 @@ public record Settings(
         @Setting("schematic-capture-cooldown-seconds") long schematicCaptureCooldownSeconds,
         @Setting("schematic-max-volume") long schematicMaxVolume,
         @Setting("schematic-capture-blocks-per-tick") int schematicCaptureBlocksPerTick,
-        @Setting("account-managers") @NotNull AccountManagers accountManagers
+        @Setting("account-managers") @NotNull AccountManagers accountManagers,
+        @Setting("plot-access-sync-seconds") long plotAccessSyncSeconds
 ) {
+
+    /** Below this, the sync would ask Treasury and Business for every account almost constantly. */
+    private static final long MIN_PLOT_ACCESS_SYNC_SECONDS = 60;
 
     public Settings {
         defaultFreeholdAuthority = PartySetting.nullIfEmpty(defaultFreeholdAuthority);
@@ -68,6 +72,7 @@ public record Settings(
         if (accountManagers == null) {
             accountManagers = AccountManagers.MEMBERS;
         }
+        plotAccessSyncSeconds = Math.max(MIN_PLOT_ACCESS_SYNC_SECONDS, plotAccessSyncSeconds);
     }
 }
 

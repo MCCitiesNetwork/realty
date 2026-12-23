@@ -31,4 +31,12 @@ final class BusinessCalls {
     static void hire(@NotNull Server server, int firmId, @NotNull UUID player, @NotNull UUID actor) {
         api(server).staff().hire(firmId, player, actor);
     }
+
+    static void fire(@NotNull Server server, int firmId, @NotNull UUID player, @NotNull UUID actor) {
+        api(server).staff().fire(firmId, player, actor);
+    }
+
+    static void disbandFirm(@NotNull Server server, int firmId, @NotNull UUID actor) {
+        api(server).firms().disbandFirm(firmId, actor);
+    }
 }

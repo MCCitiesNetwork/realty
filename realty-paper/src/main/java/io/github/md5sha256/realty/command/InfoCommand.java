@@ -1,6 +1,7 @@
 package io.github.md5sha256.realty.command;
 
 import com.minecraftcitiesnetwork.pluginInfrastructure.util.DateFormatter;
+import io.github.md5sha256.realty.access.AccessNames;
 import io.github.md5sha256.realty.api.CurrencyFormatter;
 import io.github.md5sha256.realty.api.DurationFormatter;
 import io.github.md5sha256.realty.api.RealtyBackend;
@@ -29,14 +30,15 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import java.util.stream.Collectors;
 
 /**
  * Handles {@code /realty info [region]}.
@@ -52,6 +54,8 @@ public record InfoCommand(@NotNull RealtyPaperApi api,
                           @NotNull AtomicReference<RealtyTags> realtyTags,
                           @NotNull MessageContainer messages,
                           @NotNull PartyNames partyNames,
+                          @NotNull RealtyBackend backend,
+                          @NotNull AccessNames accessNames,
                           @NotNull Logger logger) implements CustomCommandBean.Single {
 
     /**
@@ -66,25 +70,20 @@ public record InfoCommand(@NotNull RealtyPaperApi api,
         });
     }
 
-    private @NotNull String resolveMembers(@NotNull WorldGuardRegion region) {
-        Set<UUID> memberUuids = region.region().getMembers().getUniqueIds();
-        Set<String> memberGroups = region.region().getMembers().getGroups();
-        if (memberUuids.isEmpty() && memberGroups.isEmpty()) {
-            return "None";
-        }
-        String members = memberUuids.stream()
-                .map(partyNames::display)
-                .collect(Collectors.joining(", "));
-        String groups = memberGroups.stream()
-                .map(PartyNames::group)
-                .collect(Collectors.joining(", "));
-        if (!members.isEmpty() && !groups.isEmpty()) {
-            return members + ", " + groups;
-        } else if (!members.isEmpty()) {
-            return members;
-        } else {
-            return groups;
-        }
+    /**
+     * Who was let in: the players and permission groups added by name, then the entries as typed. A
+     * player an entry let in is shown only through it.
+     *
+     * @param recorded the players let in by an entry
+     */
+    static @NotNull String members(@NotNull Set<UUID> players, @NotNull Set<String> groups,
+                                   @NotNull Set<UUID> recorded, @NotNull List<String> entries,
+                                   @NotNull Function<UUID, String> playerNames) {
+        List<String> shown = new ArrayList<>();
+        players.stream().filter(player -> !recorded.contains(player)).map(playerNames).forEach(shown::add);
+        groups.stream().map(PartyNames::group).forEach(shown::add);
+        shown.addAll(entries);
+        return shown.isEmpty() ? "None" : String.join(", ", shown);
     }
 
     @Override
@@ -108,8 +107,9 @@ public record InfoCommand(@NotNull RealtyPaperApi api,
         }
         String regionId = region.region().getId();
         UUID worldId = region.world().getUID();
-        // resolveMembers reads WG data and must run on the main thread
-        String membersStr = resolveMembers(region);
+        // WorldGuard is read on the main thread
+        Set<UUID> memberPlayers = Set.copyOf(region.region().getMembers().getUniqueIds());
+        Set<String> memberGroups = Set.copyOf(region.region().getMembers().getGroups());
 
         api.getRegionInfo(regionId, worldId).thenCombine(feesOrNone(api.listFees(region), logger), FeesAndInfo::new).thenAccept(both -> {
             RealtyBackend.RegionInfo info = both.info();
@@ -127,6 +127,10 @@ public record InfoCommand(@NotNull RealtyPaperApi api,
                 sender.sendMessage(builder.build());
                 return;
             }
+
+            RealtyBackend.PlotAccessState access = backend.plotAccess(regionId, worldId);
+            String membersStr = members(memberPlayers, memberGroups, access.recorded(),
+                    access.entries().stream().map(accessNames::typed).toList(), partyNames::display);
 
             if (freehold != null) {
                 appendFreeholdInfo(builder, freehold, info.lastSoldPrice(), membersStr);

@@ -3,9 +3,11 @@ package io.github.md5sha256.realty.economy;
 import io.github.md5sha256.realty.party.FirmStaff;
 import io.paradaux.business.api.BusinessApi;
 import io.paradaux.business.api.FirmApi;
+import io.paradaux.business.api.RoleApi;
 import io.paradaux.business.api.StaffApi;
 import io.paradaux.business.model.Firm;
 import io.paradaux.business.model.FirmEmployee;
+import io.paradaux.business.model.FirmRole;
 import org.bukkit.Server;
 import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.ServicesManager;
@@ -19,7 +21,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.logging.Logger;
 
 @ExtendWith(MockitoExtension.class)
 class BusinessFirmStaffTest {
@@ -61,7 +66,7 @@ class BusinessFirmStaffTest {
         Mockito.when(staff.getEmployees(FIRM)).thenReturn(List.of(employee(true)));
 
         Assertions.assertEquals(
-                new FirmStaff.Result.Staff(FIRM, false, PROPRIETOR, Map.of(EMPLOYEE, "Architect")),
+                new FirmStaff.Result.Staff(FIRM, false, PROPRIETOR, Map.of(EMPLOYEE, "Architect"), "Acme"),
                 firmStaff.forAccount(ACCOUNT));
     }
 
@@ -70,7 +75,7 @@ class BusinessFirmStaffTest {
         Mockito.when(firms.getFirmByAccountId(ACCOUNT)).thenReturn(firm(false));
         Mockito.when(staff.getEmployees(FIRM)).thenReturn(List.of(employee(false)));
 
-        Assertions.assertEquals(new FirmStaff.Result.Staff(FIRM, false, PROPRIETOR, Map.of()),
+        Assertions.assertEquals(new FirmStaff.Result.Staff(FIRM, false, PROPRIETOR, Map.of(), "Acme"),
                 firmStaff.forAccount(ACCOUNT));
     }
 
@@ -78,7 +83,7 @@ class BusinessFirmStaffTest {
     void aDisbandedFirmStillLinked_saysSoAndHasNoStaff() {
         Mockito.when(firms.getFirmByAccountId(ACCOUNT)).thenReturn(firm(true));
 
-        Assertions.assertEquals(new FirmStaff.Result.Staff(FIRM, true, PROPRIETOR, Map.of()),
+        Assertions.assertEquals(new FirmStaff.Result.Staff(FIRM, true, PROPRIETOR, Map.of(), "Acme"),
                 firmStaff.forAccount(ACCOUNT));
         Mockito.verifyNoInteractions(staff);
     }
@@ -115,6 +120,26 @@ class BusinessFirmStaffTest {
         Mockito.when(firms.getFirmByAccountId(ACCOUNT)).thenThrow(new NoSuchMethodError("getFirmByAccountId"));
 
         Assertions.assertInstanceOf(FirmStaff.Result.Unavailable.class, firmStaff.forAccount(ACCOUNT));
+    }
+
+    @Test
+    void aFirmsRoles_areGivenAsItWritesThem() {
+        RoleApi roles = Mockito.mock(RoleApi.class);
+        Mockito.when(business.roles()).thenReturn(roles);
+        Mockito.when(roles.getRoles(FIRM)).thenReturn(List.of(new FirmRole(FIRM, "Proprietor", 0),
+                new FirmRole(FIRM, "Site Architect", 1)));
+
+        Assertions.assertEquals(Optional.of(Set.of("Proprietor", "Site Architect")), firmStaff.roles(FIRM));
+    }
+
+    @Test
+    void rolesThatCannotBeRead_areEmptyRatherThanNone() {
+        Mockito.when(server.getLogger()).thenReturn(Logger.getAnonymousLogger());
+        Mockito.when(business.roles()).thenThrow(new IllegalStateException("database down"));
+        Assertions.assertEquals(Optional.empty(), firmStaff.roles(FIRM));
+
+        Mockito.when(plugins.isPluginEnabled("Business")).thenReturn(false);
+        Assertions.assertEquals(Optional.empty(), firmStaff.roles(FIRM));
     }
 
     private static Firm firm(boolean archived) {

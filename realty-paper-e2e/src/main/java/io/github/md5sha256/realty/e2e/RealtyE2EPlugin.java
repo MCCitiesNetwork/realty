@@ -149,6 +149,8 @@ public final class RealtyE2EPlugin extends JavaPlugin implements Listener {
                 case "delete" -> deleteRegion(args[1]);
                 case "firm" -> createFirm(UUID.fromString(args[1]), String.join(" ", List.of(args).subList(2, args.length)));
                 case "hire" -> hire(Integer.parseInt(args[1]), UUID.fromString(args[2]), UUID.fromString(args[3]));
+                case "fire" -> fire(Integer.parseInt(args[1]), UUID.fromString(args[2]), UUID.fromString(args[3]));
+                case "disband" -> disbandFirm(Integer.parseInt(args[1]), UUID.fromString(args[2]));
                 case "firmstaff" -> firmStaff(Integer.parseInt(args[1]));
                 case "await" -> {
                     CompletableFuture<String> work = pending.get(args[1]);
@@ -164,6 +166,8 @@ public final class RealtyE2EPlugin extends JavaPlugin implements Listener {
                 case "chunkloads" -> "chunkloads=" + chunkLoads + " ticks=" + ticksWithLoads;
                 case "people" -> people(args[1]);
                 case "world" -> "world=" + world().getUID();
+                case "block" -> "block=" + world().getBlockAt(Integer.parseInt(args[1]), Integer.parseInt(args[2]),
+                        Integer.parseInt(args[3])).getType();
                 case "floor" -> floor(Integer.parseInt(args[1]), Integer.parseInt(args[2]), Integer.parseInt(args[3]));
                 default -> "unknown subcommand " + args[0];
             };
@@ -213,6 +217,15 @@ public final class RealtyE2EPlugin extends JavaPlugin implements Listener {
 
         private @NotNull String hire(int firmId, @NotNull UUID player, @NotNull UUID actor) {
             return business("hire:" + player, "hired", () -> BusinessCalls.hire(getServer(), firmId, player, actor));
+        }
+
+        private @NotNull String fire(int firmId, @NotNull UUID player, @NotNull UUID actor) {
+            return business("fire:" + player, "fired", () -> BusinessCalls.fire(getServer(), firmId, player, actor));
+        }
+
+        private @NotNull String disbandFirm(int firmId, @NotNull UUID actor) {
+            return business("disband:" + firmId, "disbanded",
+                    () -> BusinessCalls.disbandFirm(getServer(), firmId, actor));
         }
 
         /** What Realty's own class reads from Business for an account. Business does I/O here. */
