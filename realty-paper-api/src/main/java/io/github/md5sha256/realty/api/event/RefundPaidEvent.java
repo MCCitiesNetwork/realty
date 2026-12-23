@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.api.event;
 
+import io.github.md5sha256.realty.api.Party;
 import org.bukkit.event.Event;
 import org.bukkit.event.HandlerList;
 import org.jetbrains.annotations.NotNull;
@@ -20,7 +21,8 @@ public class RefundPaidEvent extends Event {
 
     private static final HandlerList HANDLERS = new HandlerList();
 
-    private final UUID buyerId;
+    private final Party buyer;
+    private final UUID placedBy;
     private final double amount;
     private final String regionId;
     private final UUID worldId;
@@ -28,8 +30,7 @@ public class RefundPaidEvent extends Event {
     private final boolean retry;
 
     /**
-     * @param retry whether the refund was paid on a retry, after an earlier attempt failed, rather
-     *              than on the first attempt
+     * Creates the event for a buyer who is a player acting for themselves.
      */
     public RefundPaidEvent(@NotNull UUID buyerId,
                            double amount,
@@ -37,7 +38,22 @@ public class RefundPaidEvent extends Event {
                            @Nullable UUID worldId,
                            @NotNull String reason,
                            boolean retry) {
-        this.buyerId = buyerId;
+        this(Party.personal(buyerId), buyerId, amount, regionId, worldId, reason, retry);
+    }
+
+    /**
+     * @param retry whether the refund was paid on a retry, after an earlier attempt failed, rather
+     *              than on the first attempt
+     */
+    public RefundPaidEvent(@NotNull Party buyer,
+                           @NotNull UUID placedBy,
+                           double amount,
+                           @NotNull String regionId,
+                           @Nullable UUID worldId,
+                           @NotNull String reason,
+                           boolean retry) {
+        this.buyer = buyer;
+        this.placedBy = placedBy;
         this.amount = amount;
         this.regionId = regionId;
         this.worldId = worldId;
@@ -55,10 +71,28 @@ public class RefundPaidEvent extends Event {
     }
 
     /**
-     * The player refunded.
+     * The party refunded.
      */
-    public @NotNull UUID getBuyerId() {
-        return this.buyerId;
+    public @NotNull Party getBuyer() {
+        return this.buyer;
+    }
+
+    /**
+     * The party refunded.
+     *
+     * @deprecated use {@link #getBuyer()}; {@code null} when the buyer is not a player.
+     * Removed in 3.0.0.
+     */
+    @Deprecated(forRemoval = true)
+    public @Nullable UUID getBuyerId() {
+        return Party.playerUuidOf(this.buyer).orElse(null);
+    }
+
+    /**
+     * The player who made the bid or offer the money was paid towards.
+     */
+    public @NotNull UUID getPlacedBy() {
+        return this.placedBy;
     }
 
     /**

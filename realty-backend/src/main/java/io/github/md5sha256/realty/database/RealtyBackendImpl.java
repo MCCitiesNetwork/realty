@@ -168,6 +168,13 @@ public class RealtyBackendImpl implements RealtyBackend {
         return partyId;
     }
 
+    /** The party id of the freehold's title holder, or {@code null} while it has none. */
+    private static @Nullable Integer titleHolderPartyId(@NotNull SqlSessionWrapper wrapper,
+                                                        @NotNull FreeholdContractEntity freehold) {
+        Party titleHolder = freehold.titleHolderParty();
+        return titleHolder == null ? null : namedPartyId(wrapper, titleHolder);
+    }
+
     // --- Sanctioned Auctioneers ---
 
     @Override
@@ -398,7 +405,10 @@ public class RealtyBackendImpl implements RealtyBackend {
                 wrapper.session().commit();
                 return new CancelAuctionResult(0, List.of());
             }
-            List<UUID> bidderIds = wrapper.freeholdContractBidMapper().selectDistinctBidders(worldGuardRegionId, worldId);
+            List<Placed> bidders = wrapper.freeholdContractBidMapper()
+                    .selectDistinctBidders(worldGuardRegionId, worldId).stream()
+                    .map(bid -> new Placed(bid.bidder(), bid.placedBy()))
+                    .toList();
             // An auction in its payment phase holds the winner's instalments. The payment row goes
             // with the auction, so what was paid is recorded as owed back first.
             FreeholdContractBidPaymentEntity payment = wrapper.freeholdContractBidPaymentMapper()
@@ -406,15 +416,16 @@ public class RealtyBackendImpl implements RealtyBackend {
             if (payment != null && payment.freeholdContractAuctionId() == auction.freeholdContractAuctionId()) {
                 wrapper.saleFeeMapper().deleteUnpaidBySale(SALE_BID, payment.bidId());
                 if (!payment.oldRules() && payment.currentPayment() > 0) {
-                    wrapper.pendingRefundMapper().insert(payment.bidderId(), payment.currentPayment(),
+                    wrapper.pendingRefundMapper().insert(namedPartyId(wrapper, payment.bidder()), payment.placedBy(),
+                    payment.currentPayment(),
                             worldGuardRegionId, worldId, REFUND_AUCTION_CANCELLED);
                 }
-                warnPendingDropped(worldGuardRegionId, payment.bidderId(), payment.pendingPayment(),
+                warnPendingDropped(worldGuardRegionId, payment.bidder(), payment.pendingPayment(),
                         payment.oldRules(), "the auction was cancelled");
             }
             int deleted = wrapper.freeholdContractAuctionMapper().deleteActiveAuctionByRegion(worldGuardRegionId, worldId);
             wrapper.session().commit();
-            return new CancelAuctionResult(deleted, bidderIds);
+            return new CancelAuctionResult(deleted, bidders);
         }
     }
 
@@ -428,7 +439,9 @@ public class RealtyBackendImpl implements RealtyBackend {
                                          double bidAmount,
                                          boolean bypassConflict) {
         UUID bidderId = bidder.requirePlayer();
+        Party bidderParty = Party.personal(bidderId);
         bidAmount = Money.cents(bidAmount);
+        int bidderPartyId = partyIdCreatingIfAbsent(bidderParty);
         try (SqlSessionWrapper wrapper = database.openSession()) {
             FreeholdContractAuctionMapper auctionMapper = wrapper.freeholdContractAuctionMapper();
             FreeholdContractBidMapper bidMapper = wrapper.freeholdContractBidMapper();
@@ -455,7 +468,7 @@ public class RealtyBackendImpl implements RealtyBackend {
             }
             FreeholdContractEntity freehold = wrapper.freeholdContractMapper().selectByRegion(worldGuardRegionId, worldId);
             if (freehold != null && (conflictsWithAuthority(freehold.authority(), bidder, bypassConflict)
-                    || bidderId.equals(freehold.titleHolderId())
+                    || bidderParty.equals(freehold.titleHolderParty())
                     || bidderId.equals(auction.auctioneerId()))) {
                 return new BidResult.IsOwner();
             }
@@ -463,21 +476,23 @@ public class RealtyBackendImpl implements RealtyBackend {
                 return new BidResult.BidTooLowMinimum(auction.minBid());
             }
             if (highestBid != null) {
-                if (highestBid.bidderId().equals(bidderId)) {
+                if (highestBid.bidder().equals(bidderParty)) {
                     return new BidResult.AlreadyHighestBidder();
                 }
                 if (bidAmount < highestBid.bidAmount() + auction.minStep()) {
                     return new BidResult.BidTooLowCurrent(highestBid.bidAmount());
                 }
             }
-            UUID previousBidderId = highestBid != null ? highestBid.bidderId() : null;
+            Placed previousBidder = highestBid != null
+                    ? new Placed(highestBid.bidder(), highestBid.placedBy()) : null;
             int inserted = bidMapper.performContractBid(new FreeholdContractBid(
-                    auction.freeholdContractAuctionId(), bidderId, bidAmount, LocalDateTime.now()));
+                    auction.freeholdContractAuctionId(), bidderParty, bidderId, bidAmount, LocalDateTime.now()),
+                    bidderPartyId);
             if (inserted == 0) {
                 // Re-fetch highest bid in case it was inserted concurrently
                 FreeholdContractBid current = bidMapper.selectHighestBid(worldGuardRegionId, worldId);
                 if (current != null) {
-                    if (current.bidderId().equals(bidderId)) {
+                    if (current.bidder().equals(bidderParty)) {
                         return new BidResult.AlreadyHighestBidder();
                     }
                     if (bidAmount < current.bidAmount() + auction.minStep()) {
@@ -487,7 +502,7 @@ public class RealtyBackendImpl implements RealtyBackend {
                 return new BidResult.BidTooLowMinimum(auction.minBid());
             }
             wrapper.session().commit();
-            return new BidResult.Success(previousBidderId);
+            return new BidResult.Success(previousBidder);
         }
     }
 
@@ -556,7 +571,7 @@ public class RealtyBackendImpl implements RealtyBackend {
      * Freehold counterpart of {@link #diagnoseLeaseholdRefusal}; there is no tenancy to check.
      *
      * @param holderConditionApplied whether the write required a title holder at all
-     * @param expectedTitleHolderId  the title holder the write required; {@code null} means none
+     * @param expectedTitleHolderPartyId the title holder the write required; {@code null} means none
      * @param expectedAuthorityPartyId the authority's party id that the write required, or
      *                               {@code null} when it had no authority condition
      */
@@ -564,13 +579,13 @@ public class RealtyBackendImpl implements RealtyBackend {
                                                          @NotNull String worldGuardRegionId,
                                                          @NotNull UUID worldId,
                                                          boolean holderConditionApplied,
-                                                         @Nullable UUID expectedTitleHolderId,
+                                                         @Nullable Integer expectedTitleHolderPartyId,
                                                          @Nullable Integer expectedAuthorityPartyId) {
         endRead(wrapper);
         FreeholdContractEntity current = wrapper.freeholdContractMapper()
                 .selectByRegion(worldGuardRegionId, worldId);
         if (current != null && holderConditionApplied
-                && !Objects.equals(expectedTitleHolderId, current.titleHolderId())) {
+                && !Objects.equals(expectedTitleHolderPartyId, titleHolderPartyId(wrapper, current))) {
             return WriteRefusal.HOLDER_DIFFERS;
         }
         if (current != null && expectedAuthorityPartyId != null
@@ -582,8 +597,7 @@ public class RealtyBackendImpl implements RealtyBackend {
 
     /** Who acts for a freehold: its title holder, or its authority while it has none. */
     private static @NotNull Party freeholdHolder(@NotNull FreeholdContractEntity freehold) {
-        UUID titleHolderId = freehold.titleHolderId();
-        return titleHolderId != null ? Party.personal(titleHolderId) : freehold.authority();
+        return freehold.titleHolder().orElse(freehold.authority());
     }
 
     /**
@@ -595,7 +609,7 @@ public class RealtyBackendImpl implements RealtyBackend {
     private static @Nullable Integer requiredAuthorityPartyId(@NotNull ActorContext ctx,
                                                               @NotNull FreeholdContractEntity freehold,
                                                               int authorityPartyId) {
-        return !ctx.bypass() && freehold.titleHolderId() == null ? authorityPartyId : null;
+        return !ctx.bypass() && freehold.titleHolderParty() == null ? authorityPartyId : null;
     }
 
     // --- Set Price ---
@@ -624,14 +638,15 @@ public class RealtyBackendImpl implements RealtyBackend {
                     return new SetPriceResult.BidPaymentInProgress();
                 }
                 int authorityPartyId = namedPartyId(wrapper, freehold.authority());
+                Integer titleHolderPartyId = titleHolderPartyId(wrapper, freehold);
                 boolean guardTitleHolder = !ctx.bypass();
                 Integer requiredAuthorityPartyId = requiredAuthorityPartyId(ctx, freehold, authorityPartyId);
                 endRead(wrapper);
                 int updated = freeholdMapper.updatePriceByRegion(worldGuardRegionId, worldId, price,
-                        guardTitleHolder, freehold.titleHolderId(), requiredAuthorityPartyId);
+                        guardTitleHolder, titleHolderPartyId, requiredAuthorityPartyId);
                 if (updated == 0) {
                     if (diagnoseFreeholdRefusal(wrapper, worldGuardRegionId, worldId,
-                            guardTitleHolder, freehold.titleHolderId(),
+                            guardTitleHolder, titleHolderPartyId,
                             requiredAuthorityPartyId) == WriteRefusal.HOLDER_DIFFERS) {
                         return new SetPriceResult.NotAuthorized();
                     }
@@ -639,7 +654,7 @@ public class RealtyBackendImpl implements RealtyBackend {
                 }
                 wrapper.freeholdHistoryMapper().insert(worldGuardRegionId, worldId,
                         HistoryEventType.SET_PRICE.name(),
-                        freehold.titleHolderId(), authorityPartyId, price);
+                        titleHolderPartyId, authorityPartyId, price);
                 wrapper.session().commit();
                 return new SetPriceResult.Success();
             }
@@ -698,14 +713,15 @@ public class RealtyBackendImpl implements RealtyBackend {
                 return new UnsetPriceResult.BidPaymentInProgress();
             }
             int authorityPartyId = namedPartyId(wrapper, freehold.authority());
+            Integer titleHolderPartyId = titleHolderPartyId(wrapper, freehold);
             boolean guardTitleHolder = !ctx.bypass();
             Integer requiredAuthorityPartyId = requiredAuthorityPartyId(ctx, freehold, authorityPartyId);
             endRead(wrapper);
             int updated = freeholdMapper.updatePriceByRegion(worldGuardRegionId, worldId, null,
-                    guardTitleHolder, freehold.titleHolderId(), requiredAuthorityPartyId);
+                    guardTitleHolder, titleHolderPartyId, requiredAuthorityPartyId);
             if (updated == 0) {
                 if (diagnoseFreeholdRefusal(wrapper, worldGuardRegionId, worldId,
-                        guardTitleHolder, freehold.titleHolderId(),
+                        guardTitleHolder, titleHolderPartyId,
                         requiredAuthorityPartyId) == WriteRefusal.HOLDER_DIFFERS) {
                     return new UnsetPriceResult.NotAuthorized();
                 }
@@ -714,7 +730,7 @@ public class RealtyBackendImpl implements RealtyBackend {
             double previousPrice = freehold.price() != null ? freehold.price() : 0;
             wrapper.freeholdHistoryMapper().insert(worldGuardRegionId, worldId,
                     HistoryEventType.UNSET_PRICE.name(),
-                    freehold.titleHolderId(), authorityPartyId, previousPrice);
+                    titleHolderPartyId, authorityPartyId, previousPrice);
             wrapper.session().commit();
             return new UnsetPriceResult.Success();
         }
@@ -893,8 +909,9 @@ public class RealtyBackendImpl implements RealtyBackend {
     @Override
     public @NotNull SetTitleHolderResult setTitleHolder(@NotNull String worldGuardRegionId,
                                                          @NotNull UUID worldId,
-                                                         @Nullable UUID titleHolderId,
+                                                         @Nullable Party titleHolder,
                                                          @NotNull ActorContext ctx) {
+        Integer newPartyId = titleHolder == null ? null : partyIdCreatingIfAbsent(titleHolder);
         try (SqlSessionWrapper wrapper = database.openSession()) {
             FreeholdContractMapper freeholdMapper = wrapper.freeholdContractMapper();
             FreeholdContractEntity freehold = freeholdMapper.selectByRegion(worldGuardRegionId, worldId);
@@ -904,39 +921,40 @@ public class RealtyBackendImpl implements RealtyBackend {
             if (!ctx.mayManage(freeholdHolder(freehold))) {
                 return new SetTitleHolderResult.NotAuthorized();
             }
-            UUID previousTitleHolder = freehold.titleHolderId();
-            if (Objects.equals(titleHolderId, previousTitleHolder)) {
+            Party previousTitleHolder = freehold.titleHolderParty();
+            if (Objects.equals(titleHolder, previousTitleHolder)) {
                 return new SetTitleHolderResult.NoChange();
             }
             if (saleInPayment(wrapper, worldGuardRegionId, worldId)) {
                 return new SetTitleHolderResult.SaleInPayment();
             }
             int authorityPartyId = namedPartyId(wrapper, freehold.authority());
+            Integer titleHolderPartyId = titleHolderPartyId(wrapper, freehold);
             boolean guardTitleHolder = !ctx.bypass();
             Integer requiredAuthorityPartyId = requiredAuthorityPartyId(ctx, freehold, authorityPartyId);
             endRead(wrapper);
-            int updated = freeholdMapper.updateTitleHolderByRegion(worldGuardRegionId, worldId, titleHolderId,
-                    guardTitleHolder, previousTitleHolder, requiredAuthorityPartyId);
+            int updated = freeholdMapper.updateTitleHolderByRegion(worldGuardRegionId, worldId, newPartyId,
+                    guardTitleHolder, titleHolderPartyId, requiredAuthorityPartyId);
             if (updated == 0) {
                 if (diagnoseFreeholdRefusal(wrapper, worldGuardRegionId, worldId,
-                        guardTitleHolder, previousTitleHolder,
+                        guardTitleHolder, titleHolderPartyId,
                         requiredAuthorityPartyId) == WriteRefusal.HOLDER_DIFFERS) {
                     return new SetTitleHolderResult.NotAuthorized();
                 }
                 return new SetTitleHolderResult.UpdateFailed();
             }
             double historyPrice = freehold.price() != null ? freehold.price() : 0;
-            if (titleHolderId != null) {
+            if (newPartyId != null) {
                 wrapper.freeholdHistoryMapper().insert(worldGuardRegionId, worldId,
                         HistoryEventType.SET_TITLEHOLDER.name(),
-                        titleHolderId, authorityPartyId, historyPrice);
+                        newPartyId, authorityPartyId, historyPrice);
             } else {
                 wrapper.freeholdHistoryMapper().insert(worldGuardRegionId, worldId,
                         HistoryEventType.UNSET_TITLEHOLDER.name(),
-                        previousTitleHolder, authorityPartyId, historyPrice);
+                        titleHolderPartyId, authorityPartyId, historyPrice);
             }
             onTitleChanged(wrapper, requireRealtyRegionId(wrapper, worldGuardRegionId, worldId),
-                    previousTitleHolder, titleHolderId);
+                    Party.playerUuidOf(previousTitleHolder).orElse(null), Party.playerUuidOf(titleHolder).orElse(null));
             wrapper.session().commit();
             return new SetTitleHolderResult.Success(previousTitleHolder);
         }
@@ -957,38 +975,39 @@ public class RealtyBackendImpl implements RealtyBackend {
     @Override
     public @NotNull SetTitleHolderResult transferTitleHolder(@NotNull String worldGuardRegionId,
                                                               @NotNull UUID worldId,
-                                                              @Nullable UUID titleHolderId) {
+                                                              @Nullable Party titleHolder) {
+        Integer newPartyId = titleHolder == null ? null : partyIdCreatingIfAbsent(titleHolder);
         try (SqlSessionWrapper wrapper = database.openSession()) {
             FreeholdContractMapper freeholdMapper = wrapper.freeholdContractMapper();
             FreeholdContractEntity freehold = freeholdMapper.selectByRegionForUpdate(worldGuardRegionId, worldId);
             if (freehold == null) {
                 return new SetTitleHolderResult.NoFreeholdContract();
             }
-            UUID previousTitleHolder = freehold.titleHolderId();
-            if (titleHolderId != null && titleHolderId.equals(previousTitleHolder)) {
+            Party previousTitleHolder = freehold.titleHolderParty();
+            if (titleHolder != null && titleHolder.equals(previousTitleHolder)) {
                 return new SetTitleHolderResult.NoChange();
             }
             if (saleInPayment(wrapper, worldGuardRegionId, worldId)) {
                 return new SetTitleHolderResult.SaleInPayment();
             }
-            int updated = freeholdMapper.updateTitleHolderByRegion(worldGuardRegionId, worldId, titleHolderId,
+            int updated = freeholdMapper.updateTitleHolderByRegion(worldGuardRegionId, worldId, newPartyId,
                     false, null, null);
             if (updated == 0) {
                 return new SetTitleHolderResult.UpdateFailed();
             }
             freeholdMapper.updatePriceByRegion(worldGuardRegionId, worldId, null, false, null, null);
             double historyPrice = freehold.price() != null ? freehold.price() : 0;
-            if (titleHolderId != null) {
+            if (newPartyId != null) {
                 wrapper.freeholdHistoryMapper().insert(worldGuardRegionId, worldId,
                         HistoryEventType.SET_TITLEHOLDER.name(),
-                        titleHolderId, namedPartyId(wrapper, freehold.authority()), historyPrice);
+                        newPartyId, namedPartyId(wrapper, freehold.authority()), historyPrice);
             } else {
                 wrapper.freeholdHistoryMapper().insert(worldGuardRegionId, worldId,
                         HistoryEventType.UNSET_TITLEHOLDER.name(),
-                        previousTitleHolder, namedPartyId(wrapper, freehold.authority()), historyPrice);
+                        titleHolderPartyId(wrapper, freehold), namedPartyId(wrapper, freehold.authority()), historyPrice);
             }
             onTitleChanged(wrapper, requireRealtyRegionId(wrapper, worldGuardRegionId, worldId),
-                    previousTitleHolder, titleHolderId);
+                    Party.playerUuidOf(previousTitleHolder).orElse(null), Party.playerUuidOf(titleHolder).orElse(null));
             wrapper.session().commit();
             return new SetTitleHolderResult.Success(previousTitleHolder);
         }
@@ -1075,7 +1094,8 @@ public class RealtyBackendImpl implements RealtyBackend {
                                           @NotNull UUID worldId,
                                           @NotNull ActorContext buyer,
                                           boolean bypassConflict) {
-        UUID buyerId = buyer.requirePlayer();
+        Party buyerParty = Party.personal(buyer.requirePlayer());
+        int buyerPartyId = partyIdCreatingIfAbsent(buyerParty);
         try (SqlSessionWrapper wrapper = database.openSession()) {
             FreeholdContractMapper freeholdMapper = wrapper.freeholdContractMapper();
             // Lock the freehold row first (per-region serialization point), as every
@@ -1091,7 +1111,7 @@ public class RealtyBackendImpl implements RealtyBackend {
             if (conflictsWithAuthority(freehold.authority(), buyer, bypassConflict)) {
                 return new BuyResult.IsAuthority();
             }
-            if (buyerId.equals(freehold.titleHolderId())) {
+            if (buyerParty.equals(freehold.titleHolderParty())) {
                 return new BuyResult.IsTitleHolder();
             }
             // Somebody is part-way through paying for this region. It has an asking price
@@ -1102,13 +1122,13 @@ public class RealtyBackendImpl implements RealtyBackend {
                 return new BuyResult.NotForFreehold();
             }
             Party authority = freehold.authority();
-            UUID titleHolderId = freehold.titleHolderId();
+            Party titleHolder = freehold.titleHolderParty();
             // Before the title passes, so the buyer's plot count does not include this region. No
             // agent runs a buy, so no agent fee applies. Nothing is saved until recordBuyFees.
             FeeQuote fees = feeResolver.resolve(wrapper, requireRegion(wrapper, worldGuardRegionId, worldId),
-                    freehold, buyerId, freehold.price(), null);
+                    freehold, buyerParty, freehold.price(), null);
             // Atomic: WHERE price IS NOT NULL prevents concurrent buys
-            int updated = freeholdMapper.atomicBuy(worldGuardRegionId, worldId, buyerId);
+            int updated = freeholdMapper.atomicBuy(worldGuardRegionId, worldId, buyerPartyId);
             if (updated == 0) {
                 return new BuyResult.UpdateFailed();
             }
@@ -1119,7 +1139,8 @@ public class RealtyBackendImpl implements RealtyBackend {
             List<FreeholdContractOfferEntity> offers =
                     wrapper.freeholdContractOfferMapper().selectByRegion(worldGuardRegionId, worldId);
             List<WithdrawnOffer> withdrawn = offers == null ? List.of() : offers.stream()
-                    .map(offer -> new WithdrawnOffer(offer.offererId(), offer.offerPrice(), offer.offerTime()))
+                    .map(offer -> new WithdrawnOffer(offer.offerer(), offer.placedBy(), offer.offerPrice(),
+                            offer.offerTime()))
                     .toList();
             List<UUID> auctioneers = List.copyOf(wrapper.freeholdContractSanctionedAuctioneerMapper()
                     .selectByRegion(worldGuardRegionId, worldId));
@@ -1129,10 +1150,10 @@ public class RealtyBackendImpl implements RealtyBackend {
             // that fails must leave the seller's fees standing. The fee clean-up for a buy runs
             // once its money has moved.
             int historyId = wrapper.freeholdHistoryMapper().insertReturningId(worldGuardRegionId, worldId,
-                    HistoryEventType.BUY.name(), buyerId,
+                    HistoryEventType.BUY.name(), buyerPartyId,
                     namedPartyId(wrapper, authority), freehold.price());
             wrapper.session().commit();
-            return new BuyResult.Success(freehold.price(), authority, titleHolderId,
+            return new BuyResult.Success(freehold.price(), authority, titleHolder,
                     new BuyUndo(historyId, withdrawn, auctioneers), fees);
         }
     }
@@ -1140,7 +1161,7 @@ public class RealtyBackendImpl implements RealtyBackend {
     @Override
     public void rollbackBuy(@NotNull String worldGuardRegionId,
                              @NotNull UUID worldId,
-                             @NotNull UUID buyerId,
+                             @NotNull Party buyer,
                              @NotNull BuyResult.Success reserved) {
         try (SqlSessionWrapper wrapper = database.openSession()) {
             FreeholdContractMapper freeholdMapper = wrapper.freeholdContractMapper();
@@ -1148,12 +1169,14 @@ public class RealtyBackendImpl implements RealtyBackend {
             // Only a reservation that still stands. See the interface. The title and the
             // price go back first and cannot be held up by what follows: an offer or an
             // auctioneer that is already there again is left as it is.
-            if (freehold != null && buyerId.equals(freehold.titleHolderId())) {
+            if (freehold != null && buyer.equals(freehold.titleHolderParty())) {
                 freeholdMapper.updateFreeholdByRegion(worldGuardRegionId, worldId,
-                        reserved.price(), reserved.titleHolderId());
+                        reserved.price(),
+                        reserved.titleHolder() == null ? null : namedPartyId(wrapper, reserved.titleHolder()));
                 for (WithdrawnOffer offer : reserved.undo().offers()) {
                     wrapper.freeholdContractOfferMapper().restoreOffer(worldGuardRegionId, worldId,
-                            offer.offererId(), offer.offerPrice(), offer.offerTime());
+                            namedPartyId(wrapper, offer.offerer()), offer.placedBy(), offer.offerPrice(),
+                            offer.offerTime());
                 }
                 for (UUID auctioneer : reserved.undo().auctioneers()) {
                     wrapper.freeholdContractSanctionedAuctioneerMapper()
@@ -1171,18 +1194,20 @@ public class RealtyBackendImpl implements RealtyBackend {
     @Override
     public void recordBuyFees(@NotNull String worldGuardRegionId,
                               @NotNull UUID worldId,
-                              @NotNull UUID buyerId,
+                              @NotNull Party buyer,
+                              @NotNull UUID placedBy,
                               @NotNull Party seller,
                               @NotNull FeeQuote quote) {
         try (SqlSessionWrapper wrapper = database.openSession()) {
             wrapper.freeholdContractMapper().selectByRegionForUpdate(worldGuardRegionId, worldId);
             Integer realtyRegionId = realtyRegionIdOf(wrapper, worldGuardRegionId, worldId);
             feeResolver.recordPaidFees(wrapper, SALE_BUY, realtyRegionId, worldGuardRegionId, worldId,
-                    buyerId, seller, quote);
+                    buyer, placedBy, seller, quote);
             // The clean-up executeBuy leaves undone, because rollbackBuy cannot put deleted fees back.
             if (realtyRegionId != null) {
                 deleteAgentFees(wrapper, realtyRegionId);
-                onTitleChanged(wrapper, realtyRegionId, Party.playerUuidOf(seller).orElse(null), buyerId);
+                onTitleChanged(wrapper, realtyRegionId, Party.playerUuidOf(seller).orElse(null),
+                        Party.playerUuidOf(buyer).orElse(null));
             }
             // Forced: the fee lines are INSERT ... RETURNING statements mapped as selects, and
             // MyBatis does not commit a session it believes only read.
@@ -1193,7 +1218,7 @@ public class RealtyBackendImpl implements RealtyBackend {
     @Override
     public @NotNull FeeQuote previewFees(@NotNull String worldGuardRegionId,
                                          @NotNull UUID worldId,
-                                         @NotNull UUID buyerId,
+                                         @NotNull Party buyer,
                                          double price) {
         try (SqlSessionWrapper wrapper = database.openSession()) {
             FreeholdContractEntity freehold = wrapper.freeholdContractMapper()
@@ -1206,7 +1231,7 @@ public class RealtyBackendImpl implements RealtyBackend {
             FreeholdContractAuctionEntity auction = wrapper.freeholdContractAuctionMapper()
                     .selectActiveByRegion(worldGuardRegionId, worldId);
             return feeResolver.resolve(wrapper, requireRegion(wrapper, worldGuardRegionId, worldId),
-                    freehold, buyerId, price, auction != null ? auction.auctioneerId() : null);
+                    freehold, buyer, price, auction != null ? auction.auctioneerId() : null);
         }
     }
 
@@ -1217,8 +1242,9 @@ public class RealtyBackendImpl implements RealtyBackend {
                               @NotNull UUID worldId,
                               @Nullable Double price,
                               @NotNull Party authority,
-                              @Nullable UUID titleHolder) {
+                              @Nullable Party titleHolder) {
         int authorityPartyId = partyIdCreatingIfAbsent(authority);
+        Integer titleHolderPartyId = titleHolder == null ? null : partyIdCreatingIfAbsent(titleHolder);
         try (SqlSessionWrapper wrapper = database.openSession();
              SqlSession session = wrapper.session()) {
             RealtyRegionMapper regionMapper = wrapper.realtyRegionMapper();
@@ -1231,7 +1257,7 @@ public class RealtyBackendImpl implements RealtyBackend {
             }
             int regionId = regionMapper.registerWorldGuardRegion(worldGuardRegionId, worldId);
             int freeholdContractId = wrapper.freeholdContractMapper().insertFreehold(regionId, price,
-                    authorityPartyId, titleHolder);
+                    authorityPartyId, titleHolderPartyId);
             wrapper.contractMapper().insert(new ContractEntity(freeholdContractId, "freehold", regionId));
             session.commit();
             return true;
@@ -1812,10 +1838,11 @@ public class RealtyBackendImpl implements RealtyBackend {
             if (bidPayment != null) {
                 wrapper.saleFeeMapper().deleteUnpaidBySale(SALE_BID, bidPayment.bidId());
                 if (!bidPayment.oldRules() && bidPayment.currentPayment() > 0) {
-                    wrapper.pendingRefundMapper().insert(bidPayment.bidderId(), bidPayment.currentPayment(),
+                    wrapper.pendingRefundMapper().insert(namedPartyId(wrapper, bidPayment.bidder()), bidPayment.placedBy(),
+                            bidPayment.currentPayment(),
                             worldGuardRegionId, worldId, REFUND_REGION_DELETED);
                 }
-                warnPendingDropped(worldGuardRegionId, bidPayment.bidderId(), bidPayment.pendingPayment(),
+                warnPendingDropped(worldGuardRegionId, bidPayment.bidder(), bidPayment.pendingPayment(),
                         bidPayment.oldRules(), "the region was deleted");
             }
             FreeholdContractOfferPaymentEntity offerPayment = wrapper.freeholdContractOfferPaymentMapper()
@@ -1823,10 +1850,11 @@ public class RealtyBackendImpl implements RealtyBackend {
             if (offerPayment != null) {
                 wrapper.saleFeeMapper().deleteUnpaidBySale(SALE_OFFER, offerPayment.offerId());
                 if (!offerPayment.oldRules() && offerPayment.currentPayment() > 0) {
-                    wrapper.pendingRefundMapper().insert(offerPayment.offererId(), offerPayment.currentPayment(),
+                    wrapper.pendingRefundMapper().insert(namedPartyId(wrapper, offerPayment.offerer()), offerPayment.placedBy(),
+                            offerPayment.currentPayment(),
                             worldGuardRegionId, worldId, REFUND_REGION_DELETED);
                 }
-                warnPendingDropped(worldGuardRegionId, offerPayment.offererId(), offerPayment.pendingPayment(),
+                warnPendingDropped(worldGuardRegionId, offerPayment.offerer(), offerPayment.pendingPayment(),
                         offerPayment.oldRules(), "the region was deleted");
             }
             int deleted = wrapper.realtyRegionMapper().deleteByWorldGuardRegion(worldGuardRegionId, worldId);
@@ -2180,7 +2208,7 @@ public class RealtyBackendImpl implements RealtyBackend {
         try (SqlSessionWrapper wrapper = database.openSession()) {
             FreeholdContractEntity freehold = wrapper.freeholdContractMapper().selectByRegion(worldGuardRegionId, worldId);
             if (freehold != null) {
-                return freehold.titleHolderId() != null ? RegionState.SOLD : RegionState.FOR_SALE;
+                return freehold.titleHolderParty() != null ? RegionState.SOLD : RegionState.FOR_SALE;
             }
             LeaseholdContractEntity lease = wrapper.leaseholdContractMapper().selectByRegion(worldGuardRegionId, worldId);
             if (lease != null) {
@@ -2219,8 +2247,8 @@ public class RealtyBackendImpl implements RealtyBackend {
 
         FreeholdContractEntity freehold = wrapper.freeholdContractMapper().selectByRegion(worldGuardRegionId, worldId);
         if (freehold != null) {
-            String titleHolder = freehold.titleHolderId() != null
-                    ? partyNameResolver.apply(Party.personal(freehold.titleHolderId())).join() : "";
+            String titleHolder = freehold.titleHolderParty() != null
+                    ? partyNameResolver.apply(freehold.titleHolderParty()).join() : "";
             placeholders.put("title_holder", titleHolder);
             placeholders.put("titleholder", titleHolder);
             placeholders.put("authority", partyNameResolver.apply(freehold.authority()).join());
@@ -2268,7 +2296,7 @@ public class RealtyBackendImpl implements RealtyBackend {
                         .selectByRegion(region.worldGuardRegionId(), region.worldId());
                 if (freehold != null) {
                     result.add(new RegionWithState(region,
-                            freehold.titleHolderId() != null ? RegionState.SOLD : RegionState.FOR_SALE,
+                            freehold.titleHolderParty() != null ? RegionState.SOLD : RegionState.FOR_SALE,
                             placeholders));
                     continue;
                 }
@@ -2305,7 +2333,7 @@ public class RealtyBackendImpl implements RealtyBackend {
                     .selectByRegion(worldGuardRegionId, worldId);
             if (freehold != null) {
                 return new RegionWithState(region,
-                        freehold.titleHolderId() != null ? RegionState.SOLD : RegionState.FOR_SALE,
+                        freehold.titleHolderParty() != null ? RegionState.SOLD : RegionState.FOR_SALE,
                         placeholders);
             }
             LeaseholdContractEntity lease = wrapper.leaseholdContractMapper()
@@ -2348,14 +2376,13 @@ public class RealtyBackendImpl implements RealtyBackend {
 
     @Override
     public @NotNull ListResult listRegions(@NotNull Party target, int limit, int offset) {
-        // Only a player holds a title or rents in this version, so for any other party those two
-        // categories are empty and only the regions it is the authority or the landlord of are listed.
+        // Only a player rents, so for any other party that category is empty.
         UUID playerId = target instanceof Party.Personal personal ? personal.playerUuid() : null;
         try (SqlSessionWrapper wrapper = database.openSession()) {
             RealtyRegionMapper regionMapper = wrapper.realtyRegionMapper();
             // A party with no row names no contract; looking it up must not create the row.
             Integer partyId = wrapper.partyMapper().findId(target);
-            int ownedCount = playerId == null ? 0 : regionMapper.countRegionsByTitleHolder(playerId);
+            int ownedCount = partyId == null ? 0 : regionMapper.countRegionsByTitleHolder(partyId);
             int authorityCount = partyId == null ? 0 : regionMapper.countRegionsByAuthority(partyId);
             int landlordCount = partyId == null ? 0 : regionMapper.countRegionsByLandlord(partyId);
             int rentedCount = playerId == null ? 0 : regionMapper.countRegionsByTenant(playerId);
@@ -2365,8 +2392,8 @@ public class RealtyBackendImpl implements RealtyBackend {
             int remaining = limit;
             int catOffset = offset;
 
-            List<RealtyRegionEntity> owned = remaining > 0 && playerId != null
-                    ? regionMapper.selectRegionsByTitleHolder(playerId, remaining, catOffset)
+            List<RealtyRegionEntity> owned = remaining > 0 && partyId != null
+                    ? regionMapper.selectRegionsByTitleHolder(partyId, remaining, catOffset)
                     : List.of();
             remaining -= owned.size();
             catOffset = Math.max(0, catOffset - ownedCount);
@@ -2394,14 +2421,14 @@ public class RealtyBackendImpl implements RealtyBackend {
 
     @Override
     public @NotNull SingleCategoryResult listOwnedRegions(@NotNull Party target, int limit, int offset) {
-        if (!(target instanceof Party.Personal personal)) {
-            // Only a player holds a title in stage 1.
-            return new SingleCategoryResult(0, List.of());
-        }
         try (SqlSessionWrapper wrapper = database.openSession()) {
+            Integer partyId = wrapper.partyMapper().findId(target);
+            if (partyId == null) {
+                return new SingleCategoryResult(0, List.of());
+            }
             RealtyRegionMapper mapper = wrapper.realtyRegionMapper();
-            int count = mapper.countRegionsByTitleHolder(personal.playerUuid());
-            List<RealtyRegionEntity> regions = mapper.selectRegionsByTitleHolder(personal.playerUuid(), limit, offset);
+            int count = mapper.countRegionsByTitleHolder(partyId);
+            List<RealtyRegionEntity> regions = mapper.selectRegionsByTitleHolder(partyId, limit, offset);
             return new SingleCategoryResult(count, regions);
         }
     }
@@ -2453,7 +2480,8 @@ public class RealtyBackendImpl implements RealtyBackend {
     @Override
     public @NotNull List<OutboundOfferView> listOutboundOffers(@NotNull UUID offererId) {
         try (SqlSessionWrapper wrapper = database.openSession()) {
-            return wrapper.freeholdContractOfferMapper().selectAllByOfferer(offererId);
+            Integer partyId = wrapper.partyMapper().findId(Party.personal(offererId));
+            return partyId == null ? List.of() : wrapper.freeholdContractOfferMapper().selectAllByOfferer(partyId);
         }
     }
 
@@ -2462,7 +2490,8 @@ public class RealtyBackendImpl implements RealtyBackend {
     @Override
     public @NotNull List<InboundOfferView> listInboundOffers(@NotNull UUID titleHolderId) {
         try (SqlSessionWrapper wrapper = database.openSession()) {
-            return wrapper.freeholdContractOfferMapper().selectAllByTitleHolder(titleHolderId);
+            Integer partyId = wrapper.partyMapper().findId(Party.personal(titleHolderId));
+            return partyId == null ? List.of() : wrapper.freeholdContractOfferMapper().selectAllByTitleHolder(partyId);
         }
     }
 
@@ -2477,16 +2506,18 @@ public class RealtyBackendImpl implements RealtyBackend {
             // Lock the freehold row (per-region serialization point) so the offer-exists and
             // accepted-payment checks cannot race a concurrent accept before the delete.
             FreeholdContractEntity freehold = wrapper.freeholdContractMapper().selectByRegionForUpdate(worldGuardRegionId, worldId);
-            if (freehold == null
-                    || !wrapper.freeholdContractOfferMapper().existsByOfferer(worldGuardRegionId, worldId, offererId)) {
+            // After the lock: a read before it would fix the snapshot the checks below read from.
+            Integer offererPartyId = wrapper.partyMapper().findId(Party.personal(offererId));
+            if (freehold == null || offererPartyId == null
+                    || !wrapper.freeholdContractOfferMapper().existsByOfferer(worldGuardRegionId, worldId, offererPartyId)) {
                 return new WithdrawOfferResult.NoOffer();
             }
             if (wrapper.freeholdContractOfferPaymentMapper().existsByRegion(worldGuardRegionId, worldId)) {
                 return new WithdrawOfferResult.OfferAccepted();
             }
-            wrapper.freeholdContractOfferMapper().deleteOfferByOfferer(worldGuardRegionId, worldId, offererId);
+            wrapper.freeholdContractOfferMapper().deleteOfferByOfferer(worldGuardRegionId, worldId, offererPartyId);
             wrapper.session().commit();
-            return new WithdrawOfferResult.Success(freehold.titleHolderId());
+            return new WithdrawOfferResult.Success(freehold.titleHolderParty());
         }
     }
 
@@ -2497,7 +2528,7 @@ public class RealtyBackendImpl implements RealtyBackend {
     public @NotNull RejectOfferResult rejectOffer(@NotNull String worldGuardRegionId,
                                                       @NotNull UUID worldId,
                                                       @NotNull ActorContext ctx,
-                                                      @NotNull UUID offererId) {
+                                                      @NotNull Party offerer) {
         try (SqlSessionWrapper wrapper = database.openSession()) {
             // Lock the freehold row (per-region serialization point) so the offer's
             // existence and accepted-payment checks cannot race a concurrent accept/pay.
@@ -2509,15 +2540,18 @@ public class RealtyBackendImpl implements RealtyBackend {
                 return new RejectOfferResult.NotSanctioned();
             }
             FreeholdContractOfferMapper offerMapper = wrapper.freeholdContractOfferMapper();
-            if (!offerMapper.existsByOfferer(worldGuardRegionId, worldId, offererId)) {
+            Integer offererPartyId = wrapper.partyMapper().findId(offerer);
+            FreeholdContractOfferEntity offer = offererPartyId == null ? null
+                    : offerMapper.selectByOfferer(worldGuardRegionId, worldId, offererPartyId);
+            if (offer == null) {
                 return new RejectOfferResult.NoOffer();
             }
             if (wrapper.freeholdContractOfferPaymentMapper().existsByRegion(worldGuardRegionId, worldId)) {
                 return new RejectOfferResult.OfferAccepted();
             }
-            offerMapper.deleteOfferByOfferer(worldGuardRegionId, worldId, offererId);
+            offerMapper.deleteOfferByOfferer(worldGuardRegionId, worldId, offererPartyId);
             wrapper.session().commit();
-            return new RejectOfferResult.Success(offererId);
+            return new RejectOfferResult.Success(new Placed(offer.offerer(), offer.placedBy()));
         }
     }
 
@@ -2544,12 +2578,12 @@ public class RealtyBackendImpl implements RealtyBackend {
             }
             FreeholdContractOfferMapper offerMapper = wrapper.freeholdContractOfferMapper();
             List<FreeholdContractOfferEntity> offers = offerMapper.selectByRegion(worldGuardRegionId, worldId);
-            List<UUID> offererIds = offers != null
-                    ? offers.stream().map(FreeholdContractOfferEntity::offererId).toList()
+            List<Placed> offerers = offers != null
+                    ? offers.stream().map(offer -> new Placed(offer.offerer(), offer.placedBy())).toList()
                     : List.of();
             offerMapper.deleteOffers(worldGuardRegionId, worldId);
             wrapper.session().commit();
-            return new RejectAllOffersResult.Success(offererIds);
+            return new RejectAllOffersResult.Success(offerers);
         }
     }
 
@@ -2563,6 +2597,8 @@ public class RealtyBackendImpl implements RealtyBackend {
                                            double price,
                                            boolean bypassConflict) {
         UUID offererId = offerer.requirePlayer();
+        Party offererParty = Party.personal(offererId);
+        int offererPartyId = partyIdCreatingIfAbsent(offererParty);
         price = Money.cents(price);
         try (SqlSessionWrapper wrapper = database.openSession()) {
             FreeholdContractMapper freeholdMapper = wrapper.freeholdContractMapper();
@@ -2583,18 +2619,18 @@ public class RealtyBackendImpl implements RealtyBackend {
                 return new OfferResult.AuctionExists();
             }
             if (conflictsWithAuthority(freehold.authority(), offerer, bypassConflict)
-                    || offererId.equals(freehold.titleHolderId())) {
+                    || offererParty.equals(freehold.titleHolderParty())) {
                 return new OfferResult.IsOwner();
             }
-            if (offerMapper.existsByOfferer(worldGuardRegionId, worldId, offererId)) {
+            if (offerMapper.existsByOfferer(worldGuardRegionId, worldId, offererPartyId)) {
                 return new OfferResult.AlreadyHasOffer();
             }
-            int inserted = offerMapper.insertOffer(worldGuardRegionId, worldId, offererId, price);
+            int inserted = offerMapper.insertOffer(worldGuardRegionId, worldId, offererPartyId, offererId, price);
             wrapper.session().commit();
             if (inserted == 0) {
                 return new OfferResult.InsertFailed();
             }
-            return new OfferResult.Success(freehold.titleHolderId());
+            return new OfferResult.Success(freehold.titleHolderParty());
         }
     }
 
@@ -2623,7 +2659,7 @@ public class RealtyBackendImpl implements RealtyBackend {
                     }
                 }
                 listings.add(new OfferListing(row.worldGuardRegionId(), row.worldId(), row.authority(),
-                        row.titleHolderId() == null ? null : Party.personal(row.titleHolderId()), row.price(),
+                        row.titleHolder(), row.price(),
                         offers, fees));
             }
             return listings;
@@ -2672,7 +2708,7 @@ public class RealtyBackendImpl implements RealtyBackend {
     public @NotNull AcceptOfferResult acceptOffer(@NotNull String worldGuardRegionId,
                                                    @NotNull UUID worldId,
                                                    @NotNull ActorContext ctx,
-                                                   @NotNull UUID offererId) {
+                                                   @NotNull Party offerer) {
         try (SqlSessionWrapper wrapper = database.openSession()) {
             FreeholdContractOfferMapper offerMapper = wrapper.freeholdContractOfferMapper();
             FreeholdContractOfferPaymentMapper paymentMapper = wrapper.freeholdContractOfferPaymentMapper();
@@ -2687,7 +2723,9 @@ public class RealtyBackendImpl implements RealtyBackend {
             if (!actsForFreehold(wrapper, freehold, worldGuardRegionId, worldId, ctx)) {
                 return new AcceptOfferResult.NotSanctioned();
             }
-            FreeholdContractOfferEntity offer = offerMapper.selectByOfferer(worldGuardRegionId, worldId, offererId);
+            Integer offererPartyId = wrapper.partyMapper().findId(offerer);
+            FreeholdContractOfferEntity offer = offererPartyId == null ? null
+                    : offerMapper.selectByOfferer(worldGuardRegionId, worldId, offererPartyId);
             if (offer == null) {
                 return new AcceptOfferResult.NoOffer();
             }
@@ -2702,17 +2740,19 @@ public class RealtyBackendImpl implements RealtyBackend {
             }
             // The fees lock now, with the agent fee of whoever accepted.
             RealtyRegionEntity region = requireRegion(wrapper, worldGuardRegionId, worldId);
-            FeeQuote fees = feeResolver.resolve(wrapper, region, freehold, offererId, offer.offerPrice(), ctx.player());
+            FeeQuote fees = feeResolver.resolve(wrapper, region, freehold, offerer, offer.offerPrice(), ctx.player());
             LocalDateTime paymentDeadline = LocalDateTime.now().plusSeconds(offerPaymentDurationSeconds.getAsLong());
-            int inserted = paymentMapper.insertPayment(worldGuardRegionId, worldId, offererId, offer.offerPrice(),
+            int inserted = paymentMapper.insertPayment(worldGuardRegionId, worldId, offererPartyId, offer.offerPrice(),
                     paymentDeadline, fees.buyerTotal(), ctx.player());
             if (inserted == 0) {
                 return new AcceptOfferResult.InsertFailed();
             }
-            feeResolver.lockFees(wrapper, SALE_OFFER, offer.offerId(), region, offererId, freeholdHolder(freehold), fees);
-            offerMapper.deleteOtherOffers(worldGuardRegionId, worldId, offererId);
+            feeResolver.lockFees(wrapper, SALE_OFFER, offer.offerId(), region, offerer, offer.placedBy(),
+                    freeholdHolder(freehold), fees);
+            offerMapper.deleteOtherOffers(worldGuardRegionId, worldId, offererPartyId);
             wrapper.session().commit();
-            return new AcceptOfferResult.Success(offer.offerPrice(), fees.buyerTotal(), paymentDeadline);
+            return new AcceptOfferResult.Success(offer.placedBy(), offer.offerPrice(), fees.buyerTotal(),
+                    paymentDeadline);
         }
     }
 
@@ -2783,7 +2823,7 @@ public class RealtyBackendImpl implements RealtyBackend {
             FreeholdContractEntity freehold = freeholdMapper.selectByRegionForUpdate(worldGuardRegionId, worldId);
             FreeholdContractOfferPaymentMapper paymentMapper = wrapper.freeholdContractOfferPaymentMapper();
             FreeholdContractOfferPaymentEntity payment = paymentMapper.selectByRegion(worldGuardRegionId, worldId);
-            if (payment == null || !payment.offererId().equals(offererId)) {
+            if (payment == null || !payment.offerer().equals(Party.personal(offererId))) {
                 return new PayOfferResult.NoPaymentRecord();
             }
             if (payment.pendingPayment() > 0) {
@@ -2806,7 +2846,7 @@ public class RealtyBackendImpl implements RealtyBackend {
                 return new PayOfferResult.NoPaymentRecord();
             }
             Party authority = freehold.authority();
-            UUID titleHolderId = freehold.titleHolderId();
+            Party titleHolder = freehold.titleHolderParty();
             // Record the payment only. Ownership transfer is DEFERRED to
             // finalizeOfferPurchase, which the paper layer calls ONLY after the
             // economy payment succeeds. Committing the transfer here (before the
@@ -2817,10 +2857,10 @@ public class RealtyBackendImpl implements RealtyBackend {
                         : SaleFeeResolver.lockedQuote(wrapper, SALE_OFFER, payment.offerId(),
                                 payment.offerPrice(), payment.totalDue());
                 wrapper.session().commit();
-                return new PayOfferResult.FullyPaid(authority, titleHolderId, fees, payment.oldRules(), payment.offerId());
+                return new PayOfferResult.FullyPaid(authority, titleHolder, fees, payment.oldRules(), payment.offerId());
             }
             wrapper.session().commit();
-            return new PayOfferResult.Success(newTotal, Money.minus(payment.totalDue(), newTotal), authority, titleHolderId,
+            return new PayOfferResult.Success(newTotal, Money.minus(payment.totalDue(), newTotal), authority, titleHolder,
                     payment.oldRules());
         }
     }
@@ -2828,7 +2868,7 @@ public class RealtyBackendImpl implements RealtyBackend {
     @Override
     public boolean finalizeOfferPurchase(@NotNull String worldGuardRegionId,
                                       @NotNull UUID worldId,
-                                      @NotNull UUID offererId) {
+                                      @NotNull Party offerer) {
         try (SqlSessionWrapper wrapper = database.openSession()) {
             // Lock the freehold row first (per-region serialization point) so finalisation
             // cannot interleave with a concurrent pay/reject/withdraw on the same region.
@@ -2838,12 +2878,13 @@ public class RealtyBackendImpl implements RealtyBackend {
             FreeholdContractOfferPaymentEntity payment = paymentMapper.selectByRegion(worldGuardRegionId, worldId);
             // Only finalize a real, fully-paid record for this offerer. Idempotent:
             // a second call (or one after rollback) finds nothing/under-paid and no-ops.
-            if (freehold == null || payment == null || !payment.offererId().equals(offererId)
+            if (freehold == null || payment == null || !payment.offerer().equals(offerer)
                     || payment.pendingPayment() > 0
                     || !Money.atLeast(payment.currentPayment(), payment.totalDue())) {
                 return false;
             }
-            freeholdMapper.updateFreeholdByRegion(worldGuardRegionId, worldId, payment.offerPrice(), offererId);
+            int offererPartyId = namedPartyId(wrapper, offerer);
+            freeholdMapper.updateFreeholdByRegion(worldGuardRegionId, worldId, payment.offerPrice(), offererPartyId);
             freeholdMapper.updatePriceByRegion(worldGuardRegionId, worldId, null, false, null, null);
             paymentMapper.deleteByRegion(worldGuardRegionId, worldId);
             wrapper.saleFeeMapper().markCompleted(SALE_OFFER, payment.offerId());
@@ -2851,9 +2892,10 @@ public class RealtyBackendImpl implements RealtyBackend {
             wrapper.freeholdContractSanctionedAuctioneerMapper().deleteAllByRegion(worldGuardRegionId, worldId);
             int realtyRegionId = requireRealtyRegionId(wrapper, worldGuardRegionId, worldId);
             deleteAgentFees(wrapper, realtyRegionId);
-            onTitleChanged(wrapper, realtyRegionId, freehold.titleHolderId(), offererId);
+            onTitleChanged(wrapper, realtyRegionId, freehold.titleHolderId(),
+                    Party.playerUuidOf(offerer).orElse(null));
             wrapper.freeholdHistoryMapper().insert(worldGuardRegionId, worldId, HistoryEventType.OFFER_BUY.name(),
-                    offererId, namedPartyId(wrapper, freehold.authority()), payment.offerPrice());
+                    offererPartyId, namedPartyId(wrapper, freehold.authority()), payment.offerPrice());
             wrapper.session().commit();
             return true;
         }
@@ -2862,7 +2904,7 @@ public class RealtyBackendImpl implements RealtyBackend {
     @Override
     public void rollbackPayOffer(@NotNull String worldGuardRegionId,
                                   @NotNull UUID worldId,
-                                  @NotNull UUID offererId,
+                                  @NotNull Party offerer,
                                   double amount) {
         amount = Money.cents(amount);
         try (SqlSessionWrapper wrapper = database.openSession()) {
@@ -2872,21 +2914,22 @@ public class RealtyBackendImpl implements RealtyBackend {
             FreeholdContractOfferPaymentMapper paymentMapper = wrapper.freeholdContractOfferPaymentMapper();
             // Nothing was confirmed, so only the pending instalment is dropped. A payment gone
             // meanwhile refunded only confirmed money, so there is nothing more to undo.
-            paymentMapper.clearPending(worldGuardRegionId, worldId, offererId, amount);
+            paymentMapper.clearPending(worldGuardRegionId, worldId, namedPartyId(wrapper, offerer), amount);
             wrapper.session().commit(true);
         }
     }
 
     @Override
     public boolean confirmPayOffer(@NotNull String worldGuardRegionId, @NotNull UUID worldId,
-                                   @NotNull UUID offererId, double amount, boolean oldRules) {
+                                   @NotNull Party offerer, @NotNull UUID paidBy, double amount,
+                                   boolean oldRules) {
         amount = Money.cents(amount);
         try (SqlSessionWrapper wrapper = database.openSession()) {
             wrapper.freeholdContractMapper().selectByRegionForUpdate(worldGuardRegionId, worldId);
             FreeholdContractOfferPaymentMapper paymentMapper = wrapper.freeholdContractOfferPaymentMapper();
-            boolean confirmed = paymentMapper.confirmPending(worldGuardRegionId, worldId, offererId, amount) == 1;
+            boolean confirmed = paymentMapper.confirmPending(worldGuardRegionId, worldId, namedPartyId(wrapper, offerer), amount) == 1;
             if (!confirmed) {
-                instalmentWithoutSale(wrapper, offererId, worldGuardRegionId, worldId, amount, oldRules);
+                instalmentWithoutSale(wrapper, offerer, paidBy, worldGuardRegionId, worldId, amount, oldRules);
             }
             wrapper.session().commit(true);
             return confirmed;
@@ -2898,12 +2941,12 @@ public class RealtyBackendImpl implements RealtyBackend {
      * transfer is still running, its confirm records what happens next; if it was stuck after a
      * crash, only this log is left.
      */
-    private void warnPendingDropped(@NotNull String worldGuardRegionId, @NotNull UUID buyerId, double pending,
+    private void warnPendingDropped(@NotNull String worldGuardRegionId, @NotNull Party buyer, double pending,
                                     boolean oldRules, @NotNull String why) {
         if (pending <= 0) {
             return;
         }
-        logger.severe("A payment for " + worldGuardRegionId + " by " + buyerId + " was removed because " + why
+        logger.severe("A payment for " + worldGuardRegionId + " by " + buyer + " was removed because " + why
                 + " while an instalment of " + CurrencyFormatter.format(pending) + " was pending, so its money"
                 + " may or may not have moved. If the transfer is still running, its outcome is handled when it"
                 + " finishes; if the instalment was stuck, check the economy's ledger and settle it by hand"
@@ -2917,18 +2960,19 @@ public class RealtyBackendImpl implements RealtyBackend {
      * back. Under the old rules it went to the seller, never to the holding account, so nothing is
      * owed from there and only a log is left for an admin.
      */
-    private void instalmentWithoutSale(@NotNull SqlSessionWrapper wrapper, @NotNull UUID buyerId,
+    private void instalmentWithoutSale(@NotNull SqlSessionWrapper wrapper, @NotNull Party buyer,
+                                       @NotNull UUID placedBy,
                                        @NotNull String worldGuardRegionId, @NotNull UUID worldId, double amount,
                                        boolean oldRules) {
         if (oldRules) {
-            logger.severe("An instalment of " + CurrencyFormatter.format(amount) + " by " + buyerId + " towards "
+            logger.severe("An instalment of " + CurrencyFormatter.format(amount) + " by " + buyer + " towards "
                     + worldGuardRegionId + " was paid to the seller under the old rules, but its sale ended while"
                     + " the money moved. Nothing is refunded from the holding account, which never received it;"
                     + " settle it between buyer and seller by hand.");
             return;
         }
-        wrapper.pendingRefundMapper().insert(buyerId, amount, worldGuardRegionId, worldId, REFUND_SALE_ENDED);
-        logger.warning("An instalment of " + CurrencyFormatter.format(amount) + " by " + buyerId + " towards "
+        wrapper.pendingRefundMapper().insert(namedPartyId(wrapper, buyer), placedBy, amount, worldGuardRegionId, worldId, REFUND_SALE_ENDED);
+        logger.warning("An instalment of " + CurrencyFormatter.format(amount) + " by " + buyer + " towards "
                 + worldGuardRegionId + " arrived after its sale had ended; it is recorded as a refund");
     }
 
@@ -2951,7 +2995,7 @@ public class RealtyBackendImpl implements RealtyBackend {
             FreeholdContractEntity freehold = freeholdMapper.selectByRegionForUpdate(worldGuardRegionId, worldId);
             FreeholdContractBidPaymentMapper paymentMapper = wrapper.freeholdContractBidPaymentMapper();
             FreeholdContractBidPaymentEntity payment = paymentMapper.selectByRegion(worldGuardRegionId, worldId);
-            if (payment == null || freehold == null || !payment.bidderId().equals(bidderId)) {
+            if (payment == null || freehold == null || !payment.bidder().equals(Party.personal(bidderId))) {
                 return new PayBidResult.NoPaymentRecord();
             }
             if (payment.pendingPayment() > 0) {
@@ -2974,7 +3018,7 @@ public class RealtyBackendImpl implements RealtyBackend {
                 return new PayBidResult.NoPaymentRecord();
             }
             Party authority = freehold.authority();
-            UUID titleHolderId = freehold.titleHolderId();
+            Party titleHolder = freehold.titleHolderParty();
             // Record the payment only. Ownership transfer is DEFERRED to
             // finalizeBidPurchase, called by the paper layer ONLY after the
             // economy payment succeeds — so a failed/insufficient payment can
@@ -2985,10 +3029,10 @@ public class RealtyBackendImpl implements RealtyBackend {
                         : SaleFeeResolver.lockedQuote(wrapper, SALE_BID, payment.bidId(),
                                 payment.bidPrice(), payment.totalDue());
                 wrapper.session().commit();
-                return new PayBidResult.FullyPaid(authority, titleHolderId, fees, payment.oldRules(), payment.bidId());
+                return new PayBidResult.FullyPaid(authority, titleHolder, fees, payment.oldRules(), payment.bidId());
             }
             wrapper.session().commit();
-            return new PayBidResult.Success(newTotal, Money.minus(payment.totalDue(), newTotal), authority, titleHolderId,
+            return new PayBidResult.Success(newTotal, Money.minus(payment.totalDue(), newTotal), authority, titleHolder,
                     payment.oldRules());
         }
     }
@@ -2996,7 +3040,7 @@ public class RealtyBackendImpl implements RealtyBackend {
     @Override
     public boolean finalizeBidPurchase(@NotNull String worldGuardRegionId,
                                     @NotNull UUID worldId,
-                                    @NotNull UUID bidderId) {
+                                    @NotNull Party bidder) {
         try (SqlSessionWrapper wrapper = database.openSession()) {
             // Lock the freehold row first (per-region serialization point), as
             // finalizeOfferPurchase does, so the fees and title read below are current.
@@ -3006,12 +3050,13 @@ public class RealtyBackendImpl implements RealtyBackend {
             FreeholdContractBidPaymentEntity payment = paymentMapper.selectByRegion(worldGuardRegionId, worldId);
             // Only finalize a real, fully-paid record for this bidder. Idempotent:
             // a second call (or one after rollback) finds nothing/under-paid and no-ops.
-            if (freehold == null || payment == null || !payment.bidderId().equals(bidderId)
+            if (freehold == null || payment == null || !payment.bidder().equals(bidder)
                     || payment.pendingPayment() > 0
                     || !Money.atLeast(payment.currentPayment(), payment.totalDue())) {
                 return false;
             }
-            freeholdMapper.updateFreeholdByRegion(worldGuardRegionId, worldId, payment.bidPrice(), bidderId);
+            int bidderPartyId = namedPartyId(wrapper, bidder);
+            freeholdMapper.updateFreeholdByRegion(worldGuardRegionId, worldId, payment.bidPrice(), bidderPartyId);
             freeholdMapper.updatePriceByRegion(worldGuardRegionId, worldId, null, false, null, null);
             paymentMapper.deleteByRegion(worldGuardRegionId, worldId);
             // Ended, so that settlement does not offer the sold plot to its winner again.
@@ -3020,9 +3065,10 @@ public class RealtyBackendImpl implements RealtyBackend {
             wrapper.freeholdContractSanctionedAuctioneerMapper().deleteAllByRegion(worldGuardRegionId, worldId);
             int realtyRegionId = requireRealtyRegionId(wrapper, worldGuardRegionId, worldId);
             deleteAgentFees(wrapper, realtyRegionId);
-            onTitleChanged(wrapper, realtyRegionId, freehold.titleHolderId(), bidderId);
+            onTitleChanged(wrapper, realtyRegionId, freehold.titleHolderId(),
+                    Party.playerUuidOf(bidder).orElse(null));
             wrapper.freeholdHistoryMapper().insert(worldGuardRegionId, worldId, HistoryEventType.AUCTION_BUY.name(),
-                    bidderId, namedPartyId(wrapper, freehold.authority()), payment.bidPrice());
+                    bidderPartyId, namedPartyId(wrapper, freehold.authority()), payment.bidPrice());
             wrapper.session().commit();
             return true;
         }
@@ -3031,28 +3077,29 @@ public class RealtyBackendImpl implements RealtyBackend {
     @Override
     public void rollbackPayBid(@NotNull String worldGuardRegionId,
                                 @NotNull UUID worldId,
-                                @NotNull UUID bidderId,
+                                @NotNull Party bidder,
                                 double amount) {
         amount = Money.cents(amount);
         try (SqlSessionWrapper wrapper = database.openSession()) {
             // The freehold first, as payBid, cancelAuction and the expiry take it.
             wrapper.freeholdContractMapper().selectByRegionForUpdate(worldGuardRegionId, worldId);
             FreeholdContractBidPaymentMapper paymentMapper = wrapper.freeholdContractBidPaymentMapper();
-            paymentMapper.clearPending(worldGuardRegionId, worldId, bidderId, amount);
+            paymentMapper.clearPending(worldGuardRegionId, worldId, namedPartyId(wrapper, bidder), amount);
             wrapper.session().commit(true);
         }
     }
 
     @Override
     public boolean confirmPayBid(@NotNull String worldGuardRegionId, @NotNull UUID worldId,
-                                 @NotNull UUID bidderId, double amount, boolean oldRules) {
+                                 @NotNull Party bidder, @NotNull UUID paidBy, double amount,
+                                 boolean oldRules) {
         amount = Money.cents(amount);
         try (SqlSessionWrapper wrapper = database.openSession()) {
             wrapper.freeholdContractMapper().selectByRegionForUpdate(worldGuardRegionId, worldId);
             FreeholdContractBidPaymentMapper paymentMapper = wrapper.freeholdContractBidPaymentMapper();
-            boolean confirmed = paymentMapper.confirmPending(worldGuardRegionId, worldId, bidderId, amount) == 1;
+            boolean confirmed = paymentMapper.confirmPending(worldGuardRegionId, worldId, namedPartyId(wrapper, bidder), amount) == 1;
             if (!confirmed) {
-                instalmentWithoutSale(wrapper, bidderId, worldGuardRegionId, worldId, amount, oldRules);
+                instalmentWithoutSale(wrapper, bidder, paidBy, worldGuardRegionId, worldId, amount, oldRules);
             }
             wrapper.session().commit(true);
             return confirmed;
@@ -3131,25 +3178,25 @@ public class RealtyBackendImpl implements RealtyBackend {
                         wrapper.session().commit();
                         continue;
                     }
-                    FeeQuote fees = feeResolver.resolve(wrapper, region, freehold, highestBid.bidderId(),
+                    FeeQuote fees = feeResolver.resolve(wrapper, region, freehold, highestBid.bidder(),
                             highestBid.bidAmount(), auction.auctioneerId());
                     LocalDateTime deadline = LocalDateTime.now().plusSeconds(auction.paymentDurationSeconds());
                     auctionMapper.setPaymentDeadline(auction.freeholdContractAuctionId(), deadline);
                     FreeholdContractBidPaymentMapper paymentMapper = wrapper.freeholdContractBidPaymentMapper();
                     paymentMapper.insertPayment(region.worldGuardRegionId(), region.worldId(),
-                            highestBid.bidderId(), highestBid.bidAmount(), deadline, fees.buyerTotal());
+                            namedPartyId(wrapper, highestBid.bidder()), highestBid.bidAmount(), deadline, fees.buyerTotal());
                     FreeholdContractBidPaymentEntity payment =
                             paymentMapper.selectByRegion(region.worldGuardRegionId(), region.worldId());
                     if (payment == null) {
                         throw new IllegalStateException("no payment row for the auction of "
                                 + region.worldGuardRegionId() + " just after inserting it");
                     }
-                    feeResolver.lockFees(wrapper, SALE_BID, payment.bidId(), region, highestBid.bidderId(),
-                            freeholdHolder(freehold), fees);
+                    feeResolver.lockFees(wrapper, SALE_BID, payment.bidId(), region, highestBid.bidder(),
+                            highestBid.placedBy(), freeholdHolder(freehold), fees);
                     wrapper.session().commit();
                     warnedNoHolding.remove(auction.freeholdContractAuctionId());
                     results.add(new ExpiredBiddingAuction(region.worldGuardRegionId(), region.worldId(),
-                            highestBid.bidderId(), auction.auctioneerId(), highestBid.bidAmount(),
+                            new Placed(highestBid.bidder(), highestBid.placedBy()), auction.auctioneerId(), highestBid.bidAmount(),
                             fees.buyerTotal(), deadline));
                 }
             } catch (RuntimeException ex) {
@@ -3229,7 +3276,8 @@ public class RealtyBackendImpl implements RealtyBackend {
         wrapper.saleFeeMapper().deleteUnpaidBySale(SALE_BID, payment.bidId());
         Integer refundId = null;
         if (!payment.oldRules() && payment.currentPayment() > 0) {
-            refundId = wrapper.pendingRefundMapper().insert(payment.bidderId(), payment.currentPayment(),
+            refundId = wrapper.pendingRefundMapper().insert(namedPartyId(wrapper, payment.bidder()), payment.placedBy(),
+                    payment.currentPayment(),
                     region.worldGuardRegionId(), region.worldId(), REFUND_BID_EXPIRED);
         }
         FreeholdContractAuctionEntity auction = wrapper.freeholdContractAuctionMapper()
@@ -3246,7 +3294,7 @@ public class RealtyBackendImpl implements RealtyBackend {
                 wrapper.freeholdContractAuctionMapper().markEnded(auction.freeholdContractAuctionId());
             }
         }
-        return new ExpiredBidPayment(payment.bidderId(), payment.currentPayment(), region.worldGuardRegionId(),
+        return new ExpiredBidPayment(new Placed(payment.bidder(), payment.placedBy()), payment.currentPayment(), region.worldGuardRegionId(),
                 region.worldId(), payment.oldRules(), refundId);
     }
 
@@ -3264,10 +3312,11 @@ public class RealtyBackendImpl implements RealtyBackend {
         if (next == null || freehold == null) {
             return;
         }
-        FeeQuote fees = feeResolver.resolve(wrapper, region, freehold, next.bidderId(), next.bidPrice(),
+        FeeQuote fees = feeResolver.resolve(wrapper, region, freehold, next.bidder(), next.bidPrice(),
                 auction.auctioneerId());
         wrapper.freeholdContractBidPaymentMapper().updateTotalDue(next.bidId(), fees.buyerTotal());
-        feeResolver.lockFees(wrapper, SALE_BID, next.bidId(), region, next.bidderId(), freeholdHolder(freehold), fees);
+        feeResolver.lockFees(wrapper, SALE_BID, next.bidId(), region, next.bidder(), next.placedBy(),
+                freeholdHolder(freehold), fees);
     }
 
     // --- Expired Offer Payments ---
@@ -3319,10 +3368,11 @@ public class RealtyBackendImpl implements RealtyBackend {
         wrapper.saleFeeMapper().deleteUnpaidBySale(SALE_OFFER, payment.offerId());
         Integer refundId = null;
         if (!payment.oldRules() && payment.currentPayment() > 0) {
-            refundId = wrapper.pendingRefundMapper().insert(payment.offererId(), payment.currentPayment(),
+            refundId = wrapper.pendingRefundMapper().insert(namedPartyId(wrapper, payment.offerer()), payment.placedBy(),
+                    payment.currentPayment(),
                     region.worldGuardRegionId(), region.worldId(), REFUND_OFFER_EXPIRED);
         }
-        return new ExpiredOfferPayment(payment.offererId(), payment.currentPayment(), region.worldGuardRegionId(),
+        return new ExpiredOfferPayment(new Placed(payment.offerer(), payment.placedBy()), payment.currentPayment(), region.worldGuardRegionId(),
                 region.worldId(), payment.oldRules(), refundId);
     }
 
@@ -3351,7 +3401,7 @@ public class RealtyBackendImpl implements RealtyBackend {
                 RealtyRegionEntity region = wrapper.realtyRegionMapper().selectById(payment.realtyRegionId());
                 if (region != null) {
                     stuck.add(new StuckInstalment(PendingFinalize.Kind.BID, payment.bidId(),
-                            region.worldGuardRegionId(), region.worldId(), payment.bidderId(),
+                            region.worldGuardRegionId(), region.worldId(), payment.bidder(), payment.placedBy(),
                             payment.pendingPayment(), Objects.requireNonNull(payment.pendingSince())));
                 }
             }
@@ -3360,7 +3410,7 @@ public class RealtyBackendImpl implements RealtyBackend {
                 RealtyRegionEntity region = wrapper.realtyRegionMapper().selectById(payment.realtyRegionId());
                 if (region != null) {
                     stuck.add(new StuckInstalment(PendingFinalize.Kind.OFFER, payment.offerId(),
-                            region.worldGuardRegionId(), region.worldId(), payment.offererId(),
+                            region.worldGuardRegionId(), region.worldId(), payment.offerer(), payment.placedBy(),
                             payment.pendingPayment(), Objects.requireNonNull(payment.pendingSince())));
                 }
             }
@@ -3383,7 +3433,8 @@ public class RealtyBackendImpl implements RealtyBackend {
                 FreeholdContractEntity freehold = wrapper.freeholdContractMapper()
                         .selectByRegion(region.worldGuardRegionId(), region.worldId());
                 pending.add(new PendingFinalize(PendingFinalize.Kind.BID, region.worldGuardRegionId(),
-                        region.worldId(), payment.bidderId(), freehold != null ? freehold.titleHolderId() : null,
+                        region.worldId(), payment.bidder(), payment.placedBy(),
+                        freehold != null ? freehold.titleHolderParty() : null,
                         payment.bidPrice(), payment.oldRules() ? FeeQuote.none(payment.bidPrice())
                                 : SaleFeeResolver.lockedQuote(wrapper, SALE_BID, payment.bidId(),
                                         payment.bidPrice(), payment.totalDue()),
@@ -3398,7 +3449,8 @@ public class RealtyBackendImpl implements RealtyBackend {
                 FreeholdContractEntity freehold = wrapper.freeholdContractMapper()
                         .selectByRegion(region.worldGuardRegionId(), region.worldId());
                 pending.add(new PendingFinalize(PendingFinalize.Kind.OFFER, region.worldGuardRegionId(),
-                        region.worldId(), payment.offererId(), freehold != null ? freehold.titleHolderId() : null,
+                        region.worldId(), payment.offerer(), payment.placedBy(),
+                        freehold != null ? freehold.titleHolderParty() : null,
                         payment.offerPrice(), payment.oldRules() ? FeeQuote.none(payment.offerPrice())
                                 : SaleFeeResolver.lockedQuote(wrapper, SALE_OFFER, payment.offerId(),
                                         payment.offerPrice(), payment.totalDue()),
@@ -3439,11 +3491,16 @@ public class RealtyBackendImpl implements RealtyBackend {
                         + ", which does not exist; it cannot be paid out.");
                 continue;
             }
+            Party buyer = wrapper.partyMapper().selectById(row.buyerPartyId());
+            if (buyer == null) {
+                throw new IllegalStateException("no Party row " + row.buyerPartyId() + " for the buyer of sale fee "
+                        + row.saleFeeId());
+            }
             double salePrice = row.saleRef() == null ? row.amount()
                     : salePrices.computeIfAbsent(row.saleKind() + "#" + row.saleRef(),
                             key -> salePrice(wrapper, row.saleKind(), row.saleRef()));
             payouts.add(new DuePayout(row.saleFeeId(), row.lineKind(), row.source(), recipient, row.amount(),
-                    row.regionName(), row.worldId(), row.buyerId(), row.attempts(), salePrice,
+                    row.regionName(), row.worldId(), buyer, row.placedBy(), row.attempts(), salePrice,
                     SALE_BID.equals(row.saleKind())));
         }
         return payouts;
@@ -3495,7 +3552,7 @@ public class RealtyBackendImpl implements RealtyBackend {
     @Override
     public @NotNull List<DueRefund> dueRefunds() {
         try (SqlSessionWrapper wrapper = database.openSession()) {
-            return toRefunds(wrapper.pendingRefundMapper().selectDue(PAYOUT_RETRY_MINUTES, MAX_PAYOUT_ATTEMPTS));
+            return toRefunds(wrapper, wrapper.pendingRefundMapper().selectDue(PAYOUT_RETRY_MINUTES, MAX_PAYOUT_ATTEMPTS));
         }
     }
 
@@ -3509,15 +3566,23 @@ public class RealtyBackendImpl implements RealtyBackend {
     @Override
     public @NotNull List<DueRefund> stuckRefunds() {
         try (SqlSessionWrapper wrapper = database.openSession()) {
-            return toRefunds(wrapper.pendingRefundMapper().selectPaying());
+            return toRefunds(wrapper, wrapper.pendingRefundMapper().selectPaying());
         }
     }
 
-    private static @NotNull List<DueRefund> toRefunds(@NotNull List<PendingRefundEntity> rows) {
-        return rows.stream()
-                .map(row -> new DueRefund(row.pendingRefundId(), row.buyerId(), row.amount(), row.regionName(),
-                        row.worldId(), row.reason(), row.attempts()))
-                .toList();
+    private static @NotNull List<DueRefund> toRefunds(@NotNull SqlSessionWrapper wrapper,
+                                                      @NotNull List<PendingRefundEntity> rows) {
+        List<DueRefund> refunds = new ArrayList<>(rows.size());
+        for (PendingRefundEntity row : rows) {
+            Party buyer = wrapper.partyMapper().selectById(row.buyerPartyId());
+            if (buyer == null) {
+                throw new IllegalStateException("no Party row " + row.buyerPartyId() + " for refund "
+                        + row.pendingRefundId());
+            }
+            refunds.add(new DueRefund(row.pendingRefundId(), buyer, row.placedBy(), row.amount(), row.regionName(),
+                    row.worldId(), row.reason(), row.attempts()));
+        }
+        return refunds;
     }
 
     @Override
@@ -3704,9 +3769,10 @@ public class RealtyBackendImpl implements RealtyBackend {
     }
 
     @Override
-    public int countRegionsByTitleHolder(@NotNull UUID playerId) {
+    public int countRegionsByTitleHolder(@NotNull Party titleHolder) {
         try (SqlSessionWrapper wrapper = database.openSession()) {
-            return wrapper.realtyRegionMapper().countRegionsByTitleHolder(playerId);
+            Integer partyId = wrapper.partyMapper().findId(titleHolder);
+            return partyId == null ? 0 : wrapper.realtyRegionMapper().countRegionsByTitleHolder(partyId);
         }
     }
 
@@ -3790,7 +3856,7 @@ public class RealtyBackendImpl implements RealtyBackend {
             List<HistoryEntry> combined = new ArrayList<>(freeholdResults.size() + leaseholdResults.size() + agentResults.size());
             for (FreeholdHistoryEntity e : freeholdResults) {
                 combined.add(new HistoryEntry.Freehold(e.eventType(), e.eventTime(),
-                        e.buyerId(), e.authority(), e.price()));
+                        e.buyer(), e.authority(), e.price()));
             }
             for (LeaseholdHistoryEntity e : leaseholdResults) {
                 combined.add(new HistoryEntry.Leasehold(e.eventType(), e.eventTime(),

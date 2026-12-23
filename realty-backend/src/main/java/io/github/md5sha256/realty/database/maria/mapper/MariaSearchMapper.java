@@ -23,7 +23,7 @@ public interface MariaSearchMapper extends SearchMapper {
             SELECT * FROM (
                 <if test="includeFreehold">
                 SELECT rr.worldGuardRegionId, rr.worldId, 'freehold' AS contractType, fc.price,
-                       CASE WHEN fc.titleHolderId IS NOT NULL THEN 'SOLD' ELSE 'FOR_SALE' END AS state,
+                       CASE WHEN fc.titleHolderPartyId IS NOT NULL THEN 'SOLD' ELSE 'FOR_SALE' END AS state,
                        NULL AS durationSeconds
                 FROM RealtyRegion rr
                 INNER JOIN Contract c ON c.realtyRegionId = rr.realtyRegionId AND c.contractType = 'freehold'
@@ -38,10 +38,10 @@ public interface MariaSearchMapper extends SearchMapper {
                     AND rr.worldId = #{worldId}
                     </if>
                     <if test="occupancy.name() == 'OCCUPIED'">
-                    AND fc.titleHolderId IS NOT NULL
+                    AND fc.titleHolderPartyId IS NOT NULL
                     </if>
                     <if test="occupancy.name() == 'UNOCCUPIED'">
-                    AND fc.titleHolderId IS NULL
+                    AND fc.titleHolderPartyId IS NULL
                     </if>
                     <if test="tagIds != null and tagIds.size() > 0">
                     <choose>
@@ -195,10 +195,10 @@ public interface MariaSearchMapper extends SearchMapper {
                     AND rr.worldId = #{worldId}
                     </if>
                     <if test="occupancy.name() == 'OCCUPIED'">
-                    AND fc.titleHolderId IS NOT NULL
+                    AND fc.titleHolderPartyId IS NOT NULL
                     </if>
                     <if test="occupancy.name() == 'UNOCCUPIED'">
-                    AND fc.titleHolderId IS NULL
+                    AND fc.titleHolderPartyId IS NULL
                     </if>
                     <if test="tagIds != null and tagIds.size() > 0">
                     <choose>

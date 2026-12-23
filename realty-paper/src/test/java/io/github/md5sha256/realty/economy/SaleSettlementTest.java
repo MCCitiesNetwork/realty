@@ -25,6 +25,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
@@ -46,15 +47,16 @@ class SaleSettlementTest {
     private static final Party HOLDING = Party.personal(ESCROW_ID);
     private static final UUID BUYER_ID = UUID.randomUUID();
     private static final Party BUYER = Party.personal(BUYER_ID);
+    private static final RealtyBackend.Placed BUYER_PLACED = new RealtyBackend.Placed(BUYER, BUYER_ID);
     private static final Party SELLER = Party.personal(UUID.randomUUID());
     private static final Party AGENT = Party.personal(UUID.randomUUID());
     private static final Party GOV = Party.account(42, AccountKind.GOVERNMENT);
     private static final UUID WORLD_ID = UUID.randomUUID();
 
     private static final DuePayout PROCEEDS =
-            new DuePayout(1, "proceeds", "proceeds", SELLER, 970, "plot", WORLD_ID, BUYER_ID, 0, 1000, false);
+            new DuePayout(1, "proceeds", "proceeds", SELLER, 970, "plot", WORLD_ID, BUYER, BUYER_ID, 0, 1000, false);
     private static final DuePayout AGENT_FEE =
-            new DuePayout(2, "fee", "agent", AGENT, 30, "plot", WORLD_ID, BUYER_ID, 0, 1000, false);
+            new DuePayout(2, "fee", "agent", AGENT, 30, "plot", WORLD_ID, BUYER, BUYER_ID, 0, 1000, false);
 
     @Mock
     private RealtyBackend backend;
@@ -71,6 +73,8 @@ class SaleSettlementTest {
         record Transfer(Party from, Party to, double amount, String ledgerMessage) {}
 
         final List<Transfer> transfers = new ArrayList<>();
+        /** Who started each transfer made, empty when nobody did. */
+        final List<Optional<UUID>> initiators = new ArrayList<>();
         final Set<Party> failingRecipients = new HashSet<>();
         /** The recipients paid through {@link #transferAuctionProceeds}. */
         final List<Party> auctionProceedsTo = new ArrayList<>();
@@ -87,6 +91,7 @@ class SaleSettlementTest {
                 return new PaymentResult.Failure("Account #42 is archived");
             }
             transfers.add(new Transfer(from, to, amount, ledgerMessage));
+            initiators.add(Optional.ofNullable(initiator));
             return new PaymentResult.Success();
         }
 
@@ -157,22 +162,22 @@ class SaleSettlementTest {
         Assertions.assertEquals(AGENT, fired.getValue().getRecipient());
         Assertions.assertEquals(30, fired.getValue().getAmount(), 0.001);
         Assertions.assertEquals("agent", fired.getValue().getSource());
-        Assertions.assertEquals(BUYER_ID, fired.getValue().getBuyerId());
+        Assertions.assertEquals(BUYER, fired.getValue().getBuyer());
         Assertions.assertEquals("plot", fired.getValue().getRegionId());
         ArgumentCaptor<SaleProceedsPaidEvent> proceeds = ArgumentCaptor.forClass(SaleProceedsPaidEvent.class);
         verify(events).fireSync(proceeds.capture());
         Assertions.assertEquals(SELLER, proceeds.getValue().getSeller());
         Assertions.assertEquals(970, proceeds.getValue().getAmount(), 0.001);
         Assertions.assertEquals(1000, proceeds.getValue().getPrice(), 0.001, "the sale price, for the notice");
-        Assertions.assertEquals(BUYER_ID, proceeds.getValue().getBuyerId());
+        Assertions.assertEquals(BUYER, proceeds.getValue().getBuyer());
         Assertions.assertEquals("plot", proceeds.getValue().getRegionId());
     }
 
     @Test
     void payout_auctionSale_paysTheSellerWithTheAuctionSource_andItsFeesWithout() {
         when(backend.duePayouts()).thenReturn(List.of(
-                new DuePayout(1, "proceeds", "proceeds", SELLER, 970, "plot", WORLD_ID, BUYER_ID, 0, 1000, true),
-                new DuePayout(2, "fee", "agent", AGENT, 30, "plot", WORLD_ID, BUYER_ID, 0, 1000, true)));
+                new DuePayout(1, "proceeds", "proceeds", SELLER, 970, "plot", WORLD_ID, BUYER, BUYER_ID, 0, 1000, true),
+                new DuePayout(2, "fee", "agent", AGENT, 30, "plot", WORLD_ID, BUYER, BUYER_ID, 0, 1000, true)));
         when(backend.claimPayout(anyInt())).thenReturn(OptionalInt.of(0));
 
         settlement.payOutDue();
@@ -206,7 +211,7 @@ class SaleSettlementTest {
 
         economy.failingRecipients.clear();
         when(backend.duePayouts()).thenReturn(List.of(
-                new DuePayout(2, "fee", "agent", AGENT, 30, "plot", WORLD_ID, BUYER_ID, 1, 1000, false)));
+                new DuePayout(2, "fee", "agent", AGENT, 30, "plot", WORLD_ID, BUYER, BUYER_ID, 1, 1000, false)));
         settlement.payOutDue();
 
         verify(backend).markPayoutPaid(2);
@@ -230,7 +235,7 @@ class SaleSettlementTest {
     void payout_lastAttemptFails_logsSevere() {
         economy.failingRecipients.add(GOV);
         when(backend.duePayouts()).thenReturn(List.of(
-                new DuePayout(3, "fee", "stamp-duty", GOV, 50, "plot", WORLD_ID, BUYER_ID, 23, 1000, false)));
+                new DuePayout(3, "fee", "stamp-duty", GOV, 50, "plot", WORLD_ID, BUYER, BUYER_ID, 23, 1000, false)));
         when(backend.claimPayout(3)).thenReturn(OptionalInt.of(23));
 
         settlement.payOutDue();
@@ -244,7 +249,7 @@ class SaleSettlementTest {
     void payout_earlierFailure_logsNoSevere() {
         economy.failingRecipients.add(GOV);
         when(backend.duePayouts()).thenReturn(List.of(
-                new DuePayout(3, "fee", "stamp-duty", GOV, 50, "plot", WORLD_ID, BUYER_ID, 5, 1000, false)));
+                new DuePayout(3, "fee", "stamp-duty", GOV, 50, "plot", WORLD_ID, BUYER, BUYER_ID, 5, 1000, false)));
         when(backend.claimPayout(3)).thenReturn(OptionalInt.of(5));
 
         settlement.payOutDue();
@@ -256,7 +261,7 @@ class SaleSettlementTest {
     void payout_staleList_usesTheAttemptsReadUnderTheClaim() {
         economy.failingRecipients.add(GOV);
         when(backend.duePayouts()).thenReturn(List.of(
-                new DuePayout(3, "fee", "stamp-duty", GOV, 50, "plot", WORLD_ID, BUYER_ID, 5, 1000, false)));
+                new DuePayout(3, "fee", "stamp-duty", GOV, 50, "plot", WORLD_ID, BUYER, BUYER_ID, 5, 1000, false)));
         when(backend.claimPayout(3)).thenReturn(OptionalInt.of(23));
 
         settlement.payOutDue();
@@ -267,7 +272,7 @@ class SaleSettlementTest {
     @Test
     void payout_zeroLine_isMarkedPaidWithoutATransfer() {
         when(backend.duePayouts()).thenReturn(List.of(
-                new DuePayout(4, "proceeds", "proceeds", SELLER, 0, "plot", WORLD_ID, BUYER_ID, 0, 1000, false)));
+                new DuePayout(4, "proceeds", "proceeds", SELLER, 0, "plot", WORLD_ID, BUYER, BUYER_ID, 0, 1000, false)));
         when(backend.claimPayout(4)).thenReturn(OptionalInt.of(0));
 
         settlement.payOutDue();
@@ -291,7 +296,7 @@ class SaleSettlementTest {
     void expiry_refundsFromHolding_eventSaysPaid() {
         when(backend.claimRefund(7)).thenReturn(OptionalInt.of(0));
 
-        SaleSettlement.ExpiryRefund refund = settlement.settleExpiry(7, BUYER_ID, 300, "plot", WORLD_ID,
+        SaleSettlement.ExpiryRefund refund = settlement.settleExpiry(7, BUYER_PLACED, 300, "plot", WORLD_ID,
                 "bid-expired");
 
         Assertions.assertTrue(refund.paid());
@@ -301,7 +306,7 @@ class SaleSettlementTest {
         verify(backend).markRefundPaid(7);
         ArgumentCaptor<RefundPaidEvent> fired = ArgumentCaptor.forClass(RefundPaidEvent.class);
         verify(events).fireSync(fired.capture());
-        Assertions.assertEquals(BUYER_ID, fired.getValue().getBuyerId());
+        Assertions.assertEquals(BUYER, fired.getValue().getBuyer());
         Assertions.assertEquals("bid-expired", fired.getValue().getReason());
         Assertions.assertFalse(fired.getValue().isRetry(), "the first attempt is told with the expiry");
         Assertions.assertTrue(new AuctionPaymentExpiredEvent("plot", WORLD_ID, null, BUYER_ID,
@@ -309,11 +314,27 @@ class SaleSettlementTest {
     }
 
     @Test
+    void refund_goesToTheBuyingAccount_startedByWhoPlacedIt() {
+        Party firm = Party.account(77, AccountKind.BUSINESS);
+        when(backend.claimRefund(7)).thenReturn(OptionalInt.of(0));
+
+        settlement.settleExpiry(7, new RealtyBackend.Placed(firm, BUYER_ID), 300, "plot", WORLD_ID, "bid-expired");
+
+        Assertions.assertEquals(List.of(new RecordingEconomy.Transfer(HOLDING, firm, 300,
+                "Sale refund (bid-expired): plot")), economy.transfers);
+        Assertions.assertEquals(List.of(Optional.of(BUYER_ID)), economy.initiators);
+        ArgumentCaptor<RefundPaidEvent> fired = ArgumentCaptor.forClass(RefundPaidEvent.class);
+        verify(events).fireSync(fired.capture());
+        Assertions.assertEquals(firm, fired.getValue().getBuyer());
+        Assertions.assertEquals(BUYER_ID, fired.getValue().getPlacedBy());
+    }
+
+    @Test
     void expiry_refundFails_recordsPendingRefund_eventSaysNotPaid() {
         economy.failingRecipients.add(BUYER);
         when(backend.claimRefund(7)).thenReturn(OptionalInt.of(0));
 
-        SaleSettlement.ExpiryRefund refund = settlement.settleExpiry(7, BUYER_ID, 300, "plot", WORLD_ID,
+        SaleSettlement.ExpiryRefund refund = settlement.settleExpiry(7, BUYER_PLACED, 300, "plot", WORLD_ID,
                 "offer-expired");
 
         Assertions.assertFalse(refund.paid());
@@ -328,7 +349,7 @@ class SaleSettlementTest {
 
     @Test
     void expiry_withoutARefundRow_refundsNothing() {
-        SaleSettlement.ExpiryRefund refund = settlement.settleExpiry(null, BUYER_ID, 300, "plot", WORLD_ID,
+        SaleSettlement.ExpiryRefund refund = settlement.settleExpiry(null, BUYER_PLACED, 300, "plot", WORLD_ID,
                 "bid-expired");
 
         Assertions.assertFalse(refund.paid());
@@ -342,7 +363,7 @@ class SaleSettlementTest {
         settlement = new SaleSettlement(economy, backend, HoldingAccount.vault(DefaultParties::unresolved), events,
                 Logger.getAnonymousLogger());
 
-        SaleSettlement.ExpiryRefund refund = settlement.settleExpiry(7, BUYER_ID, 300, "plot", WORLD_ID,
+        SaleSettlement.ExpiryRefund refund = settlement.settleExpiry(7, BUYER_PLACED, 300, "plot", WORLD_ID,
                 "bid-expired");
 
         Assertions.assertFalse(refund.paid());
@@ -353,9 +374,9 @@ class SaleSettlementTest {
 
     @Test
     void retryRefunds_paysAndDeletes_orMarksFailed() {
-        DueRefund owed = new DueRefund(7, BUYER_ID, 300, "plot", WORLD_ID, "region-deleted", 0);
+        DueRefund owed = new DueRefund(7, BUYER, BUYER_ID, 300, "plot", WORLD_ID, "region-deleted", 0);
         Party other = Party.personal(UUID.randomUUID());
-        DueRefund failing = new DueRefund(8, Party.playerUuidOf(other).orElseThrow(), 100, "plot", WORLD_ID,
+        DueRefund failing = new DueRefund(8, other, Party.playerUuidOf(other).orElseThrow(), 100, "plot", WORLD_ID,
                 "region-deleted", 23);
         economy.failingRecipients.add(other);
         when(backend.dueRefunds()).thenReturn(List.of(owed, failing));
@@ -376,7 +397,7 @@ class SaleSettlementTest {
 
     @Test
     void retryRefunds_claimedElsewhere_isSkipped() {
-        when(backend.dueRefunds()).thenReturn(List.of(new DueRefund(7, BUYER_ID, 300, "plot", WORLD_ID,
+        when(backend.dueRefunds()).thenReturn(List.of(new DueRefund(7, BUYER, BUYER_ID, 300, "plot", WORLD_ID,
                 "region-deleted", 0)));
         when(backend.claimRefund(7)).thenReturn(OptionalInt.empty());
 
@@ -389,7 +410,7 @@ class SaleSettlementTest {
     @Test
     void reportStuck_logsSevereOnceWithTheRows() {
         when(backend.stuckPayouts()).thenReturn(List.of(AGENT_FEE));
-        when(backend.stuckRefunds()).thenReturn(List.of(new DueRefund(7, BUYER_ID, 300, "plot", WORLD_ID,
+        when(backend.stuckRefunds()).thenReturn(List.of(new DueRefund(7, BUYER, BUYER_ID, 300, "plot", WORLD_ID,
                 "bid-expired", 0)));
 
         settlement.reportStuck();
@@ -412,7 +433,7 @@ class SaleSettlementTest {
     @Test
     void stuckInstalment_isReportedOnce_withTheSuspendedDeadline() {
         RealtyBackend.StuckInstalment stuck = new RealtyBackend.StuckInstalment(RealtyBackend.PendingFinalize.Kind.BID,
-                9, "plot", WORLD_ID, BUYER_ID, 1050, java.time.LocalDateTime.of(2026, 10, 31, 23, 0));
+                9, "plot", WORLD_ID, BUYER, BUYER_ID, 1050, java.time.LocalDateTime.of(2026, 10, 31, 23, 0));
         when(backend.stuckInstalments(10)).thenReturn(List.of(stuck));
 
         settlement.reportStuckInstalments();

@@ -10,6 +10,7 @@ import io.github.md5sha256.realty.api.LevyDefinition;
 import io.github.md5sha256.realty.api.LevyRule;
 import io.github.md5sha256.realty.api.LevyTier;
 import io.github.md5sha256.realty.api.Party;
+import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.api.RealtyBackend.AcceptAgentInviteResult;
 import io.github.md5sha256.realty.api.RealtyBackend.AcceptOfferResult;
 import io.github.md5sha256.realty.api.RealtyBackend.ActiveAuction;
@@ -240,7 +241,7 @@ class SaleFeeLockingTest extends AbstractDatabaseTest {
         Assertions.assertEquals(1050, success.fees().buyerTotal(), 0.001);
         Assertions.assertEquals(990, success.fees().sellerReceives(), 0.001);
 
-        logic.recordBuyFees(regionId, WORLD_ID, BUYER, Party.personal(TITLE_HOLDER), success.fees());
+        logic.recordBuyFees(regionId, WORLD_ID, Party.personal(BUYER), BUYER, Party.personal(TITLE_HOLDER), success.fees());
 
         Assertions.assertEquals(3, count("SELECT COUNT(*) FROM SaleFee WHERE saleKind = 'buy' AND saleRef IS NULL"
                 + " AND status = 'paid' AND completedAt IS NOT NULL"));
@@ -268,7 +269,7 @@ class SaleFeeLockingTest extends AbstractDatabaseTest {
         SaleFeeEntity proceeds = line(lines, "proceeds", "proceeds");
         Assertions.assertEquals(1000, proceeds.amount(), 0.001);
         Assertions.assertEquals(Party.personal(TITLE_HOLDER), recipient(proceeds));
-        Assertions.assertEquals(BUYER, proceeds.buyerId());
+        Assertions.assertEquals(partyId(BUYER), proceeds.buyerPartyId());
 
         ActiveAuction active = logic.listActiveAuctions().stream()
                 .filter(a -> a.regionId().equals(regionId)).findFirst().orElseThrow();
@@ -369,18 +370,18 @@ class SaleFeeLockingTest extends AbstractDatabaseTest {
         List<ExpiredBidPayment> expired = logic.clearExpiredBidPayments();
 
         Assertions.assertEquals(1, expired.size());
-        Assertions.assertEquals(BUYER, expired.getFirst().bidderId());
+        Assertions.assertEquals(Party.personal(BUYER), expired.getFirst().bidder().party());
         Assertions.assertFalse(expired.getFirst().oldRules());
         Assertions.assertTrue(lines("bid", first.bidId()).isEmpty(), "the first bidder's lines are gone");
         FreeholdContractBidPaymentEntity next = bidPayment(regionId);
-        Assertions.assertEquals(RUNNER_UP, next.bidderId());
+        Assertions.assertEquals(Party.personal(RUNNER_UP), next.bidder());
         Assertions.assertEquals(1035, next.totalDue(), 0.001);
         List<SaleFeeEntity> lines = lines("bid", next.bidId());
         Assertions.assertEquals(2, lines.size());
         SaleFeeEntity levy = line(lines, "fee", "stamp-duty");
         Assertions.assertEquals(15, levy.percent(), 0.001);
         Assertions.assertEquals(135, levy.amount(), 0.001);
-        Assertions.assertEquals(RUNNER_UP, levy.buyerId());
+        Assertions.assertEquals(partyId(RUNNER_UP), levy.buyerPartyId());
         Assertions.assertEquals(900, line(lines, "proceeds", "proceeds").amount(), 0.001);
     }
 
@@ -445,7 +446,7 @@ class SaleFeeLockingTest extends AbstractDatabaseTest {
         Assertions.assertFalse(partial.oldRules());
         Assertions.assertInstanceOf(PayBidResult.PaymentInProgress.class, logic.payBid(regionId, WORLD_ID, BUYER, 10),
                 "nothing more is counted while an instalment is pending");
-        logic.rollbackPayBid(regionId, WORLD_ID, BUYER, 50);
+        logic.rollbackPayBid(regionId, WORLD_ID, Party.personal(BUYER), 50);
 
         PayBidResult.ExceedsAmountOwed exceeds = Assertions.assertInstanceOf(PayBidResult.ExceedsAmountOwed.class,
                 payBidConfirmed(regionId, WORLD_ID, BUYER, 1051));
@@ -456,7 +457,7 @@ class SaleFeeLockingTest extends AbstractDatabaseTest {
         Assertions.assertEquals(payment.bidId(), paid.saleRef());
         Assertions.assertEquals(1050, paid.fees().buyerTotal(), 0.001);
 
-        logic.finalizeBidPurchase(regionId, WORLD_ID, BUYER);
+        logic.finalizeBidPurchase(regionId, WORLD_ID, Party.personal(BUYER));
 
         Assertions.assertEquals(BUYER, logic.getFreeholdContract(regionId, WORLD_ID).titleHolderId());
         Assertions.assertTrue(lines("bid", payment.bidId()).stream().allMatch(l -> l.completedAt() != null));
@@ -470,7 +471,7 @@ class SaleFeeLockingTest extends AbstractDatabaseTest {
         bid(regionId, BUYER, 1000);
         try (SqlSessionWrapper wrapper = database.openSession();
              SqlSession session = wrapper.session()) {
-            wrapper.freeholdContractBidPaymentMapper().insertPayment(regionId, WORLD_ID, BUYER, 1000,
+            wrapper.freeholdContractBidPaymentMapper().insertPayment(regionId, WORLD_ID, partyId(wrapper, BUYER), 1000,
                     LocalDateTime.now().plusDays(1), 1000);
             session.commit();
         }
@@ -483,6 +484,8 @@ class SaleFeeLockingTest extends AbstractDatabaseTest {
                 payBidConfirmed(regionId, WORLD_ID, BUYER, 1000));
 
         Assertions.assertTrue(paid.oldRules());
+        // Its instalments go straight to the seller, so the answer has to name them.
+        Assertions.assertEquals(Party.personal(TITLE_HOLDER), paid.titleHolder());
         Assertions.assertEquals(FeeQuote.none(1000), paid.fees());
         ActiveAuction active = logic.listActiveAuctions().stream()
                 .filter(a -> a.regionId().equals(regionId)).findFirst().orElseThrow();
@@ -503,7 +506,7 @@ class SaleFeeLockingTest extends AbstractDatabaseTest {
         }
         Assertions.assertEquals(1, refunds.size());
         PendingRefundEntity refund = refunds.getFirst();
-        Assertions.assertEquals(BUYER, refund.buyerId());
+        Assertions.assertEquals(partyId(BUYER), refund.buyerPartyId());
         Assertions.assertEquals(300, refund.amount(), 0.001);
         Assertions.assertEquals(regionId, refund.regionName());
         Assertions.assertEquals(WORLD_ID, refund.worldId());
@@ -619,7 +622,7 @@ class SaleFeeLockingTest extends AbstractDatabaseTest {
                 payBidConfirmed(regionId, WORLD_ID, BUYER, 500.004));
         Assertions.assertInstanceOf(PayBidResult.FullyPaid.class,
                 payBidConfirmed(regionId, WORLD_ID, BUYER, 550.376));
-        Assertions.assertTrue(logic.finalizeBidPurchase(regionId, WORLD_ID, BUYER));
+        Assertions.assertTrue(logic.finalizeBidPurchase(regionId, WORLD_ID, Party.personal(BUYER)));
 
         java.math.BigDecimal paidOut = logic.duePayouts().stream()
                 .map(p -> java.math.BigDecimal.valueOf(p.amount()))
@@ -681,7 +684,7 @@ class SaleFeeLockingTest extends AbstractDatabaseTest {
                 logic.acceptOffer(regionId, WORLD_ID, player(TITLE_HOLDER), BUYER));
 
         Assertions.assertInstanceOf(SetTitleHolderResult.SaleInPayment.class,
-                logic.setTitleHolder(regionId, WORLD_ID, null, player(TITLE_HOLDER)));
+                logic.setTitleHolder(regionId, WORLD_ID, (Party) null, player(TITLE_HOLDER)));
         Assertions.assertInstanceOf(SetTitleHolderResult.SaleInPayment.class,
                 logic.transferTitleHolder(regionId, WORLD_ID, RUNNER_UP));
     }
@@ -695,7 +698,7 @@ class SaleFeeLockingTest extends AbstractDatabaseTest {
 
         ExpiredBiddingAuction ended = endBidding(regionId).getFirst();
 
-        Assertions.assertEquals(BUYER, ended.winnerId());
+        Assertions.assertEquals(new RealtyBackend.Placed(Party.personal(BUYER), BUYER), ended.winner());
         Assertions.assertEquals(1000, ended.price(), 0.0);
         Assertions.assertEquals(1050, ended.totalDue(), 0.001);
         Assertions.assertTrue(java.time.Duration.between(bidPayment(regionId).paymentDeadline(), ended.paymentDeadline()).abs().getSeconds() <= 1,
@@ -729,7 +732,7 @@ class SaleFeeLockingTest extends AbstractDatabaseTest {
         bid(regionId, BUYER, 1000);
         Assertions.assertEquals(1, endBidding(regionId).size());
         Assertions.assertInstanceOf(PayBidResult.FullyPaid.class, payBidConfirmed(regionId, WORLD_ID, BUYER, 1050));
-        Assertions.assertTrue(logic.finalizeBidPurchase(regionId, WORLD_ID, BUYER));
+        Assertions.assertTrue(logic.finalizeBidPurchase(regionId, WORLD_ID, Party.personal(BUYER)));
 
         var due = logic.duePayouts();
 
@@ -744,7 +747,7 @@ class SaleFeeLockingTest extends AbstractDatabaseTest {
         bid(regionId, BUYER, 1000);
         Assertions.assertEquals(1, endBidding(regionId).size());
         Assertions.assertInstanceOf(PayBidResult.FullyPaid.class, payBidConfirmed(regionId, WORLD_ID, BUYER, 1000));
-        Assertions.assertTrue(logic.finalizeBidPurchase(regionId, WORLD_ID, BUYER));
+        Assertions.assertTrue(logic.finalizeBidPurchase(regionId, WORLD_ID, Party.personal(BUYER)));
 
         Assertions.assertEquals(0, count("SELECT COUNT(*) FROM FreeholdContractAuction WHERE ended = FALSE"));
         Assertions.assertTrue(logic.clearExpiredBiddingAuctions().isEmpty());

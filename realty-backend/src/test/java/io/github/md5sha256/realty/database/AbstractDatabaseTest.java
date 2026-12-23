@@ -55,6 +55,20 @@ abstract class AbstractDatabaseTest {
         }
     }
 
+    /** The player's party id, created in this session if absent. */
+    protected static int partyId(SqlSessionWrapper wrapper, UUID player) {
+        return wrapper.partyMapper().findOrInsert(Party.personal(player));
+    }
+
+    /** The player's party id, created if absent, in a session of its own. */
+    protected static int partyId(UUID player) {
+        try (SqlSessionWrapper wrapper = database.openSession()) {
+            int partyId = partyId(wrapper, player);
+            wrapper.session().commit(true);
+            return partyId;
+        }
+    }
+
     /**
      * Pays towards a won auction as the Paper plugin does when the money moves: the instalment
      * {@link RealtyBackend#payBid} counts as pending is confirmed at once.
@@ -68,7 +82,7 @@ abstract class AbstractDatabaseTest {
             default -> null;
         };
         if (oldRules != null) {
-            if (!logic.confirmPayBid(regionId, worldId, bidderId, amount, oldRules)) {
+            if (!logic.confirmPayBid(regionId, worldId, Party.personal(bidderId), bidderId, amount, oldRules)) {
                 throw new IllegalStateException("the instalment just counted could not be confirmed");
             }
         }
@@ -85,7 +99,7 @@ abstract class AbstractDatabaseTest {
             default -> null;
         };
         if (oldRules != null) {
-            if (!logic.confirmPayOffer(regionId, worldId, offererId, amount, oldRules)) {
+            if (!logic.confirmPayOffer(regionId, worldId, Party.personal(offererId), offererId, amount, oldRules)) {
                 throw new IllegalStateException("the instalment just counted could not be confirmed");
             }
         }
@@ -128,6 +142,8 @@ abstract class AbstractDatabaseTest {
              Statement stmt = conn.createStatement()) {
             stmt.execute("""
                     SET FOREIGN_KEY_CHECKS = 0;
+                    TRUNCATE TABLE PlotAccess;
+                    TRUNCATE TABLE PlotAccessMember;
                     TRUNCATE TABLE SaleFee;
                     TRUNCATE TABLE PendingRefund;
                     TRUNCATE TABLE RegionFee;

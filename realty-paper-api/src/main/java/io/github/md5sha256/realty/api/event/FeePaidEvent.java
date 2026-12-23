@@ -25,20 +25,35 @@ public class FeePaidEvent extends Event {
     private final String source;
     private final Party recipient;
     private final double amount;
-    private final UUID buyerId;
+    private final Party buyer;
+    private final UUID placedBy;
 
+    /**
+     * Creates the event for a buyer who is a player acting for themselves.
+     */
     public FeePaidEvent(@NotNull String regionId,
                         @Nullable UUID worldId,
                         @NotNull String source,
                         @NotNull Party recipient,
                         double amount,
                         @NotNull UUID buyerId) {
+        this(regionId, worldId, source, recipient, amount, Party.personal(buyerId), buyerId);
+    }
+
+    public FeePaidEvent(@NotNull String regionId,
+                        @Nullable UUID worldId,
+                        @NotNull String source,
+                        @NotNull Party recipient,
+                        double amount,
+                        @NotNull Party buyer,
+                        @NotNull UUID placedBy) {
         this.regionId = regionId;
         this.worldId = worldId;
         this.source = source;
         this.recipient = recipient;
         this.amount = amount;
-        this.buyerId = buyerId;
+        this.buyer = buyer;
+        this.placedBy = placedBy;
     }
 
     /**
@@ -77,10 +92,28 @@ public class FeePaidEvent extends Event {
     }
 
     /**
-     * The player who bought the region.
+     * The party that bought the region.
      */
-    public @NotNull UUID getBuyerId() {
-        return this.buyerId;
+    public @NotNull Party getBuyer() {
+        return this.buyer;
+    }
+
+    /**
+     * The party that bought the region.
+     *
+     * @deprecated use {@link #getBuyer()}; {@code null} when the buyer is not a player.
+     * Removed in 3.0.0.
+     */
+    @Deprecated(forRemoval = true)
+    public @Nullable UUID getBuyerId() {
+        return Party.playerUuidOf(this.buyer).orElse(null);
+    }
+
+    /**
+     * The player who bought the region for {@link #getBuyer()}.
+     */
+    public @NotNull UUID getPlacedBy() {
+        return this.placedBy;
     }
 
     @Override

@@ -31,11 +31,11 @@ public interface MariaSaleFeeMapper extends SaleFeeMapper {
      */
     @Override
     @Select("""
-            INSERT INTO SaleFee (saleKind, saleRef, realtyRegionId, regionName, worldId, buyerId, lineKind,
+            INSERT INTO SaleFee (saleKind, saleRef, realtyRegionId, regionName, worldId, buyerPartyId, placedBy, lineKind,
                                  source, recipientPartyId, side, percent, amount, status, completedAt,
                                  attempts, lastAttemptAt, lastError)
             VALUES (#{row.saleKind}, #{row.saleRef}, #{row.realtyRegionId}, #{row.regionName}, #{row.worldId},
-                    #{row.buyerId}, #{row.lineKind}, #{row.source}, #{row.recipientPartyId}, #{row.side},
+                    #{row.buyerPartyId}, #{row.placedBy}, #{row.lineKind}, #{row.source}, #{row.recipientPartyId}, #{row.side},
                     #{row.percent}, #{row.amount}, #{row.status}, #{row.completedAt}, #{row.attempts},
                     #{row.lastAttemptAt}, #{row.lastError})
             RETURNING saleFeeId
@@ -45,7 +45,7 @@ public interface MariaSaleFeeMapper extends SaleFeeMapper {
 
     @Override
     @Select("""
-            SELECT saleFeeId, saleKind, saleRef, realtyRegionId, regionName, worldId, buyerId, lineKind, source,
+            SELECT saleFeeId, saleKind, saleRef, realtyRegionId, regionName, worldId, buyerPartyId, placedBy, lineKind, source,
                    recipientPartyId, side, percent, amount, status, completedAt, attempts, lastAttemptAt, lastError
             FROM SaleFee
             WHERE saleKind = #{saleKind}
@@ -60,7 +60,8 @@ public interface MariaSaleFeeMapper extends SaleFeeMapper {
             @Arg(column = "realtyRegionId", javaType = Integer.class),
             @Arg(column = "regionName", javaType = String.class),
             @Arg(column = "worldId", javaType = UUID.class),
-            @Arg(column = "buyerId", javaType = UUID.class),
+            @Arg(column = "buyerPartyId", javaType = int.class),
+            @Arg(column = "placedBy", javaType = UUID.class),
             @Arg(column = "lineKind", javaType = String.class),
             @Arg(column = "source", javaType = String.class),
             @Arg(column = "recipientPartyId", javaType = int.class),
@@ -104,7 +105,7 @@ public interface MariaSaleFeeMapper extends SaleFeeMapper {
 
     @Override
     @Select("""
-            SELECT saleFeeId, saleKind, saleRef, realtyRegionId, regionName, worldId, buyerId, lineKind, source,
+            SELECT saleFeeId, saleKind, saleRef, realtyRegionId, regionName, worldId, buyerPartyId, placedBy, lineKind, source,
                    recipientPartyId, side, percent, amount, status, completedAt, attempts, lastAttemptAt, lastError
             FROM SaleFee
             WHERE attempts < #{maxAttempts}
@@ -118,7 +119,7 @@ public interface MariaSaleFeeMapper extends SaleFeeMapper {
 
     @Override
     @Select("""
-            SELECT saleFeeId, saleKind, saleRef, realtyRegionId, regionName, worldId, buyerId, lineKind, source,
+            SELECT saleFeeId, saleKind, saleRef, realtyRegionId, regionName, worldId, buyerPartyId, placedBy, lineKind, source,
                    recipientPartyId, side, percent, amount, status, completedAt, attempts, lastAttemptAt, lastError
             FROM SaleFee
             WHERE status = 'paying'

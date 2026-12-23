@@ -250,21 +250,31 @@ public interface MariaPartyMapper extends PartyMapper {
     @Override
     @Select("""
             SELECT (SELECT COUNT(*) FROM LeaseholdContract WHERE landlordPartyId = #{partyId})
-                 + (SELECT COUNT(*) FROM FreeholdContract WHERE authorityPartyId = #{partyId})
+                 + (SELECT COUNT(*) FROM FreeholdContract WHERE authorityPartyId = #{partyId}
+                        OR titleHolderPartyId = #{partyId})
+                 + (SELECT COUNT(*) FROM FreeholdContractBid WHERE bidderPartyId = #{partyId})
+                 + (SELECT COUNT(*) FROM FreeholdContractBidPayment WHERE bidderPartyId = #{partyId})
+                 + (SELECT COUNT(*) FROM FreeholdContractOffer WHERE offererPartyId = #{partyId})
+                 + (SELECT COUNT(*) FROM FreeholdContractOfferPayment WHERE offererPartyId = #{partyId})
             """)
     int countContractsNaming(@Param("partyId") int partyId);
 
     @Override
     @Select("""
             SELECT (SELECT COUNT(*) FROM LeaseholdHistory WHERE landlordPartyId = #{partyId})
-                 + (SELECT COUNT(*) FROM FreeholdHistory WHERE authorityPartyId = #{partyId})
+                 + (SELECT COUNT(*) FROM FreeholdHistory WHERE authorityPartyId = #{partyId}
+                        OR buyerPartyId = #{partyId})
+                 + (SELECT COUNT(*) FROM SaleFee WHERE buyerPartyId = #{partyId}
+                        OR recipientPartyId = #{partyId})
+                 + (SELECT COUNT(*) FROM PendingRefund WHERE buyerPartyId = #{partyId})
             """)
     int countHistoryNaming(@Param("partyId") int partyId);
 
     @Select("""
             SELECT gp.partyId, gp.groupName, ga.accountId AS groupAccountId, ga.accountKind AS groupAccountKind,
                    (SELECT COUNT(*) FROM LeaseholdContract lc WHERE lc.landlordPartyId = gp.partyId)
-                 + (SELECT COUNT(*) FROM FreeholdContract fc WHERE fc.authorityPartyId = gp.partyId)
+                 + (SELECT COUNT(*) FROM FreeholdContract fc WHERE fc.authorityPartyId = gp.partyId
+                        OR fc.titleHolderPartyId = gp.partyId)
                    AS contractCount
             FROM GroupParty gp
             JOIN AccountParty ga ON ga.partyId = gp.accountPartyId

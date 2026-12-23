@@ -12,7 +12,7 @@ import java.util.UUID;
  *
  * @param freeholdContractId Auto-increment primary key
  * @param authority          The authority overseeing the freehold
- * @param titleHolderId      UUID of the current title holder, or {@code null} if the region is for freehold
+ * @param titleHolderParty   The current title holder, or {@code null} if the region is for freehold
  * @param price              Freehold price (must be &gt; 0), or {@code null} if the region is not for freehold
  * @param acceptingOffers    Whether the region is currently accepting offers
  * @see io.github.md5sha256.realty.api.FreeholdContract
@@ -20,7 +20,7 @@ import java.util.UUID;
 public record FreeholdContractEntity(
         int freeholdContractId,
         @NotNull Party authority,
-        @Nullable UUID titleHolderId,
+        @Nullable Party titleHolderParty,
         @Nullable Double price,
         boolean acceptingOffers
 ) {
@@ -29,6 +29,14 @@ public record FreeholdContractEntity(
      * @return the title holder as a party, if the region has one
      */
     public @NotNull Optional<Party> titleHolder() {
-        return Optional.ofNullable(titleHolderId).map(Party::personal);
+        return Optional.ofNullable(this.titleHolderParty);
+    }
+
+    /**
+     * The titleholder's player UUID, or {@code null} when nobody or an account or group holds it.
+     * Treasury's web API plugin calls this by reflection and casts the result to UUID: keep the name and type.
+     */
+    public @Nullable UUID titleHolderId() {
+        return Party.playerUuidOf(this.titleHolderParty).orElse(null);
     }
 }

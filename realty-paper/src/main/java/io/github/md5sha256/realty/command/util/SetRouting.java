@@ -60,9 +60,7 @@ public final class SetRouting {
             return lease.landlord();
         }
         if (freehold != null) {
-            return freehold.titleHolderId() != null
-                    ? Party.personal(freehold.titleHolderId())
-                    : freehold.authority();
+            return freehold.titleHolder().orElse(freehold.authority());
         }
         return null;
     }

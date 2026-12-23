@@ -31,12 +31,13 @@ public interface MariaPendingRefundMapper extends PendingRefundMapper {
      */
     @Override
     @Select("""
-            INSERT INTO PendingRefund (buyerId, amount, regionName, worldId, reason)
-            VALUES (#{buyerId}, #{amount}, #{regionName}, #{worldId}, #{reason})
+            INSERT INTO PendingRefund (buyerPartyId, placedBy, amount, regionName, worldId, reason)
+            VALUES (#{buyerPartyId}, #{placedBy}, #{amount}, #{regionName}, #{worldId}, #{reason})
             RETURNING pendingRefundId
             """)
     @Options(flushCache = Options.FlushCachePolicy.TRUE, useCache = false)
-    int insert(@Param("buyerId") @NotNull UUID buyerId,
+    int insert(@Param("buyerPartyId") int buyerPartyId,
+               @Param("placedBy") @NotNull UUID placedBy,
                @Param("amount") double amount,
                @Param("regionName") @NotNull String regionName,
                @Param("worldId") @Nullable UUID worldId,
@@ -44,7 +45,7 @@ public interface MariaPendingRefundMapper extends PendingRefundMapper {
 
     @Override
     @Select("""
-            SELECT pendingRefundId, buyerId, amount, regionName, worldId, reason, status, attempts,
+            SELECT pendingRefundId, buyerPartyId, placedBy, amount, regionName, worldId, reason, status, attempts,
                    lastAttemptAt, lastError
             FROM PendingRefund
             WHERE status = 'pending'
@@ -55,7 +56,8 @@ public interface MariaPendingRefundMapper extends PendingRefundMapper {
     @Results(id = "pendingRefundRow")
     @ConstructorArgs({
             @Arg(column = "pendingRefundId", javaType = int.class),
-            @Arg(column = "buyerId", javaType = UUID.class),
+            @Arg(column = "buyerPartyId", javaType = int.class),
+            @Arg(column = "placedBy", javaType = UUID.class),
             @Arg(column = "amount", javaType = double.class),
             @Arg(column = "regionName", javaType = String.class),
             @Arg(column = "worldId", javaType = UUID.class),
@@ -70,7 +72,7 @@ public interface MariaPendingRefundMapper extends PendingRefundMapper {
 
     @Override
     @Select("""
-            SELECT pendingRefundId, buyerId, amount, regionName, worldId, reason, status, attempts,
+            SELECT pendingRefundId, buyerPartyId, placedBy, amount, regionName, worldId, reason, status, attempts,
                    lastAttemptAt, lastError
             FROM PendingRefund
             WHERE status = 'paying'

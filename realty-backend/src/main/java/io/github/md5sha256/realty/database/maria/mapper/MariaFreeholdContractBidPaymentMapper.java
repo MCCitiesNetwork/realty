@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.database.maria.mapper;
 
+import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.database.entity.FreeholdContractBidPaymentEntity;
 import io.github.md5sha256.realty.database.mapper.FreeholdContractBidPaymentMapper;
 import org.apache.ibatis.annotations.Arg;
@@ -27,7 +28,7 @@ public interface MariaFreeholdContractBidPaymentMapper extends FreeholdContractB
 
     @Override
     @Select("""
-            SELECT scbp.bidId, scbp.freeholdContractAuctionId, scbp.realtyRegionId, scbp.bidderId,
+            SELECT scbp.bidId, scbp.freeholdContractAuctionId, scbp.realtyRegionId, scbp.bidderPartyId, scbp.placedBy,
                    scbp.bidPrice, scbp.paymentDeadline, scbp.currentPayment, scbp.totalDue, scbp.oldRules,
                    scbp.pendingPayment, scbp.pendingSince
             FROM FreeholdContractBidPayment scbp
@@ -40,7 +41,8 @@ public interface MariaFreeholdContractBidPaymentMapper extends FreeholdContractB
             @Arg(column = "bidId", javaType = int.class),
             @Arg(column = "freeholdContractAuctionId", javaType = int.class),
             @Arg(column = "realtyRegionId", javaType = int.class),
-            @Arg(column = "bidderId", javaType = UUID.class),
+            @Arg(column = "bidderPartyId", javaType = Party.class, select = PartySql.SELECT_BY_ID),
+            @Arg(column = "placedBy", javaType = UUID.class),
             @Arg(column = "bidPrice", javaType = double.class),
             @Arg(column = "paymentDeadline", javaType = LocalDateTime.class),
             @Arg(column = "currentPayment", javaType = double.class),
@@ -54,7 +56,7 @@ public interface MariaFreeholdContractBidPaymentMapper extends FreeholdContractB
 
     @Override
     @Select("""
-            SELECT scbp.bidId, scbp.freeholdContractAuctionId, scbp.realtyRegionId, scbp.bidderId,
+            SELECT scbp.bidId, scbp.freeholdContractAuctionId, scbp.realtyRegionId, scbp.bidderPartyId, scbp.placedBy,
                    scbp.bidPrice, scbp.paymentDeadline, scbp.currentPayment, scbp.totalDue, scbp.oldRules,
                    scbp.pendingPayment, scbp.pendingSince
             FROM FreeholdContractBidPayment scbp
@@ -64,7 +66,8 @@ public interface MariaFreeholdContractBidPaymentMapper extends FreeholdContractB
             @Arg(column = "bidId", javaType = int.class),
             @Arg(column = "freeholdContractAuctionId", javaType = int.class),
             @Arg(column = "realtyRegionId", javaType = int.class),
-            @Arg(column = "bidderId", javaType = UUID.class),
+            @Arg(column = "bidderPartyId", javaType = Party.class, select = PartySql.SELECT_BY_ID),
+            @Arg(column = "placedBy", javaType = UUID.class),
             @Arg(column = "bidPrice", javaType = double.class),
             @Arg(column = "paymentDeadline", javaType = LocalDateTime.class),
             @Arg(column = "currentPayment", javaType = double.class),
@@ -77,7 +80,7 @@ public interface MariaFreeholdContractBidPaymentMapper extends FreeholdContractB
 
     @Override
     @Select("""
-            SELECT scbp.bidId, scbp.freeholdContractAuctionId, scbp.realtyRegionId, scbp.bidderId,
+            SELECT scbp.bidId, scbp.freeholdContractAuctionId, scbp.realtyRegionId, scbp.bidderPartyId, scbp.placedBy,
                    scbp.bidPrice, scbp.paymentDeadline, scbp.currentPayment, scbp.totalDue, scbp.oldRules,
                    scbp.pendingPayment, scbp.pendingSince
             FROM FreeholdContractBidPayment scbp
@@ -89,7 +92,7 @@ public interface MariaFreeholdContractBidPaymentMapper extends FreeholdContractB
 
     @Override
     @Select("""
-            SELECT scbp.bidId, scbp.freeholdContractAuctionId, scbp.realtyRegionId, scbp.bidderId,
+            SELECT scbp.bidId, scbp.freeholdContractAuctionId, scbp.realtyRegionId, scbp.bidderPartyId, scbp.placedBy,
                    scbp.bidPrice, scbp.paymentDeadline, scbp.currentPayment, scbp.totalDue, scbp.oldRules,
                    scbp.pendingPayment, scbp.pendingSince
             FROM FreeholdContractBidPayment scbp
@@ -120,13 +123,13 @@ public interface MariaFreeholdContractBidPaymentMapper extends FreeholdContractB
                 scbp.pendingSince = NULL
             WHERE rr.worldGuardRegionId = #{worldGuardRegionId}
             AND rr.worldId = #{worldId}
-            AND scbp.bidderId = #{bidderId}
+            AND scbp.bidderPartyId = #{bidderPartyId}
             AND scbp.pendingPayment > 0
             AND ABS(scbp.pendingPayment - #{amount}) < 0.005
             """)
     int confirmPending(@Param("worldGuardRegionId") @NotNull String worldGuardRegionId,
                        @Param("worldId") @NotNull UUID worldId,
-                       @Param("bidderId") @NotNull UUID bidderId,
+                       @Param("bidderPartyId") int bidderPartyId,
                        @Param("amount") double amount);
 
     @Override
@@ -137,18 +140,18 @@ public interface MariaFreeholdContractBidPaymentMapper extends FreeholdContractB
                 scbp.pendingSince = NULL
             WHERE rr.worldGuardRegionId = #{worldGuardRegionId}
             AND rr.worldId = #{worldId}
-            AND scbp.bidderId = #{bidderId}
+            AND scbp.bidderPartyId = #{bidderPartyId}
             AND scbp.pendingPayment > 0
             AND ABS(scbp.pendingPayment - #{amount}) < 0.005
             """)
     int clearPending(@Param("worldGuardRegionId") @NotNull String worldGuardRegionId,
                      @Param("worldId") @NotNull UUID worldId,
-                     @Param("bidderId") @NotNull UUID bidderId,
+                     @Param("bidderPartyId") int bidderPartyId,
                      @Param("amount") double amount);
 
     @Override
     @Select("""
-            SELECT scbp.bidId, scbp.freeholdContractAuctionId, scbp.realtyRegionId, scbp.bidderId,
+            SELECT scbp.bidId, scbp.freeholdContractAuctionId, scbp.realtyRegionId, scbp.bidderPartyId, scbp.placedBy,
                    scbp.bidPrice, scbp.paymentDeadline, scbp.currentPayment, scbp.totalDue, scbp.oldRules,
                    scbp.pendingPayment, scbp.pendingSince
             FROM FreeholdContractBidPayment scbp
@@ -161,34 +164,34 @@ public interface MariaFreeholdContractBidPaymentMapper extends FreeholdContractB
 
     @Override
     @Insert("""
-            INSERT INTO FreeholdContractBidPayment (bidId, freeholdContractAuctionId, realtyRegionId, bidderId, bidPrice, paymentDeadline, currentPayment, totalDue)
-            SELECT scb.bidId, scb.freeholdContractAuctionId, sca.realtyRegionId, scb.bidderId, scb.bidPrice, #{paymentDeadline}, 0, #{totalDue}
+            INSERT INTO FreeholdContractBidPayment (bidId, freeholdContractAuctionId, realtyRegionId, bidderPartyId, placedBy, bidPrice, paymentDeadline, currentPayment, totalDue)
+            SELECT scb.bidId, scb.freeholdContractAuctionId, sca.realtyRegionId, scb.bidderPartyId, scb.placedBy, scb.bidPrice, #{paymentDeadline}, 0, #{totalDue}
             FROM FreeholdContractBid scb
             INNER JOIN FreeholdContractAuction sca ON sca.freeholdContractAuctionId = scb.freeholdContractAuctionId
             INNER JOIN RealtyRegion rr ON rr.realtyRegionId = sca.realtyRegionId
             WHERE rr.worldGuardRegionId = #{worldGuardRegionId}
             AND rr.worldId = #{worldId}
-            AND scb.bidderId = #{bidderId}
+            AND scb.bidderPartyId = #{bidderPartyId}
             AND sca.ended = FALSE
             ORDER BY scb.bidPrice DESC
             LIMIT 1
             """)
     int insertPayment(@Param("worldGuardRegionId") @NotNull String worldGuardRegionId,
                       @Param("worldId") @NotNull UUID worldId,
-                      @Param("bidderId") @NotNull UUID bidderId,
+                      @Param("bidderPartyId") int bidderPartyId,
                       @Param("bidPrice") double bidPrice,
                       @Param("paymentDeadline") @NotNull LocalDateTime paymentDeadline,
                       @Param("totalDue") double totalDue);
 
     @Override
     @Insert("""
-            INSERT INTO FreeholdContractBidPayment (bidId, freeholdContractAuctionId, realtyRegionId, bidderId, bidPrice, paymentDeadline, currentPayment, totalDue)
-            SELECT scb.bidId, scb.freeholdContractAuctionId, sca.realtyRegionId, scb.bidderId, scb.bidPrice, #{paymentDeadline}, 0, scb.bidPrice
+            INSERT INTO FreeholdContractBidPayment (bidId, freeholdContractAuctionId, realtyRegionId, bidderPartyId, placedBy, bidPrice, paymentDeadline, currentPayment, totalDue)
+            SELECT scb.bidId, scb.freeholdContractAuctionId, sca.realtyRegionId, scb.bidderPartyId, scb.placedBy, scb.bidPrice, #{paymentDeadline}, 0, scb.bidPrice
             FROM FreeholdContractBid scb
             INNER JOIN FreeholdContractAuction sca ON sca.freeholdContractAuctionId = scb.freeholdContractAuctionId
             WHERE scb.freeholdContractAuctionId = #{freeholdContractAuctionId}
-            AND scb.bidderId NOT IN (
-                SELECT defaulted.bidderId
+            AND scb.bidderPartyId NOT IN (
+                SELECT defaulted.bidderPartyId
                 FROM FreeholdContractBid defaulted
                 WHERE defaulted.freeholdContractAuctionId = #{freeholdContractAuctionId}
                 AND defaulted.bidPrice >= #{missedBidPrice}
@@ -215,11 +218,11 @@ public interface MariaFreeholdContractBidPaymentMapper extends FreeholdContractB
             SET scbp.currentPayment = #{payment}
             WHERE rr.worldGuardRegionId = #{worldGuardRegionId}
             AND rr.worldId = #{worldId}
-            AND scbp.bidderId = #{bidderId}
+            AND scbp.bidderPartyId = #{bidderPartyId}
             """)
     int updatePayment(@Param("worldGuardRegionId") @NotNull String worldGuardRegionId,
                       @Param("worldId") @NotNull UUID worldId,
-                      @Param("bidderId") @NotNull UUID bidderId,
+                      @Param("bidderPartyId") int bidderPartyId,
                       @Param("payment") double payment);
 
     @Override
@@ -229,12 +232,12 @@ public interface MariaFreeholdContractBidPaymentMapper extends FreeholdContractB
             SET scbp.currentPayment = #{newPayment}
             WHERE rr.worldGuardRegionId = #{worldGuardRegionId}
             AND rr.worldId = #{worldId}
-            AND scbp.bidderId = #{bidderId}
+            AND scbp.bidderPartyId = #{bidderPartyId}
             AND scbp.currentPayment = #{expectedCurrent}
             """)
     int atomicUpdatePayment(@Param("worldGuardRegionId") @NotNull String worldGuardRegionId,
                             @Param("worldId") @NotNull UUID worldId,
-                            @Param("bidderId") @NotNull UUID bidderId,
+                            @Param("bidderPartyId") int bidderPartyId,
                             @Param("expectedCurrent") double expectedCurrent,
                             @Param("newPayment") double newPayment);
 

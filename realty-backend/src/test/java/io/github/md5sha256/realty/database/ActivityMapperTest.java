@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.database;
 
+import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.database.entity.ActivityRow;
 import org.junit.jupiter.api.Assertions;
@@ -8,7 +9,9 @@ import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -33,12 +36,12 @@ class ActivityMapperTest extends AbstractDatabaseTest {
     void seed() {
         try (SqlSessionWrapper session = database.openSession(true)) {
             int bobPartyId = session.partyMapper().findOrInsert(Party.personal(BOB));
-            session.freeholdHistoryMapper().insert("plot_a", WORLD_ID, "BUY", ALICE, bobPartyId, 21500.0);
+            session.freeholdHistoryMapper().insert("plot_a", WORLD_ID, "BUY", partyId(session, ALICE), bobPartyId, 21500.0);
             session.leaseholdHistoryMapper().insert("plot_b", WORLD_ID, "RENT", ALICE, bobPartyId,
                     800.0, 604800L, 3);
             session.agentHistoryMapper().insert("plot_c", WORLD_ID, "AGENT_ADD", ALICE, BOB);
-            session.freeholdHistoryMapper().insert("plot_d", WORLD_ID, "SET_PRICE", ALICE, bobPartyId, 100.0);
-            session.freeholdHistoryMapper().insert("plot_e", OTHER_WORLD, "BUY", ALICE, bobPartyId, 50.0);
+            session.freeholdHistoryMapper().insert("plot_d", WORLD_ID, "SET_PRICE", partyId(session, ALICE), bobPartyId, 100.0);
+            session.freeholdHistoryMapper().insert("plot_e", OTHER_WORLD, "BUY", partyId(session, ALICE), bobPartyId, 50.0);
         }
     }
 
@@ -115,9 +118,23 @@ class ActivityMapperTest extends AbstractDatabaseTest {
         List<ActivityRow> rows = page(List.of("BUY", "RENT", "AGENT_ADD"), null, null, 50, 0);
         for (String regionId : List.of("plot_a", "plot_b", "plot_c")) {
             ActivityRow row = rowFor(rows, regionId);
-            Assertions.assertEquals(ALICE, row.firstPlayerId(), regionId);
+            Assertions.assertEquals(Party.personal(ALICE), row.firstParty(), regionId);
             Assertions.assertEquals(Party.personal(BOB), row.secondParty(), regionId);
         }
+    }
+
+    @Test
+    void readsABuyerThatIsNotAPlayer() {
+        Party.Account firm = Party.account(7, AccountKind.BUSINESS);
+        try (SqlSessionWrapper session = database.openSession(true)) {
+            session.freeholdHistoryMapper().insert("plot_firm", WORLD_ID, "BUY", session.partyMapper().findOrInsert(firm),
+                    partyId(session, BOB), 900.0);
+            session.freeholdHistoryMapper().insert("plot_nobody", WORLD_ID, "BUY", null, partyId(session, BOB), 900.0);
+        }
+        Map<String, ActivityRow> rows = new HashMap<>();
+        page(TICKER, WORLD_ID, null, 50, 0).forEach(row -> rows.put(row.worldGuardRegionId(), row));
+        Assertions.assertEquals(firm, rows.get("plot_firm").firstParty());
+        Assertions.assertNull(rows.get("plot_nobody").firstParty());
     }
 
     @Test
@@ -186,7 +203,7 @@ class ActivityMapperTest extends AbstractDatabaseTest {
         try (SqlSessionWrapper session = database.openSession(true)) {
             int authorityPartyId = session.partyMapper().findOrInsert(Party.personal(BOB));
             for (int i = 0; i < 2; i++) {
-                session.freeholdHistoryMapper().insert("plot_sold_twice", WORLD_ID, "BUY", ALICE,
+                session.freeholdHistoryMapper().insert("plot_sold_twice", WORLD_ID, "BUY", partyId(session, ALICE),
                         authorityPartyId, 900.0);
             }
         }

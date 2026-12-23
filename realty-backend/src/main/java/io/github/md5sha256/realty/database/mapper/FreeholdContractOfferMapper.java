@@ -20,7 +20,9 @@ public interface FreeholdContractOfferMapper {
 
     @Nullable List<FreeholdContractOfferEntity> selectByRegion(@NotNull String worldGuardRegionId, @NotNull UUID worldId);
 
-    int insertOffer(@NotNull String worldGuardRegionId, @NotNull UUID worldId, @NotNull UUID offererId, double offerPrice);
+    /** @param placedBy the player making the offer for the party */
+    int insertOffer(@NotNull String worldGuardRegionId, @NotNull UUID worldId, int offererPartyId, @NotNull UUID placedBy,
+                    double offerPrice);
 
     /**
      * Puts back an offer that was withdrawn, with the time it was first made. It gets a
@@ -29,14 +31,14 @@ public interface FreeholdContractOfferMapper {
      *
      * @return how many rows were written: one, or none if theirs was already there
      */
-    int restoreOffer(@NotNull String worldGuardRegionId, @NotNull UUID worldId, @NotNull UUID offererId,
+    int restoreOffer(@NotNull String worldGuardRegionId, @NotNull UUID worldId, int offererPartyId, @NotNull UUID placedBy,
                      double offerPrice, @NotNull LocalDateTime offerTime);
 
     int deleteOffers(@NotNull String worldGuardRegionId, @NotNull UUID worldId);
 
-    int deleteOfferByOfferer(@NotNull String worldGuardRegionId, @NotNull UUID worldId, @NotNull UUID offererId);
+    int deleteOfferByOfferer(@NotNull String worldGuardRegionId, @NotNull UUID worldId, int offererPartyId);
 
-    int deleteOtherOffers(@NotNull String worldGuardRegionId, @NotNull UUID worldId, @NotNull UUID excludedOffererId);
+    int deleteOtherOffers(@NotNull String worldGuardRegionId, @NotNull UUID worldId, int excludedOffererPartyId);
 
     /**
      * Checks whether the region has any offer at all, regardless of offerer.
@@ -47,13 +49,13 @@ public interface FreeholdContractOfferMapper {
      */
     boolean existsByRegion(@NotNull String worldGuardRegionId, @NotNull UUID worldId);
 
-    boolean existsByOfferer(@NotNull String worldGuardRegionId, @NotNull UUID worldId, @NotNull UUID offererId);
+    boolean existsByOfferer(@NotNull String worldGuardRegionId, @NotNull UUID worldId, int offererPartyId);
 
-    @Nullable FreeholdContractOfferEntity selectByOfferer(@NotNull String worldGuardRegionId, @NotNull UUID worldId, @NotNull UUID offererId);
+    @Nullable FreeholdContractOfferEntity selectByOfferer(@NotNull String worldGuardRegionId, @NotNull UUID worldId, int offererPartyId);
 
-    @NotNull List<OutboundOfferView> selectAllByOfferer(@NotNull UUID offererId);
+    @NotNull List<OutboundOfferView> selectAllByOfferer(int offererPartyId);
 
-    @NotNull List<InboundOfferView> selectAllByTitleHolder(@NotNull UUID titleHolderId);
+    @NotNull List<InboundOfferView> selectAllByTitleHolder(int titleHolderPartyId);
 
     /** Every open offer on every region, with its payment once accepted, oldest first. */
     @NotNull List<InboundOfferView> selectAllOpen();

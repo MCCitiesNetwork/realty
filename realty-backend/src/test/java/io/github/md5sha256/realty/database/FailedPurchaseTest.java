@@ -56,7 +56,7 @@ class FailedPurchaseTest extends AbstractDatabaseTest {
 
     /** What a buyer who cannot pay does to a region: a reservation, then its undoing. */
     private static void tryToBuyAndFailToPay(String regionId, UUID buyer) {
-        logic.rollbackBuy(regionId, WORLD_ID, buyer, reserve(regionId, buyer));
+        logic.rollbackBuy(regionId, WORLD_ID, Party.personal(buyer), reserve(regionId, buyer));
     }
 
     private static List<FreeholdHistoryEntity> salesRecorded(String regionId) {
@@ -147,7 +147,7 @@ class FailedPurchaseTest extends AbstractDatabaseTest {
         Assertions.assertEquals(2, after.size());
         for (FreeholdContractOfferEntity was : before) {
             FreeholdContractOfferEntity is = after.stream()
-                    .filter(offer -> offer.offererId().equals(was.offererId()))
+                    .filter(offer -> offer.offerer().equals(was.offerer()))
                     .findFirst().orElseThrow();
             Assertions.assertEquals(was.offerPrice(), is.offerPrice());
             Assertions.assertEquals(was.offerTime(), is.offerTime(), "made when it was first made");
@@ -197,7 +197,7 @@ class FailedPurchaseTest extends AbstractDatabaseTest {
 
         List<FreeholdHistoryEntity> sales = salesRecorded(regionId);
         Assertions.assertEquals(1, sales.size());
-        Assertions.assertEquals(someoneWithMoney, sales.getFirst().buyerId());
+        Assertions.assertEquals(Party.personal(someoneWithMoney), sales.getFirst().buyer());
         Assertions.assertEquals(someoneWithMoney, titleHolderOf(regionId));
     }
 
@@ -213,7 +213,7 @@ class FailedPurchaseTest extends AbstractDatabaseTest {
         BuyResult.Success reserved = reserve(regionId, BUYER);
         placeOffer(regionId, OFFERER, 650.0);
 
-        Assertions.assertDoesNotThrow(() -> logic.rollbackBuy(regionId, WORLD_ID, BUYER, reserved));
+        Assertions.assertDoesNotThrow(() -> logic.rollbackBuy(regionId, WORLD_ID, Party.personal(BUYER), reserved));
 
         Assertions.assertEquals(TITLE_HOLDER, titleHolderOf(regionId));
         Assertions.assertEquals(ASKING_PRICE, logic.getRegionInfo(regionId, WORLD_ID).freehold().price());
@@ -230,7 +230,7 @@ class FailedPurchaseTest extends AbstractDatabaseTest {
         BuyResult.Success reserved = reserve(regionId, BUYER);
         sanction(regionId, AUCTIONEER);
 
-        Assertions.assertDoesNotThrow(() -> logic.rollbackBuy(regionId, WORLD_ID, BUYER, reserved));
+        Assertions.assertDoesNotThrow(() -> logic.rollbackBuy(regionId, WORLD_ID, Party.personal(BUYER), reserved));
 
         Assertions.assertEquals(TITLE_HOLDER, titleHolderOf(regionId));
         Assertions.assertTrue(isSanctioned(regionId, AUCTIONEER));
@@ -241,7 +241,7 @@ class FailedPurchaseTest extends AbstractDatabaseTest {
     void aRegionHeldByNobodyGoesBackToNobody() {
         // Held by its authority, with no title holder of its own.
         String regionId = "failed_purchase_" + REGION_COUNTER.incrementAndGet();
-        Assertions.assertTrue(logic.createFreehold(regionId, WORLD_ID, ASKING_PRICE, Party.personal(AUTHORITY), null));
+        Assertions.assertTrue(logic.createFreehold(regionId, WORLD_ID, ASKING_PRICE, Party.personal(AUTHORITY), (Party) null));
 
         tryToBuyAndFailToPay(regionId, BUYER);
 
@@ -256,7 +256,7 @@ class FailedPurchaseTest extends AbstractDatabaseTest {
         // payment, for example because the account was archived since.
         Party government = Party.account(42, AccountKind.GOVERNMENT);
         String regionId = "failed_purchase_" + REGION_COUNTER.incrementAndGet();
-        Assertions.assertTrue(logic.createFreehold(regionId, WORLD_ID, ASKING_PRICE, government, null));
+        Assertions.assertTrue(logic.createFreehold(regionId, WORLD_ID, ASKING_PRICE, government, (Party) null));
         openToOffers(regionId, WORLD_ID);
         placeOffer(regionId, OFFERER, 500.0);
 
@@ -296,11 +296,11 @@ class FailedPurchaseTest extends AbstractDatabaseTest {
         String regionId = regionForSale();
         placeOffer(regionId, OFFERER, 500.0);
         BuyResult.Success failed = reserve(regionId, BUYER);
-        logic.rollbackBuy(regionId, WORLD_ID, BUYER, failed);
+        logic.rollbackBuy(regionId, WORLD_ID, Party.personal(BUYER), failed);
         UUID someoneWithMoney = UUID.randomUUID();
         reserve(regionId, someoneWithMoney);
 
-        logic.rollbackBuy(regionId, WORLD_ID, BUYER, failed);
+        logic.rollbackBuy(regionId, WORLD_ID, Party.personal(BUYER), failed);
 
         Assertions.assertEquals(1, salesRecorded(regionId).size());
         Assertions.assertEquals(someoneWithMoney, titleHolderOf(regionId));
@@ -316,7 +316,7 @@ class FailedPurchaseTest extends AbstractDatabaseTest {
         BuyResult.Success reserved = reserve(regionId, BUYER);
         logic.setTitleHolder(regionId, WORLD_ID, givenTo);
 
-        logic.rollbackBuy(regionId, WORLD_ID, BUYER, reserved);
+        logic.rollbackBuy(regionId, WORLD_ID, Party.personal(BUYER), reserved);
 
         Assertions.assertEquals(givenTo, titleHolderOf(regionId));
         Assertions.assertEquals(List.of(), salesRecorded(regionId), "and the buyer still did not buy it");
@@ -330,7 +330,7 @@ class FailedPurchaseTest extends AbstractDatabaseTest {
         BuyResult.Success reserved = reserve(regionId, BUYER);
         logic.deleteRegion(regionId, WORLD_ID);
 
-        Assertions.assertDoesNotThrow(() -> logic.rollbackBuy(regionId, WORLD_ID, BUYER, reserved));
+        Assertions.assertDoesNotThrow(() -> logic.rollbackBuy(regionId, WORLD_ID, Party.personal(BUYER), reserved));
 
         Assertions.assertEquals(List.of(), salesRecorded(regionId));
     }
@@ -344,7 +344,7 @@ class FailedPurchaseTest extends AbstractDatabaseTest {
 
         try (SqlSessionWrapper wrapper = database.openSession()) {
             wrapper.freeholdHistoryMapper().insertReturningId(
-                    regionId, WORLD_ID, HistoryEventType.BUY.name(), BUYER,
+                    regionId, WORLD_ID, HistoryEventType.BUY.name(), partyId(wrapper, BUYER),
                     wrapper.partyMapper().findOrInsert(Party.personal(AUTHORITY)), ASKING_PRICE);
             // No commit: whatever was to follow failed.
         }
@@ -365,7 +365,7 @@ class FailedPurchaseTest extends AbstractDatabaseTest {
         Assertions.assertEquals(BUYER, titleHolderOf(regionId));
         List<FreeholdHistoryEntity> sales = salesRecorded(regionId);
         Assertions.assertEquals(1, sales.size());
-        Assertions.assertEquals(BUYER, sales.getFirst().buyerId());
+        Assertions.assertEquals(Party.personal(BUYER), sales.getFirst().buyer());
         Assertions.assertEquals(Party.personal(AUTHORITY), sales.getFirst().authority());
         Assertions.assertEquals(ASKING_PRICE, sales.getFirst().price());
         Assertions.assertEquals(ASKING_PRICE, logic.getRegionInfo(regionId, WORLD_ID).lastSoldPrice());
@@ -394,7 +394,7 @@ class FailedPurchaseTest extends AbstractDatabaseTest {
         BuyResult.Success reserved = reserve(regionId, BUYER);
 
         Assertions.assertEquals(1, reserved.undo().offers().size());
-        Assertions.assertEquals(OFFERER, reserved.undo().offers().getFirst().offererId());
+        Assertions.assertEquals(Party.personal(OFFERER), reserved.undo().offers().getFirst().offerer());
         Assertions.assertEquals(500.0, reserved.undo().offers().getFirst().offerPrice());
         Assertions.assertEquals(List.of(AUCTIONEER), reserved.undo().auctioneers());
         Assertions.assertEquals(salesRecorded(regionId).getFirst().historyId(), reserved.undo().historyId());
@@ -427,7 +427,7 @@ class FailedPurchaseTest extends AbstractDatabaseTest {
         try (SqlSessionWrapper wrapper = database.openSession();
              SqlSession session = wrapper.session()) {
             wrapper.freeholdContractBidPaymentMapper().insertPayment(
-                    regionId, WORLD_ID, OFFERER, 0, LocalDateTime.now().plusDays(1), 200.0);
+                    regionId, WORLD_ID, partyId(wrapper, OFFERER), 0, LocalDateTime.now().plusDays(1), 200.0);
             session.commit();
         }
 

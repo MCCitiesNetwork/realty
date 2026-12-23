@@ -63,7 +63,7 @@ class GuardedTermSetterTest extends AbstractDatabaseTest {
 
     private static String unsoldFreehold() {
         String regionId = uniqueRegionId();
-        Assertions.assertTrue(logic.createFreehold(regionId, WORLD_ID, 500.0, Party.personal(AUTHORITY), null));
+        Assertions.assertTrue(logic.createFreehold(regionId, WORLD_ID, 500.0, Party.personal(AUTHORITY), (Party) null));
         return regionId;
     }
 
@@ -201,7 +201,7 @@ class GuardedTermSetterTest extends AbstractDatabaseTest {
     @Test
     void strangerLearnsNothingAboutAnAuction() {
         String id = freehold();
-        logic.setTitleHolder(id, WORLD_ID, null);
+        logic.setTitleHolder(id, WORLD_ID, (Party) null);
         Assertions.assertInstanceOf(CreateAuctionResult.Success.class,
                 logic.createAuction(id, WORLD_ID, AS_AUTHORITY, 3600, 3600, 100.0, 10.0));
         Assertions.assertInstanceOf(SetPriceResult.NotAuthorized.class,
@@ -323,10 +323,10 @@ class GuardedTermSetterTest extends AbstractDatabaseTest {
             logic.setTitleHolder(id, WORLD_ID, PLAYER_B);
             RealtyBackendImpl.endRead(first); // as the setters do between their reads and their write
             int updated = first.freeholdContractMapper()
-                    .updatePriceByRegion(id, WORLD_ID, 1.0, true, PLAYER_A, null);
+                    .updatePriceByRegion(id, WORLD_ID, 1.0, true, partyId(first, PLAYER_A), null);
             Assertions.assertEquals(0, updated);
             Assertions.assertEquals(WriteRefusal.HOLDER_DIFFERS,
-                    RealtyBackendImpl.diagnoseFreeholdRefusal(first, id, WORLD_ID, true, PLAYER_A, null));
+                    RealtyBackendImpl.diagnoseFreeholdRefusal(first, id, WORLD_ID, true, partyId(first, PLAYER_A), null));
         }
         Assertions.assertEquals(500.0, freeholdContract(id).price());
         Assertions.assertEquals(PLAYER_B, freeholdContract(id).titleHolderId());

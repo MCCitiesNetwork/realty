@@ -6,6 +6,7 @@ import com.sk89q.worldguard.WorldGuard;
 import com.sk89q.worldguard.protection.ApplicableRegionSet;
 import com.sk89q.worldguard.protection.managers.RegionManager;
 import com.sk89q.worldguard.protection.regions.ProtectedRegion;
+import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.WorldGuardRegion;
 import org.bukkit.Location;
 import org.bukkit.Server;
@@ -171,10 +172,15 @@ public class WorldGuardRegionResolver implements ArgumentParser<Source, WorldGua
                             if (page.size() < 256) break;
                         }
                     } else if (candidates.actor() != null) {
+                        Integer actorPartyId = operation == Operation.TENANCY ? null
+                                : session.partyMapper().findId(Party.personal(candidates.actor()));
+                        if (operation != Operation.TENANCY && actorPartyId == null) {
+                            return List.<Suggestion>of();
+                        }
                         for (int offset = 0; ; offset += 256) {
                             var page = operation == Operation.TENANCY
                                     ? mapper.selectRegionsByTenant(candidates.actor(), 256, offset)
-                                    : mapper.selectRegionsByTitleHolder(candidates.actor(), 256, offset);
+                                    : mapper.selectRegionsByTitleHolder(actorPartyId, 256, offset);
                             for (var row : page) {
                                 if (candidates.world().equals(row.worldId())) allowed.add(row.worldGuardRegionId());
                             }

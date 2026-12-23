@@ -124,7 +124,7 @@ class RegionContractFieldsTest {
                 LocalDateTime.of(2026, 9, 3, 9, 0),
                 5000.0, 250.0, false);
         FreeholdContractBid bid = new FreeholdContractBid(
-                1, bidder, 6000.0, LocalDateTime.of(2026, 9, 2, 9, 0));
+                1, Party.personal(bidder), bidder, 6000.0, LocalDateTime.of(2026, 9, 2, 9, 0));
         RealtyRestServer server = TestServers.withRegionInfo(
                 new RealtyBackend.RegionInfo(null, null, auction, null, bid),
                 RegionState.FOR_SALE,

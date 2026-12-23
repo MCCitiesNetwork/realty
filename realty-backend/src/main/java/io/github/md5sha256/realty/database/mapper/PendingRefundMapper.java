@@ -18,7 +18,7 @@ import java.util.UUID;
 public interface PendingRefundMapper {
 
     /** @return the new refund's {@code pendingRefundId} */
-    int insert(@NotNull UUID buyerId, double amount, @NotNull String regionName,
+    int insert(int buyerPartyId, @NotNull UUID placedBy, double amount, @NotNull String regionName,
                @Nullable UUID worldId, @NotNull String reason);
 
     /**

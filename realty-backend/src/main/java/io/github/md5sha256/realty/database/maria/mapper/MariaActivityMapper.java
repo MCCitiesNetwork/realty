@@ -55,12 +55,13 @@ public interface MariaActivityMapper extends ActivityMapper {
             <bind name="window" value="limit + offset" />
             SELECT * FROM (
                 (SELECT 'freehold' AS kind, fh.historyId, fh.worldGuardRegionId, fh.worldId, fh.eventType,
-                        fh.eventTime, fh.buyerId AS firstPlayerId,
+                        fh.eventTime, bpp.playerUuid AS firstPlayerId,
+                        IF(bpp.partyId IS NULL, fh.buyerPartyId, NULL) AS firstOtherPartyId,
                         fh.price, CAST(NULL AS SIGNED) AS durationSeconds,
                         CAST(NULL AS SIGNED) AS extensionsRemaining,
                  """ + PartySql.AUTHORITY_AS_SECOND_COLUMNS + """
                  FROM FreeholdHistory fh
-                 """ + PartySql.AUTHORITY_JOINS_HISTORY + """
+                 """ + PartySql.AUTHORITY_JOINS_HISTORY + PartySql.BUYER_PLAYER_JOIN_HISTORY + """
                  WHERE fh.eventType IN
                  <foreach item="t" collection="eventTypes" open="(" separator="," close=")">#{t}</foreach>
                  <if test="worldId != null">AND fh.worldId = #{worldId}</if>
@@ -69,6 +70,7 @@ public interface MariaActivityMapper extends ActivityMapper {
                 UNION ALL
                 (SELECT 'leasehold' AS kind, lh.historyId, lh.worldGuardRegionId, lh.worldId, lh.eventType,
                         lh.eventTime, lh.tenantId AS firstPlayerId,
+                        CAST(NULL AS SIGNED) AS firstOtherPartyId,
                         lh.price, lh.durationSeconds, lh.extensionsRemaining,
                  """ + PartySql.LANDLORD_AS_SECOND_COLUMNS + """
                  FROM LeaseholdHistory lh
@@ -81,6 +83,7 @@ public interface MariaActivityMapper extends ActivityMapper {
                 UNION ALL
                 (SELECT 'agent' AS kind, historyId, worldGuardRegionId, worldId, eventType, eventTime,
                         agentId AS firstPlayerId,
+                        CAST(NULL AS SIGNED) AS firstOtherPartyId,
                         CAST(NULL AS DECIMAL(20,2)) AS price, CAST(NULL AS SIGNED) AS durationSeconds,
                         CAST(NULL AS SIGNED) AS extensionsRemaining,
                         'PERSONAL' AS second_kind, actorId AS second_playerUuid,
@@ -104,6 +107,7 @@ public interface MariaActivityMapper extends ActivityMapper {
             @Arg(column = "eventType", javaType = String.class),
             @Arg(column = "eventTime", javaType = LocalDateTime.class),
             @Arg(column = "firstPlayerId", javaType = UUID.class),
+            @Arg(column = "firstOtherPartyId", select = PartySql.SELECT_BY_ID, javaType = Party.class),
             @Arg(resultMap = PartySql.RESULT_MAP, columnPrefix = "second_", javaType = Party.class),
             @Arg(column = "price", javaType = Double.class),
             @Arg(column = "durationSeconds", javaType = Long.class),

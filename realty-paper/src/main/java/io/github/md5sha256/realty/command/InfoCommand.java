@@ -190,7 +190,7 @@ public record InfoCommand(@NotNull RealtyPaperApi api,
                                 @NotNull FreeholdContractEntity freehold,
                                 @Nullable Double lastSoldPrice,
                                 @NotNull String membersStr) {
-        String titleHolder = freehold.titleHolderId() != null ? partyNames.display(freehold.titleHolderId()) : "N/A";
+        String titleHolder = freehold.titleHolder().map(partyNames::display).orElse("N/A");
         String authority = partyNames.display(freehold.authority());
 
         if (freehold.price() != null) {

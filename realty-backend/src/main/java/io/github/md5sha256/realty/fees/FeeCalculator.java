@@ -14,7 +14,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalDouble;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * Works out the fees on a sale. The levy comes first, then player fees in the order given.
@@ -46,7 +45,7 @@ public final class FeeCalculator {
 
     /**
      * @param price       the sale price.
-     * @param buyerId     the buyer; fees to the buyer are skipped.
+     * @param buyer       the buyer; fees to the buyer are skipped.
      * @param levy        the levy to charge, or {@code null} for none.
      * @param regionTags  the region's tags, lower-cased.
      * @param buyerPlots  how many plots the buyer holds.
@@ -55,7 +54,7 @@ public final class FeeCalculator {
      */
     public static @NotNull FeeQuote quote(
             double price,
-            @NotNull UUID buyerId,
+            @NotNull Party buyer,
             @Nullable LevyInput levy,
             @NotNull Set<String> regionTags,
             int buyerPlots,
@@ -79,7 +78,7 @@ public final class FeeCalculator {
         }
 
         for (Candidate c : candidates) {
-            if (!(c.percent > 0) || Party.playerUuidOf(c.recipient).filter(buyerId::equals).isPresent()) {
+            if (!(c.percent > 0) || c.recipient.equals(buyer)) {
                 continue;
             }
             BigDecimal amount = priceAmount.multiply(BigDecimal.valueOf(c.percent))

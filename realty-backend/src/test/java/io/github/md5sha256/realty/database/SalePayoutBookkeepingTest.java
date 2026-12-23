@@ -183,7 +183,7 @@ class SalePayoutBookkeepingTest extends AbstractDatabaseTest {
         inPayment(regionId);
         Assertions.assertTrue(logic.duePayouts().isEmpty(), "an uncompleted sale owes nothing yet");
         Assertions.assertInstanceOf(PayBidResult.FullyPaid.class, payBidConfirmed(regionId, WORLD_ID, BUYER, 1050));
-        logic.finalizeBidPurchase(regionId, WORLD_ID, BUYER);
+        logic.finalizeBidPurchase(regionId, WORLD_ID, Party.personal(BUYER));
 
         List<DuePayout> due = logic.duePayouts();
 
@@ -194,7 +194,7 @@ class SalePayoutBookkeepingTest extends AbstractDatabaseTest {
         Assertions.assertEquals(50, fee.amount(), 0.001);
         Assertions.assertEquals(regionId, fee.regionName());
         Assertions.assertEquals(WORLD_ID, fee.worldId());
-        Assertions.assertEquals(BUYER, fee.buyerId());
+        Assertions.assertEquals(Party.personal(BUYER), fee.buyer());
         Assertions.assertEquals(0, fee.attempts());
         DuePayout proceeds = due.stream().filter(p -> p.lineKind().equals("proceeds")).findFirst().orElseThrow();
         Assertions.assertEquals(Party.personal(TITLE_HOLDER), proceeds.recipient());
@@ -207,7 +207,7 @@ class SalePayoutBookkeepingTest extends AbstractDatabaseTest {
         String regionId = freehold();
         inPayment(regionId);
         payBidConfirmed(regionId, WORLD_ID, BUYER, 1050);
-        logic.finalizeBidPurchase(regionId, WORLD_ID, BUYER);
+        logic.finalizeBidPurchase(regionId, WORLD_ID, Party.personal(BUYER));
         DuePayout line = logic.duePayouts().getFirst();
 
         Assertions.assertEquals(OptionalInt.of(0), logic.claimPayout(line.id()));
@@ -224,7 +224,7 @@ class SalePayoutBookkeepingTest extends AbstractDatabaseTest {
         String regionId = freehold();
         inPayment(regionId);
         payBidConfirmed(regionId, WORLD_ID, BUYER, 1050);
-        logic.finalizeBidPurchase(regionId, WORLD_ID, BUYER);
+        logic.finalizeBidPurchase(regionId, WORLD_ID, Party.personal(BUYER));
         DuePayout line = logic.duePayouts().getFirst();
         Assertions.assertTrue(logic.claimPayout(line.id()).isPresent());
 
@@ -253,7 +253,7 @@ class SalePayoutBookkeepingTest extends AbstractDatabaseTest {
         try (SqlSessionWrapper wrapper = database.openSession()) {
             // As a refund whose first attempt failed. The insert alone does not mark the session
             // dirty, so the failure is recorded in the same session before the commit.
-            int id = wrapper.pendingRefundMapper().insert(BUYER, 300, "gone_plot", WORLD_ID, "bid-expired");
+            int id = wrapper.pendingRefundMapper().insert(partyId(wrapper, BUYER), BUYER, 300, "gone_plot", WORLD_ID, "bid-expired");
             wrapper.pendingRefundMapper().markFailed(id, "no holding account");
             wrapper.session().commit();
         }
@@ -261,7 +261,7 @@ class SalePayoutBookkeepingTest extends AbstractDatabaseTest {
         Assertions.assertTrue(refundsFor("gone_plot").isEmpty(), "the failed attempt counts, so it waits");
         passRetryInterval();
         DueRefund refund = refundsFor("gone_plot").getFirst();
-        Assertions.assertEquals(BUYER, refund.buyerId());
+        Assertions.assertEquals(Party.personal(BUYER), refund.buyer());
         Assertions.assertEquals(300, refund.amount(), 0.001);
         Assertions.assertEquals("bid-expired", refund.reason());
         Assertions.assertEquals(1, refund.attempts());
@@ -292,7 +292,7 @@ class SalePayoutBookkeepingTest extends AbstractDatabaseTest {
 
         List<DueRefund> refunds = refundsFor(regionId);
         Assertions.assertEquals(1, refunds.size());
-        Assertions.assertEquals(BUYER, refunds.getFirst().buyerId());
+        Assertions.assertEquals(Party.personal(BUYER), refunds.getFirst().buyer());
         Assertions.assertEquals(300, refunds.getFirst().amount(), 0.001);
         Assertions.assertEquals("auction-cancelled", refunds.getFirst().reason());
         Assertions.assertEquals(0, count("SELECT COUNT(*) FROM SaleFee WHERE saleRef = " + payment.bidId()));
@@ -323,7 +323,7 @@ class SalePayoutBookkeepingTest extends AbstractDatabaseTest {
         Assertions.assertEquals(first.bidId(), bidPayment(regionId).bidId(), "the expired payment waits");
         holdingAvailable = true;
         Assertions.assertEquals(1, logic.clearExpiredBidPayments().size());
-        Assertions.assertEquals(RUNNER_UP, bidPayment(regionId).bidderId());
+        Assertions.assertEquals(Party.personal(RUNNER_UP), bidPayment(regionId).bidder());
     }
 
     @Test
@@ -336,7 +336,7 @@ class SalePayoutBookkeepingTest extends AbstractDatabaseTest {
              SqlSession session = wrapper.session()) {
             wrapper.freeholdContractMapper().selectByRegionForUpdate(regionId, WORLD_ID);
             Assertions.assertEquals(1, wrapper.freeholdContractBidPaymentMapper()
-                    .atomicUpdatePayment(regionId, WORLD_ID, BUYER, 300, 500));
+                    .atomicUpdatePayment(regionId, WORLD_ID, partyId(wrapper, BUYER), 300, 500));
             deletion = CompletableFuture.supplyAsync(() -> logic.deleteRegion(regionId, WORLD_ID));
             Assertions.assertThrows(TimeoutException.class, () -> deletion.get(500, TimeUnit.MILLISECONDS));
             // Forced: a session that only locked is not dirty, and a plain commit would not end it.
@@ -488,17 +488,17 @@ class SalePayoutBookkeepingTest extends AbstractDatabaseTest {
                 .orElseThrow();
         Assertions.assertEquals(bidRegion, bid.regionId());
         Assertions.assertEquals(WORLD_ID, bid.worldId());
-        Assertions.assertEquals(BUYER, bid.buyerId());
-        Assertions.assertEquals(TITLE_HOLDER, bid.titleHolderId());
+        Assertions.assertEquals(Party.personal(BUYER), bid.buyer());
+        Assertions.assertEquals(Party.personal(TITLE_HOLDER), bid.titleHolder());
         Assertions.assertEquals(1000, bid.price(), 0.001);
         Assertions.assertEquals(1050, bid.fees().buyerTotal(), 0.001);
         PendingFinalize offer = pending.stream().filter(p -> p.kind() == PendingFinalize.Kind.OFFER).findFirst()
                 .orElseThrow();
         Assertions.assertEquals(offerRegion, offer.regionId());
 
-        Assertions.assertTrue(logic.finalizeBidPurchase(bidRegion, WORLD_ID, BUYER));
-        Assertions.assertFalse(logic.finalizeBidPurchase(bidRegion, WORLD_ID, BUYER), "a second finalize is a no-op");
-        Assertions.assertTrue(logic.finalizeOfferPurchase(offerRegion, WORLD_ID, BUYER));
+        Assertions.assertTrue(logic.finalizeBidPurchase(bidRegion, WORLD_ID, Party.personal(BUYER)));
+        Assertions.assertFalse(logic.finalizeBidPurchase(bidRegion, WORLD_ID, Party.personal(BUYER)), "a second finalize is a no-op");
+        Assertions.assertTrue(logic.finalizeOfferPurchase(offerRegion, WORLD_ID, Party.personal(BUYER)));
         Assertions.assertTrue(logic.listFullyPaidUnfinalized().isEmpty());
         List<DuePayout> offerLines = logic.duePayouts().stream()
                 .filter(p -> p.regionName().equals(offerRegion)).toList();
@@ -554,7 +554,7 @@ class SalePayoutBookkeepingTest extends AbstractDatabaseTest {
         Assertions.assertInstanceOf(PayBidResult.FullyPaid.class, logic.payBid(regionId, WORLD_ID, BUYER, 1050));
 
         Assertions.assertTrue(logic.listFullyPaidUnfinalized().isEmpty(), "unconfirmed money finishes nothing");
-        Assertions.assertFalse(logic.finalizeBidPurchase(regionId, WORLD_ID, BUYER));
+        Assertions.assertFalse(logic.finalizeBidPurchase(regionId, WORLD_ID, Party.personal(BUYER)));
         expirePayment(regionId);
         Assertions.assertTrue(logic.clearExpiredBidPayments().isEmpty(), "a pending row never expires");
         Assertions.assertEquals(0, count("SELECT COUNT(*) FROM PendingRefund"), "nor is it refunded");
@@ -568,7 +568,7 @@ class SalePayoutBookkeepingTest extends AbstractDatabaseTest {
         Assertions.assertEquals(RealtyBackend.PendingFinalize.Kind.BID, stuck.getFirst().kind());
         Assertions.assertEquals(payment.bidId(), stuck.getFirst().saleId());
         Assertions.assertEquals(regionId, stuck.getFirst().regionId());
-        Assertions.assertEquals(BUYER, stuck.getFirst().buyerId());
+        Assertions.assertEquals(Party.personal(BUYER), stuck.getFirst().buyer());
         Assertions.assertEquals(1050, stuck.getFirst().amount(), 0.001);
         Assertions.assertNotNull(bidPayment(regionId), "it is left for an admin");
     }
@@ -583,13 +583,13 @@ class SalePayoutBookkeepingTest extends AbstractDatabaseTest {
         Assertions.assertEquals(300, pending.pendingPayment(), 0.001);
         Assertions.assertNotNull(pending.pendingSince());
 
-        Assertions.assertTrue(logic.confirmPayBid(regionId, WORLD_ID, BUYER, 300, false));
+        Assertions.assertTrue(logic.confirmPayBid(regionId, WORLD_ID, Party.personal(BUYER), BUYER, 300, false));
 
         FreeholdContractBidPaymentEntity confirmed = bidPayment(regionId);
         Assertions.assertEquals(300, confirmed.currentPayment(), 0.001);
         Assertions.assertEquals(0, confirmed.pendingPayment(), 0.001);
         Assertions.assertNull(confirmed.pendingSince());
-        Assertions.assertFalse(logic.confirmPayBid(regionId, WORLD_ID, BUYER, 300, false), "only once");
+        Assertions.assertFalse(logic.confirmPayBid(regionId, WORLD_ID, Party.personal(BUYER), BUYER, 300, false), "only once");
     }
 
     @Test
@@ -598,7 +598,7 @@ class SalePayoutBookkeepingTest extends AbstractDatabaseTest {
         acceptedOffer(regionId);
         Assertions.assertInstanceOf(PayOfferResult.Success.class, logic.payOffer(regionId, WORLD_ID, BUYER, 400));
 
-        Assertions.assertTrue(logic.confirmPayOffer(regionId, WORLD_ID, BUYER, 400, false));
+        Assertions.assertTrue(logic.confirmPayOffer(regionId, WORLD_ID, Party.personal(BUYER), BUYER, 400, false));
 
         try (SqlSessionWrapper wrapper = database.openSession()) {
             var payment = wrapper.freeholdContractOfferPaymentMapper().selectByRegion(regionId, WORLD_ID);
@@ -614,7 +614,7 @@ class SalePayoutBookkeepingTest extends AbstractDatabaseTest {
         payBidConfirmed(regionId, WORLD_ID, BUYER, 300);
         logic.payBid(regionId, WORLD_ID, BUYER, 200);
 
-        logic.rollbackPayBid(regionId, WORLD_ID, BUYER, 200);
+        logic.rollbackPayBid(regionId, WORLD_ID, Party.personal(BUYER), 200);
 
         FreeholdContractBidPaymentEntity payment = bidPayment(regionId);
         Assertions.assertEquals(300, payment.currentPayment(), 0.001, "confirmed money stays");
@@ -633,7 +633,7 @@ class SalePayoutBookkeepingTest extends AbstractDatabaseTest {
 
         Assertions.assertTrue(logic.clearExpiredBidPayments().isEmpty());
 
-        logic.rollbackPayBid(regionId, WORLD_ID, BUYER, 200);
+        logic.rollbackPayBid(regionId, WORLD_ID, Party.personal(BUYER), 200);
         List<ExpiredBidPayment> expired = logic.clearExpiredBidPayments();
         Assertions.assertEquals(1, expired.size());
         Assertions.assertEquals(300, expired.getFirst().refundAmount(), 0.001);
@@ -650,7 +650,7 @@ class SalePayoutBookkeepingTest extends AbstractDatabaseTest {
         Assertions.assertEquals(List.of(300.0), refundsFor(regionId).stream().map(DueRefund::amount).toList(),
                 "the cancel refunds confirmed money only");
 
-        Assertions.assertFalse(logic.confirmPayBid(regionId, WORLD_ID, BUYER, 200, false));
+        Assertions.assertFalse(logic.confirmPayBid(regionId, WORLD_ID, Party.personal(BUYER), BUYER, 200, false));
 
         List<DueRefund> refunds = refundsFor(regionId);
         Assertions.assertEquals(2, refunds.size());
@@ -667,7 +667,7 @@ class SalePayoutBookkeepingTest extends AbstractDatabaseTest {
         logic.payBid(regionId, WORLD_ID, BUYER, 200);
         logic.cancelAuction(regionId, WORLD_ID);
 
-        logic.rollbackPayBid(regionId, WORLD_ID, BUYER, 200);
+        logic.rollbackPayBid(regionId, WORLD_ID, Party.personal(BUYER), 200);
 
         Assertions.assertEquals(List.of(300.0), refundsFor(regionId).stream().map(DueRefund::amount).toList());
     }
@@ -694,7 +694,7 @@ class SalePayoutBookkeepingTest extends AbstractDatabaseTest {
         logic.cancelAuction(regionId, WORLD_ID);
 
         // The money went to the seller; the holding account never received it.
-        Assertions.assertFalse(logic.confirmPayBid(regionId, WORLD_ID, BUYER, 200, counted.oldRules()));
+        Assertions.assertFalse(logic.confirmPayBid(regionId, WORLD_ID, Party.personal(BUYER), BUYER, 200, counted.oldRules()));
 
         Assertions.assertEquals(0, count("SELECT COUNT(*) FROM PendingRefund"));
     }
@@ -843,11 +843,11 @@ class SalePayoutBookkeepingTest extends AbstractDatabaseTest {
         holdingAvailable = false;
 
         Assertions.assertEquals(1, schedulerRun().size(), "the old-rules payment ends");
-        Assertions.assertEquals(RUNNER_UP, bidPayment(regionId).bidderId());
+        Assertions.assertEquals(Party.personal(RUNNER_UP), bidPayment(regionId).bidder());
         expirePayment(regionId);
         Assertions.assertTrue(schedulerRun().isEmpty(), "the runner-up's new-rules payment is paused");
 
-        Assertions.assertEquals(RUNNER_UP, bidPayment(regionId).bidderId());
+        Assertions.assertEquals(Party.personal(RUNNER_UP), bidPayment(regionId).bidder());
         Assertions.assertEquals(1, deadlinesNear("FreeholdContractBidPayment", "paymentDeadline", regionId, 3600));
     }
 

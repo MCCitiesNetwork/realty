@@ -16,29 +16,38 @@ public class TitleTransferEvent extends RealtyRegionEvent implements Cancellable
 
     private static final HandlerList HANDLERS = new HandlerList();
 
-    private final UUID newTitleHolderId;
+    private final Party newTitleHolder;
     private boolean cancelled;
 
-    public TitleTransferEvent(@NotNull WorldGuardRegion region, @Nullable UUID newTitleHolderId) {
+    /**
+     * Creates the event for a title holder who is a player, or for none.
+     */
+    public TitleTransferEvent(@NotNull WorldGuardRegion region,
+                              @Nullable UUID newTitleHolderId) {
+        this(region, newTitleHolderId == null ? null : Party.personal(newTitleHolderId));
+    }
+
+    public TitleTransferEvent(@NotNull WorldGuardRegion region, @Nullable Party newTitleHolder) {
         super(region);
-        this.newTitleHolderId = newTitleHolderId;
+        this.newTitleHolder = newTitleHolder;
     }
 
     /**
      * The new title holder, or {@code null} if the title is being cleared.
      */
     public @Nullable Party getNewTitleHolder() {
-        return this.newTitleHolderId == null ? null : Party.personal(this.newTitleHolderId);
+        return this.newTitleHolder;
     }
 
     /**
      * The new title holder, or {@code null} if the title is being cleared.
      *
-     * @deprecated use {@link #getNewTitleHolder()}. Removed in 3.0.0.
+     * @deprecated use {@link #getNewTitleHolder()}; {@code null} when the title holder is not a player.
+     * Removed in 3.0.0.
      */
     @Deprecated(forRemoval = true)
     public @Nullable UUID getNewTitleHolderId() {
-        return this.newTitleHolderId;
+        return Party.playerUuidOf(this.newTitleHolder).orElse(null);
     }
 
     @Override

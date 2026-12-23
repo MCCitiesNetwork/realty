@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.database.maria.mapper;
 
+import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.database.entity.FreeholdContractOfferPaymentEntity;
 import io.github.md5sha256.realty.database.mapper.FreeholdContractOfferPaymentMapper;
 import org.apache.ibatis.annotations.Arg;
@@ -27,7 +28,7 @@ public interface MariaFreeholdContractOfferPaymentMapper extends FreeholdContrac
 
     @Override
     @Select("""
-            SELECT scop.offerId, scop.realtyRegionId, scop.offererId, scop.offerPrice,
+            SELECT scop.offerId, scop.realtyRegionId, scop.offererPartyId, scop.placedBy, scop.offerPrice,
                    scop.paymentDeadline, scop.currentPayment, scop.totalDue, scop.oldRules, scop.acceptedBy,
                    scop.pendingPayment, scop.pendingSince
             FROM FreeholdContractOfferPayment scop
@@ -39,7 +40,8 @@ public interface MariaFreeholdContractOfferPaymentMapper extends FreeholdContrac
     @ConstructorArgs({
             @Arg(column = "offerId", javaType = int.class),
             @Arg(column = "realtyRegionId", javaType = int.class),
-            @Arg(column = "offererId", javaType = UUID.class),
+            @Arg(column = "offererPartyId", javaType = Party.class, select = PartySql.SELECT_BY_ID),
+            @Arg(column = "placedBy", javaType = UUID.class),
             @Arg(column = "offerPrice", javaType = double.class),
             @Arg(column = "paymentDeadline", javaType = LocalDateTime.class),
             @Arg(column = "currentPayment", javaType = double.class),
@@ -54,7 +56,7 @@ public interface MariaFreeholdContractOfferPaymentMapper extends FreeholdContrac
 
     @Override
     @Select("""
-            SELECT scop.offerId, scop.realtyRegionId, scop.offererId, scop.offerPrice,
+            SELECT scop.offerId, scop.realtyRegionId, scop.offererPartyId, scop.placedBy, scop.offerPrice,
                    scop.paymentDeadline, scop.currentPayment, scop.totalDue, scop.oldRules, scop.acceptedBy,
                    scop.pendingPayment, scop.pendingSince
             FROM FreeholdContractOfferPayment scop
@@ -63,7 +65,8 @@ public interface MariaFreeholdContractOfferPaymentMapper extends FreeholdContrac
     @ConstructorArgs({
             @Arg(column = "offerId", javaType = int.class),
             @Arg(column = "realtyRegionId", javaType = int.class),
-            @Arg(column = "offererId", javaType = UUID.class),
+            @Arg(column = "offererPartyId", javaType = Party.class, select = PartySql.SELECT_BY_ID),
+            @Arg(column = "placedBy", javaType = UUID.class),
             @Arg(column = "offerPrice", javaType = double.class),
             @Arg(column = "paymentDeadline", javaType = LocalDateTime.class),
             @Arg(column = "currentPayment", javaType = double.class),
@@ -77,7 +80,7 @@ public interface MariaFreeholdContractOfferPaymentMapper extends FreeholdContrac
 
     @Override
     @Select("""
-            SELECT scop.offerId, scop.realtyRegionId, scop.offererId, scop.offerPrice,
+            SELECT scop.offerId, scop.realtyRegionId, scop.offererPartyId, scop.placedBy, scop.offerPrice,
                    scop.paymentDeadline, scop.currentPayment, scop.totalDue, scop.oldRules, scop.acceptedBy,
                    scop.pendingPayment, scop.pendingSince
             FROM FreeholdContractOfferPayment scop
@@ -89,7 +92,7 @@ public interface MariaFreeholdContractOfferPaymentMapper extends FreeholdContrac
 
     @Override
     @Select("""
-            SELECT scop.offerId, scop.realtyRegionId, scop.offererId, scop.offerPrice,
+            SELECT scop.offerId, scop.realtyRegionId, scop.offererPartyId, scop.placedBy, scop.offerPrice,
                    scop.paymentDeadline, scop.currentPayment, scop.totalDue, scop.oldRules, scop.acceptedBy,
                    scop.pendingPayment, scop.pendingSince
             FROM FreeholdContractOfferPayment scop
@@ -120,13 +123,13 @@ public interface MariaFreeholdContractOfferPaymentMapper extends FreeholdContrac
                 scop.pendingSince = NULL
             WHERE rr.worldGuardRegionId = #{worldGuardRegionId}
             AND rr.worldId = #{worldId}
-            AND scop.offererId = #{offererId}
+            AND scop.offererPartyId = #{offererPartyId}
             AND scop.pendingPayment > 0
             AND ABS(scop.pendingPayment - #{amount}) < 0.005
             """)
     int confirmPending(@Param("worldGuardRegionId") @NotNull String worldGuardRegionId,
                        @Param("worldId") @NotNull UUID worldId,
-                       @Param("offererId") @NotNull UUID offererId,
+                       @Param("offererPartyId") int offererPartyId,
                        @Param("amount") double amount);
 
     @Override
@@ -137,18 +140,18 @@ public interface MariaFreeholdContractOfferPaymentMapper extends FreeholdContrac
                 scop.pendingSince = NULL
             WHERE rr.worldGuardRegionId = #{worldGuardRegionId}
             AND rr.worldId = #{worldId}
-            AND scop.offererId = #{offererId}
+            AND scop.offererPartyId = #{offererPartyId}
             AND scop.pendingPayment > 0
             AND ABS(scop.pendingPayment - #{amount}) < 0.005
             """)
     int clearPending(@Param("worldGuardRegionId") @NotNull String worldGuardRegionId,
                      @Param("worldId") @NotNull UUID worldId,
-                     @Param("offererId") @NotNull UUID offererId,
+                     @Param("offererPartyId") int offererPartyId,
                      @Param("amount") double amount);
 
     @Override
     @Select("""
-            SELECT scop.offerId, scop.realtyRegionId, scop.offererId, scop.offerPrice,
+            SELECT scop.offerId, scop.realtyRegionId, scop.offererPartyId, scop.placedBy, scop.offerPrice,
                    scop.paymentDeadline, scop.currentPayment, scop.totalDue, scop.oldRules, scop.acceptedBy,
                    scop.pendingPayment, scop.pendingSince
             FROM FreeholdContractOfferPayment scop
@@ -161,19 +164,19 @@ public interface MariaFreeholdContractOfferPaymentMapper extends FreeholdContrac
 
     @Override
     @Insert("""
-            INSERT INTO FreeholdContractOfferPayment (offerId, realtyRegionId, offererId, offerPrice, paymentDeadline,
+            INSERT INTO FreeholdContractOfferPayment (offerId, realtyRegionId, offererPartyId, placedBy, offerPrice, paymentDeadline,
                                                       currentPayment, totalDue, acceptedBy)
-            SELECT sco.offerId, rr.realtyRegionId, sco.offererId, sco.offerPrice, #{paymentDeadline}, 0, #{totalDue},
+            SELECT sco.offerId, rr.realtyRegionId, sco.offererPartyId, sco.placedBy, sco.offerPrice, #{paymentDeadline}, 0, #{totalDue},
                    #{acceptedBy}
             FROM FreeholdContractOffer sco
             INNER JOIN RealtyRegion rr ON rr.realtyRegionId = sco.realtyRegionId
             WHERE rr.worldGuardRegionId = #{worldGuardRegionId}
             AND rr.worldId = #{worldId}
-            AND sco.offererId = #{offererId}
+            AND sco.offererPartyId = #{offererPartyId}
             """)
     int insertPayment(@Param("worldGuardRegionId") @NotNull String worldGuardRegionId,
                       @Param("worldId") @NotNull UUID worldId,
-                      @Param("offererId") @NotNull UUID offererId,
+                      @Param("offererPartyId") int offererPartyId,
                       @Param("offerPrice") double offerPrice,
                       @Param("paymentDeadline") @NotNull LocalDateTime paymentDeadline,
                       @Param("totalDue") double totalDue,
@@ -186,11 +189,11 @@ public interface MariaFreeholdContractOfferPaymentMapper extends FreeholdContrac
             SET scop.currentPayment = #{payment}
             WHERE rr.worldGuardRegionId = #{worldGuardRegionId}
             AND rr.worldId = #{worldId}
-            AND scop.offererId = #{offererId}
+            AND scop.offererPartyId = #{offererPartyId}
             """)
     int updatePayment(@Param("worldGuardRegionId") @NotNull String worldGuardRegionId,
                       @Param("worldId") @NotNull UUID worldId,
-                      @Param("offererId") @NotNull UUID offererId,
+                      @Param("offererPartyId") int offererPartyId,
                       @Param("payment") double payment);
 
     @Override
@@ -200,12 +203,12 @@ public interface MariaFreeholdContractOfferPaymentMapper extends FreeholdContrac
             SET scop.currentPayment = #{newPayment}
             WHERE rr.worldGuardRegionId = #{worldGuardRegionId}
             AND rr.worldId = #{worldId}
-            AND scop.offererId = #{offererId}
+            AND scop.offererPartyId = #{offererPartyId}
             AND scop.currentPayment = #{expectedCurrent}
             """)
     int atomicUpdatePayment(@Param("worldGuardRegionId") @NotNull String worldGuardRegionId,
                             @Param("worldId") @NotNull UUID worldId,
-                            @Param("offererId") @NotNull UUID offererId,
+                            @Param("offererPartyId") int offererPartyId,
                             @Param("expectedCurrent") double expectedCurrent,
                             @Param("newPayment") double newPayment);
 

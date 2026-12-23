@@ -22,7 +22,7 @@ class RegionHistoryEndpointTest {
     @Test
     void discriminatesAFreeholdEntryByKind() {
         HistoryEntry.Freehold entry = new HistoryEntry.Freehold(
-                "BUY", LocalDateTime.of(2026, 8, 30, 14, 2, 11), BUYER, Party.personal(AUTHORITY), 21500.0);
+                "BUY", LocalDateTime.of(2026, 8, 30, 14, 2, 11), Party.personal(BUYER), Party.personal(AUTHORITY), 21500.0);
         RealtyRestServer server = TestServers.withHistory(List.of(entry), 1, Map.of(BUYER, "Alice"));
         JavalinTest.test(server.javalin(), (jsonServer, client) -> {
             Response response = client.get(URL);
@@ -85,7 +85,7 @@ class RegionHistoryEndpointTest {
     @Test
     void aPlayerBuyerIsAPersonalRef() {
         HistoryEntry.Freehold entry = new HistoryEntry.Freehold(
-                "BUY", LocalDateTime.of(2026, 8, 30, 14, 2, 11), BUYER, Party.personal(AUTHORITY), 21500.0);
+                "BUY", LocalDateTime.of(2026, 8, 30, 14, 2, 11), Party.personal(BUYER), Party.personal(AUTHORITY), 21500.0);
         RealtyRestServer server = TestServers.withHistory(List.of(entry), 1, Map.of(BUYER, "Alice"));
         JavalinTest.test(server.javalin(), (jsonServer, client) -> {
             String body = client.get(URL).body().string();

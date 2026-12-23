@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.listener;
 
+import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.database.Database;
 import io.github.md5sha256.realty.database.SqlSessionWrapper;
 import io.github.md5sha256.realty.database.entity.TitleHeldRegionTag;
@@ -70,8 +71,13 @@ public final class PropertyTaxListener implements Listener {
         Map<UUID, Map<String, Set<String>>> regionsByOwner = new HashMap<>();
         try (SqlSessionWrapper session = database.openSession(true)) {
             for (TitleHeldRegionTag row : session.freeholdContractMapper().selectTitleHeldRegionTags()) {
+                UUID owner = Party.playerUuidOf(row.titleHolder()).orElse(null);
+                if (owner == null) {
+                    // Accounts and groups are not taxed yet.
+                    continue;
+                }
                 Map<String, Set<String>> regions =
-                        regionsByOwner.computeIfAbsent(row.titleHolderId(), k -> new HashMap<>());
+                        regionsByOwner.computeIfAbsent(owner, k -> new HashMap<>());
                 Set<String> tags = regions.computeIfAbsent(row.worldGuardRegionId(), k -> new HashSet<>());
                 if (row.tagId() != null) {
                     tags.add(row.tagId());

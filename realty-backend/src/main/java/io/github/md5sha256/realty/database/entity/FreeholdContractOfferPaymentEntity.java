@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.database.entity;
 
+import io.github.md5sha256.realty.api.Party;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -11,7 +12,8 @@ import java.util.UUID;
  *
  * @param offerId         PK and FK to {@code FreeholdContractOffer.offerId}
  * @param realtyRegionId  FK to {@code RealtyRegion.realtyRegionId}
- * @param offererId       UUID of the player who placed the offer
+ * @param offerer         Party that placed the offer
+ * @param placedBy        Player who did so for it
  * @param offerPrice      The offer's price (must be &gt; 0)
  * @param paymentDeadline Deadline by which full payment must be made
  * @param currentPayment  Amount paid so far (0 &le; currentPayment &le; totalDue)
@@ -24,7 +26,8 @@ import java.util.UUID;
 public record FreeholdContractOfferPaymentEntity(
         int offerId,
         int realtyRegionId,
-        @NotNull UUID offererId,
+        @NotNull Party offerer,
+        @NotNull UUID placedBy,
         double offerPrice,
         @NotNull LocalDateTime paymentDeadline,
         double currentPayment,

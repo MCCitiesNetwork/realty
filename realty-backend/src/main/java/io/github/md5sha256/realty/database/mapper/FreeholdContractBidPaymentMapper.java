@@ -38,16 +38,16 @@ public interface FreeholdContractBidPaymentMapper {
     int recordPending(int bidId, double expectedCurrent, double amount);
 
     /** Moves the pending instalment of {@code amount} into the confirmed payment. */
-    int confirmPending(@NotNull String worldGuardRegionId, @NotNull UUID worldId, @NotNull UUID bidderId, double amount);
+    int confirmPending(@NotNull String worldGuardRegionId, @NotNull UUID worldId, int bidderPartyId, double amount);
 
     /** Drops the pending instalment of {@code amount}, as when its transfer failed. */
-    int clearPending(@NotNull String worldGuardRegionId, @NotNull UUID worldId, @NotNull UUID bidderId, double amount);
+    int clearPending(@NotNull String worldGuardRegionId, @NotNull UUID worldId, int bidderPartyId, double amount);
 
     /** Payments with an instalment pending for more than {@code minutes} by the database clock. */
     @NotNull List<FreeholdContractBidPaymentEntity> selectStuckPending(int minutes);
 
     /** @param totalDue what the bidder owes in all: the price plus any buyer-paid fees */
-    int insertPayment(@NotNull String worldGuardRegionId, @NotNull UUID worldId, @NotNull UUID bidderId, double bidPrice,
+    int insertPayment(@NotNull String worldGuardRegionId, @NotNull UUID worldId, int bidderPartyId, double bidPrice,
                       @NotNull LocalDateTime paymentDeadline, double totalDue);
 
     /**
@@ -60,10 +60,10 @@ public interface FreeholdContractBidPaymentMapper {
     /** Sets the total a payment owes, as when a runner-up's fees are locked after it was offered the sale. */
     int updateTotalDue(int bidId, double totalDue);
 
-    int updatePayment(@NotNull String worldGuardRegionId, @NotNull UUID worldId, @NotNull UUID bidderId, double payment);
+    int updatePayment(@NotNull String worldGuardRegionId, @NotNull UUID worldId, int bidderPartyId, double payment);
 
     int atomicUpdatePayment(@NotNull String worldGuardRegionId, @NotNull UUID worldId,
-                            @NotNull UUID bidderId, double expectedCurrent, double newPayment);
+                            int bidderPartyId, double expectedCurrent, double newPayment);
 
     /**
      * Moves the deadline of every new-rules payment to its auction's full payment duration from

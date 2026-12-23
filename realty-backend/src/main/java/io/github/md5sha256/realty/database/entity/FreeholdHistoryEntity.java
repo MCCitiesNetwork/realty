@@ -12,7 +12,7 @@ public record FreeholdHistoryEntity(
         @NotNull String worldGuardRegionId,
         @NotNull UUID worldId,
         @NotNull String eventType,
-        @Nullable UUID buyerId,
+        @Nullable Party buyer,
         @NotNull Party authority,
         double price,
         @NotNull LocalDateTime eventTime

@@ -129,7 +129,7 @@ class SetRouterTest {
     }
 
     private static FreeholdContractEntity freehold(UUID titleHolder) {
-        return new FreeholdContractEntity(1, Party.personal(OTHER_ID), titleHolder, null, false);
+        return new FreeholdContractEntity(1, Party.personal(OTHER_ID), Party.personal(titleHolder), null, false);
     }
 
     private void givenLease(LeaseholdContractEntity lease) {

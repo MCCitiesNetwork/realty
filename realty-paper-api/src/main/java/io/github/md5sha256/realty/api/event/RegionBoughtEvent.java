@@ -17,8 +17,9 @@ public class RegionBoughtEvent extends RealtyRegionEvent {
 
     private static final HandlerList HANDLERS = new HandlerList();
 
-    private final UUID buyerId;
-    private final UUID previousTitleHolderId;
+    private final Party newTitleHolder;
+    private final UUID placedBy;
+    private final Party previousTitleHolder;
     private final double price;
     private final FeeQuote fees;
 
@@ -32,14 +33,28 @@ public class RegionBoughtEvent extends RealtyRegionEvent {
         this(region, buyerId, previousTitleHolderId, price, FeeQuote.none(price));
     }
 
+    /**
+     * Creates the event for a buyer and a previous title holder who are players.
+     */
     public RegionBoughtEvent(@NotNull WorldGuardRegion region,
                              @NotNull UUID buyerId,
                              @Nullable UUID previousTitleHolderId,
                              double price,
                              @NotNull FeeQuote fees) {
+        this(region, Party.personal(buyerId), buyerId,
+                previousTitleHolderId == null ? null : Party.personal(previousTitleHolderId), price, fees);
+    }
+
+    public RegionBoughtEvent(@NotNull WorldGuardRegion region,
+                             @NotNull Party newTitleHolder,
+                             @NotNull UUID placedBy,
+                             @Nullable Party previousTitleHolder,
+                             double price,
+                             @NotNull FeeQuote fees) {
         super(region);
-        this.buyerId = buyerId;
-        this.previousTitleHolderId = previousTitleHolderId;
+        this.newTitleHolder = newTitleHolder;
+        this.placedBy = placedBy;
+        this.previousTitleHolder = previousTitleHolder;
         this.price = price;
         this.fees = fees;
     }
@@ -48,17 +63,18 @@ public class RegionBoughtEvent extends RealtyRegionEvent {
      * The new title holder.
      */
     public @NotNull Party getNewTitleHolder() {
-        return Party.personal(this.buyerId);
+        return this.newTitleHolder;
     }
 
     /**
      * The new title holder.
      *
-     * @deprecated use {@link #getNewTitleHolder()}. Removed in 3.0.0.
+     * @deprecated use {@link #getNewTitleHolder()}; {@code null} when the title holder is not a player.
+     * Removed in 3.0.0.
      */
     @Deprecated(forRemoval = true)
-    public @NotNull UUID getBuyerId() {
-        return this.buyerId;
+    public @Nullable UUID getBuyerId() {
+        return Party.playerUuidOf(this.newTitleHolder).orElse(null);
     }
 
     /**
@@ -66,18 +82,26 @@ public class RegionBoughtEvent extends RealtyRegionEvent {
      * region was previously held only by an authority.
      */
     public @Nullable Party getPreviousTitleHolder() {
-        return this.previousTitleHolderId == null ? null : Party.personal(this.previousTitleHolderId);
+        return this.previousTitleHolder;
     }
 
     /**
      * The previous title holder who received the payment, or {@code null} if the
      * region was previously held only by an authority.
      *
-     * @deprecated use {@link #getPreviousTitleHolder()}. Removed in 3.0.0.
+     * @deprecated use {@link #getPreviousTitleHolder()}; {@code null} when the title holder is not a player.
+     * Removed in 3.0.0.
      */
     @Deprecated(forRemoval = true)
     public @Nullable UUID getPreviousTitleHolderId() {
-        return this.previousTitleHolderId;
+        return Party.playerUuidOf(this.previousTitleHolder).orElse(null);
+    }
+
+    /**
+     * The player who bought the region.
+     */
+    public @NotNull UUID getPlacedBy() {
+        return this.placedBy;
     }
 
     /**

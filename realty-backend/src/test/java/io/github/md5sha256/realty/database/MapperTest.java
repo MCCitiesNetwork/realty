@@ -172,7 +172,7 @@ class MapperTest extends AbstractDatabaseTest {
 
             try (SqlSessionWrapper wrapper = database.openSession()) {
                 List<RealtyRegionEntity> regions = wrapper.realtyRegionMapper()
-                        .selectRegionsByTitleHolder(PLAYER_A, 10, 0);
+                        .selectRegionsByTitleHolder(partyId(wrapper, PLAYER_A), 10, 0);
                 Assertions.assertFalse(regions.isEmpty());
             }
         }
@@ -212,7 +212,7 @@ class MapperTest extends AbstractDatabaseTest {
             createFreeholdRegion(uniqueRegionId(), AUTHORITY, PLAYER_A);
 
             try (SqlSessionWrapper wrapper = database.openSession()) {
-                int count = wrapper.realtyRegionMapper().countRegionsByTitleHolder(PLAYER_A);
+                int count = wrapper.realtyRegionMapper().countRegionsByTitleHolder(partyId(wrapper, PLAYER_A));
                 Assertions.assertEquals(2, count);
             }
         }
@@ -368,7 +368,7 @@ class MapperTest extends AbstractDatabaseTest {
             try (SqlSessionWrapper wrapper = database.openSession();
                  SqlSession session = wrapper.session()) {
                 int updated = wrapper.freeholdContractMapper()
-                        .updateFreeholdByRegion(regionId, WORLD_ID, 3000.0, PLAYER_B);
+                        .updateFreeholdByRegion(regionId, WORLD_ID, 3000.0, partyId(wrapper, PLAYER_B));
                 session.commit();
                 Assertions.assertEquals(1, updated);
 
@@ -842,8 +842,8 @@ class MapperTest extends AbstractDatabaseTest {
                 FreeholdContractAuctionEntity auction = wrapper.freeholdContractAuctionMapper()
                         .selectActiveByRegion(regionId, WORLD_ID);
                 FreeholdContractBid bid = new FreeholdContractBid(
-                        auction.freeholdContractAuctionId(), PLAYER_B, 150.0, LocalDateTime.now());
-                int inserted = wrapper.freeholdContractBidMapper().performContractBid(bid);
+                        auction.freeholdContractAuctionId(), Party.personal(PLAYER_B), PLAYER_B, 150.0, LocalDateTime.now());
+                int inserted = wrapper.freeholdContractBidMapper().performContractBid(bid, partyId(wrapper, PLAYER_B));
                 session.commit();
                 Assertions.assertEquals(1, inserted);
             }
@@ -863,7 +863,7 @@ class MapperTest extends AbstractDatabaseTest {
                         .selectHighestBid(regionId, WORLD_ID);
                 Assertions.assertNotNull(highest);
                 Assertions.assertEquals(200.0, highest.bidAmount());
-                Assertions.assertEquals(PLAYER_B, highest.bidderId());
+                Assertions.assertEquals(Party.personal(PLAYER_B), highest.bidder());
             }
         }
 
@@ -891,11 +891,12 @@ class MapperTest extends AbstractDatabaseTest {
             logic.performBid(regionId, WORLD_ID, ActorContext.player(PLAYER_B, false), 200.0, false);
 
             try (SqlSessionWrapper wrapper = database.openSession()) {
-                List<UUID> bidders = wrapper.freeholdContractBidMapper()
-                        .selectDistinctBidders(regionId, WORLD_ID);
+                List<Party> bidders = wrapper.freeholdContractBidMapper()
+                        .selectDistinctBidders(regionId, WORLD_ID).stream()
+                        .map(FreeholdContractBid::bidder).toList();
                 Assertions.assertEquals(2, bidders.size());
-                Assertions.assertTrue(bidders.contains(PLAYER_C));
-                Assertions.assertTrue(bidders.contains(PLAYER_B));
+                Assertions.assertTrue(bidders.contains(Party.personal(PLAYER_C)));
+                Assertions.assertTrue(bidders.contains(Party.personal(PLAYER_B)));
             }
         }
     }
@@ -915,7 +916,7 @@ class MapperTest extends AbstractDatabaseTest {
             try (SqlSessionWrapper wrapper = database.openSession();
                  SqlSession session = wrapper.session()) {
                 int inserted = wrapper.freeholdContractOfferMapper()
-                        .insertOffer(regionId, WORLD_ID, PLAYER_B, 500.0);
+                        .insertOffer(regionId, WORLD_ID, partyId(wrapper, PLAYER_B), PLAYER_B, 500.0);
                 session.commit();
                 Assertions.assertEquals(1, inserted);
 
@@ -923,7 +924,7 @@ class MapperTest extends AbstractDatabaseTest {
                         .selectByRegion(regionId, WORLD_ID);
                 Assertions.assertNotNull(offers);
                 Assertions.assertEquals(1, offers.size());
-                Assertions.assertEquals(PLAYER_B, offers.getFirst().offererId());
+                Assertions.assertEquals(Party.personal(PLAYER_B), offers.getFirst().offerer());
                 Assertions.assertEquals(500.0, offers.getFirst().offerPrice());
             }
         }
@@ -937,7 +938,7 @@ class MapperTest extends AbstractDatabaseTest {
 
             try (SqlSessionWrapper wrapper = database.openSession()) {
                 Assertions.assertTrue(wrapper.freeholdContractOfferMapper()
-                        .existsByOfferer(regionId, WORLD_ID, PLAYER_B));
+                        .existsByOfferer(regionId, WORLD_ID, partyId(wrapper, PLAYER_B)));
             }
         }
 
@@ -949,7 +950,7 @@ class MapperTest extends AbstractDatabaseTest {
 
             try (SqlSessionWrapper wrapper = database.openSession()) {
                 Assertions.assertFalse(wrapper.freeholdContractOfferMapper()
-                        .existsByOfferer(regionId, WORLD_ID, PLAYER_B));
+                        .existsByOfferer(regionId, WORLD_ID, partyId(wrapper, PLAYER_B)));
             }
         }
 
@@ -962,7 +963,7 @@ class MapperTest extends AbstractDatabaseTest {
 
             try (SqlSessionWrapper wrapper = database.openSession()) {
                 FreeholdContractOfferEntity offer = wrapper.freeholdContractOfferMapper()
-                        .selectByOfferer(regionId, WORLD_ID, PLAYER_B);
+                        .selectByOfferer(regionId, WORLD_ID, partyId(wrapper, PLAYER_B));
                 Assertions.assertNotNull(offer);
                 Assertions.assertEquals(500.0, offer.offerPrice());
             }
@@ -978,12 +979,12 @@ class MapperTest extends AbstractDatabaseTest {
             try (SqlSessionWrapper wrapper = database.openSession();
                  SqlSession session = wrapper.session()) {
                 int deleted = wrapper.freeholdContractOfferMapper()
-                        .deleteOfferByOfferer(regionId, WORLD_ID, PLAYER_B);
+                        .deleteOfferByOfferer(regionId, WORLD_ID, partyId(wrapper, PLAYER_B));
                 session.commit();
                 Assertions.assertEquals(1, deleted);
 
                 Assertions.assertFalse(wrapper.freeholdContractOfferMapper()
-                        .existsByOfferer(regionId, WORLD_ID, PLAYER_B));
+                        .existsByOfferer(regionId, WORLD_ID, partyId(wrapper, PLAYER_B)));
             }
         }
 
@@ -1021,14 +1022,14 @@ class MapperTest extends AbstractDatabaseTest {
             try (SqlSessionWrapper wrapper = database.openSession();
                  SqlSession session = wrapper.session()) {
                 int deleted = wrapper.freeholdContractOfferMapper()
-                        .deleteOtherOffers(regionId, WORLD_ID, PLAYER_B);
+                        .deleteOtherOffers(regionId, WORLD_ID, partyId(wrapper, PLAYER_B));
                 session.commit();
                 Assertions.assertEquals(1, deleted);
 
                 Assertions.assertTrue(wrapper.freeholdContractOfferMapper()
-                        .existsByOfferer(regionId, WORLD_ID, PLAYER_B));
+                        .existsByOfferer(regionId, WORLD_ID, partyId(wrapper, PLAYER_B)));
                 Assertions.assertFalse(wrapper.freeholdContractOfferMapper()
-                        .existsByOfferer(regionId, WORLD_ID, playerC));
+                        .existsByOfferer(regionId, WORLD_ID, partyId(wrapper, playerC)));
             }
         }
 
@@ -1041,7 +1042,7 @@ class MapperTest extends AbstractDatabaseTest {
 
             try (SqlSessionWrapper wrapper = database.openSession()) {
                 List<OutboundOfferView> offers = wrapper.freeholdContractOfferMapper()
-                        .selectAllByOfferer(PLAYER_B);
+                        .selectAllByOfferer(partyId(wrapper, PLAYER_B));
                 Assertions.assertFalse(offers.isEmpty());
                 Assertions.assertEquals(regionId, offers.getFirst().worldGuardRegionId());
                 Assertions.assertEquals(500.0, offers.getFirst().offerPrice());
@@ -1057,10 +1058,10 @@ class MapperTest extends AbstractDatabaseTest {
 
             try (SqlSessionWrapper wrapper = database.openSession()) {
                 List<InboundOfferView> offers = wrapper.freeholdContractOfferMapper()
-                        .selectAllByTitleHolder(PLAYER_A);
+                        .selectAllByTitleHolder(partyId(wrapper, PLAYER_A));
                 Assertions.assertFalse(offers.isEmpty());
                 Assertions.assertEquals(regionId, offers.getFirst().worldGuardRegionId());
-                Assertions.assertEquals(PLAYER_B, offers.getFirst().offererId());
+                Assertions.assertEquals(Party.personal(PLAYER_B), offers.getFirst().offerer());
             }
         }
     }
@@ -1082,14 +1083,14 @@ class MapperTest extends AbstractDatabaseTest {
             try (SqlSessionWrapper wrapper = database.openSession();
                  SqlSession session = wrapper.session()) {
                 int inserted = wrapper.freeholdContractOfferPaymentMapper()
-                        .insertPayment(regionId, WORLD_ID, PLAYER_B, 0, deadline, 500.0, null);
+                        .insertPayment(regionId, WORLD_ID, partyId(wrapper, PLAYER_B), 0, deadline, 500.0, null);
                 session.commit();
                 Assertions.assertEquals(1, inserted);
 
                 FreeholdContractOfferPaymentEntity entity = wrapper.freeholdContractOfferPaymentMapper()
                         .selectByRegion(regionId, WORLD_ID);
                 Assertions.assertNotNull(entity);
-                Assertions.assertEquals(PLAYER_B, entity.offererId());
+                Assertions.assertEquals(Party.personal(PLAYER_B), entity.offerer());
             }
         }
 
@@ -1113,7 +1114,7 @@ class MapperTest extends AbstractDatabaseTest {
             try (SqlSessionWrapper wrapper = database.openSession();
                  SqlSession session = wrapper.session()) {
                 wrapper.freeholdContractOfferPaymentMapper()
-                        .insertPayment(regionId, WORLD_ID, PLAYER_B, 0, LocalDateTime.now().plusDays(1), 500.0, null);
+                        .insertPayment(regionId, WORLD_ID, partyId(wrapper, PLAYER_B), 0, LocalDateTime.now().plusDays(1), 500.0, null);
                 session.commit();
 
                 Assertions.assertTrue(wrapper.freeholdContractOfferPaymentMapper()
@@ -1143,11 +1144,11 @@ class MapperTest extends AbstractDatabaseTest {
             try (SqlSessionWrapper wrapper = database.openSession();
                  SqlSession session = wrapper.session()) {
                 wrapper.freeholdContractOfferPaymentMapper()
-                        .insertPayment(regionId, WORLD_ID, PLAYER_B, 0, LocalDateTime.now().plusDays(1), 500.0, null);
+                        .insertPayment(regionId, WORLD_ID, partyId(wrapper, PLAYER_B), 0, LocalDateTime.now().plusDays(1), 500.0, null);
                 session.commit();
 
                 int updated = wrapper.freeholdContractOfferPaymentMapper()
-                        .updatePayment(regionId, WORLD_ID, PLAYER_B, 200.0);
+                        .updatePayment(regionId, WORLD_ID, partyId(wrapper, PLAYER_B), 200.0);
                 session.commit();
                 Assertions.assertEquals(1, updated);
 
@@ -1167,7 +1168,7 @@ class MapperTest extends AbstractDatabaseTest {
             try (SqlSessionWrapper wrapper = database.openSession();
                  SqlSession session = wrapper.session()) {
                 wrapper.freeholdContractOfferPaymentMapper()
-                        .insertPayment(regionId, WORLD_ID, PLAYER_B, 0, LocalDateTime.now().plusDays(1), 500.0, null);
+                        .insertPayment(regionId, WORLD_ID, partyId(wrapper, PLAYER_B), 0, LocalDateTime.now().plusDays(1), 500.0, null);
                 session.commit();
 
                 int deleted = wrapper.freeholdContractOfferPaymentMapper()
@@ -1190,7 +1191,7 @@ class MapperTest extends AbstractDatabaseTest {
             try (SqlSessionWrapper wrapper = database.openSession();
                  SqlSession session = wrapper.session()) {
                 wrapper.freeholdContractOfferPaymentMapper()
-                        .insertPayment(regionId, WORLD_ID, PLAYER_B, 0, LocalDateTime.now().plusDays(1), 500.0, null);
+                        .insertPayment(regionId, WORLD_ID, partyId(wrapper, PLAYER_B), 0, LocalDateTime.now().plusDays(1), 500.0, null);
                 session.commit();
 
                 FreeholdContractOfferPaymentEntity entity = wrapper.freeholdContractOfferPaymentMapper()
@@ -1212,7 +1213,7 @@ class MapperTest extends AbstractDatabaseTest {
             try (SqlSessionWrapper wrapper = database.openSession();
                  SqlSession session = wrapper.session()) {
                 wrapper.freeholdContractOfferPaymentMapper()
-                        .insertPayment(regionId, WORLD_ID, PLAYER_B, 0, LocalDateTime.now().minusDays(1), 500.0, null);
+                        .insertPayment(regionId, WORLD_ID, partyId(wrapper, PLAYER_B), 0, LocalDateTime.now().minusDays(1), 500.0, null);
                 session.commit();
 
                 List<FreeholdContractOfferPaymentEntity> expired = wrapper.freeholdContractOfferPaymentMapper()
@@ -1239,14 +1240,14 @@ class MapperTest extends AbstractDatabaseTest {
             try (SqlSessionWrapper wrapper = database.openSession();
                  SqlSession session = wrapper.session()) {
                 int inserted = wrapper.freeholdContractBidPaymentMapper()
-                        .insertPayment(regionId, WORLD_ID, PLAYER_B, 0, LocalDateTime.now().plusDays(1), 200.0);
+                        .insertPayment(regionId, WORLD_ID, partyId(wrapper, PLAYER_B), 0, LocalDateTime.now().plusDays(1), 200.0);
                 session.commit();
                 Assertions.assertEquals(1, inserted);
 
                 FreeholdContractBidPaymentEntity entity = wrapper.freeholdContractBidPaymentMapper()
                         .selectByRegion(regionId, WORLD_ID);
                 Assertions.assertNotNull(entity);
-                Assertions.assertEquals(PLAYER_B, entity.bidderId());
+                Assertions.assertEquals(Party.personal(PLAYER_B), entity.bidder());
             }
         }
 
@@ -1271,7 +1272,7 @@ class MapperTest extends AbstractDatabaseTest {
             try (SqlSessionWrapper wrapper = database.openSession();
                  SqlSession session = wrapper.session()) {
                 wrapper.freeholdContractBidPaymentMapper()
-                        .insertPayment(regionId, WORLD_ID, PLAYER_B, 0, LocalDateTime.now().plusDays(1), 200.0);
+                        .insertPayment(regionId, WORLD_ID, partyId(wrapper, PLAYER_B), 0, LocalDateTime.now().plusDays(1), 200.0);
                 session.commit();
 
                 Assertions.assertTrue(wrapper.freeholdContractBidPaymentMapper()
@@ -1302,11 +1303,11 @@ class MapperTest extends AbstractDatabaseTest {
             try (SqlSessionWrapper wrapper = database.openSession();
                  SqlSession session = wrapper.session()) {
                 wrapper.freeholdContractBidPaymentMapper()
-                        .insertPayment(regionId, WORLD_ID, PLAYER_B, 0, LocalDateTime.now().plusDays(1), 200.0);
+                        .insertPayment(regionId, WORLD_ID, partyId(wrapper, PLAYER_B), 0, LocalDateTime.now().plusDays(1), 200.0);
                 session.commit();
 
                 int updated = wrapper.freeholdContractBidPaymentMapper()
-                        .updatePayment(regionId, WORLD_ID, PLAYER_B, 100.0);
+                        .updatePayment(regionId, WORLD_ID, partyId(wrapper, PLAYER_B), 100.0);
                 session.commit();
                 Assertions.assertEquals(1, updated);
 
@@ -1327,7 +1328,7 @@ class MapperTest extends AbstractDatabaseTest {
             try (SqlSessionWrapper wrapper = database.openSession();
                  SqlSession session = wrapper.session()) {
                 wrapper.freeholdContractBidPaymentMapper()
-                        .insertPayment(regionId, WORLD_ID, PLAYER_B, 0, LocalDateTime.now().plusDays(1), 200.0);
+                        .insertPayment(regionId, WORLD_ID, partyId(wrapper, PLAYER_B), 0, LocalDateTime.now().plusDays(1), 200.0);
                 session.commit();
 
                 int deleted = wrapper.freeholdContractBidPaymentMapper()
@@ -1348,7 +1349,7 @@ class MapperTest extends AbstractDatabaseTest {
             try (SqlSessionWrapper wrapper = database.openSession();
                  SqlSession session = wrapper.session()) {
                 wrapper.freeholdContractBidPaymentMapper()
-                        .insertPayment(regionId, WORLD_ID, PLAYER_B, 0, LocalDateTime.now().plusDays(1), 200.0);
+                        .insertPayment(regionId, WORLD_ID, partyId(wrapper, PLAYER_B), 0, LocalDateTime.now().plusDays(1), 200.0);
                 session.commit();
 
                 FreeholdContractBidPaymentEntity entity = wrapper.freeholdContractBidPaymentMapper()
@@ -1371,7 +1372,7 @@ class MapperTest extends AbstractDatabaseTest {
             try (SqlSessionWrapper wrapper = database.openSession();
                  SqlSession session = wrapper.session()) {
                 wrapper.freeholdContractBidPaymentMapper()
-                        .insertPayment(regionId, WORLD_ID, PLAYER_B, 0, LocalDateTime.now().minusDays(1), 200.0);
+                        .insertPayment(regionId, WORLD_ID, partyId(wrapper, PLAYER_B), 0, LocalDateTime.now().minusDays(1), 200.0);
                 session.commit();
 
                 List<FreeholdContractBidPaymentEntity> expired = wrapper.freeholdContractBidPaymentMapper()
@@ -1402,7 +1403,7 @@ class MapperTest extends AbstractDatabaseTest {
                 FreeholdContractBidPaymentEntity entity = wrapper.freeholdContractBidPaymentMapper()
                         .selectByRegion(regionId, WORLD_ID);
                 Assertions.assertNotNull(entity);
-                Assertions.assertEquals(PLAYER_C, entity.bidderId());
+                Assertions.assertEquals(Party.personal(PLAYER_C), entity.bidder());
                 Assertions.assertEquals(150.0, entity.bidPrice());
             }
         }
@@ -1504,7 +1505,7 @@ class MapperTest extends AbstractDatabaseTest {
                  SqlSession session = wrapper.session()) {
                 int authorityPartyId = wrapper.partyMapper().findOrInsert(Party.personal(AUTHORITY));
                 int inserted = wrapper.freeholdHistoryMapper()
-                        .insert(regionId, WORLD_ID, "BUY", PLAYER_B, authorityPartyId, 1000.0);
+                        .insert(regionId, WORLD_ID, "BUY", partyId(wrapper, PLAYER_B), authorityPartyId, 1000.0);
                 session.commit();
                 Assertions.assertEquals(1, inserted);
             }
@@ -1520,9 +1521,9 @@ class MapperTest extends AbstractDatabaseTest {
                  SqlSession session = wrapper.session()) {
                 int authorityPartyId = wrapper.partyMapper().findOrInsert(Party.personal(AUTHORITY));
                 wrapper.freeholdHistoryMapper()
-                        .insert(regionId, WORLD_ID, "BUY", PLAYER_B, authorityPartyId, 1000.0);
+                        .insert(regionId, WORLD_ID, "BUY", partyId(wrapper, PLAYER_B), authorityPartyId, 1000.0);
                 wrapper.freeholdHistoryMapper()
-                        .insert(regionId, WORLD_ID, "BUY", PLAYER_A, authorityPartyId, 2000.0);
+                        .insert(regionId, WORLD_ID, "BUY", partyId(wrapper, PLAYER_A), authorityPartyId, 2000.0);
                 session.commit();
 
                 Double lastPrice = wrapper.freeholdHistoryMapper()
@@ -1542,11 +1543,11 @@ class MapperTest extends AbstractDatabaseTest {
                  SqlSession session = wrapper.session()) {
                 int authorityPartyId = wrapper.partyMapper().findOrInsert(Party.personal(AUTHORITY));
                 wrapper.freeholdHistoryMapper()
-                        .insert(regionId, WORLD_ID, "BUY", PLAYER_B, authorityPartyId, 8205.0);
+                        .insert(regionId, WORLD_ID, "BUY", partyId(wrapper, PLAYER_B), authorityPartyId, 8205.0);
                 wrapper.freeholdHistoryMapper()
-                        .insert(regionId, WORLD_ID, "SET_TITLEHOLDER", PLAYER_A, authorityPartyId, 0.0);
+                        .insert(regionId, WORLD_ID, "SET_TITLEHOLDER", partyId(wrapper, PLAYER_A), authorityPartyId, 0.0);
                 wrapper.freeholdHistoryMapper()
-                        .insert(regionId, WORLD_ID, "SET_PRICE", AUTHORITY, authorityPartyId, 78000.0);
+                        .insert(regionId, WORLD_ID, "SET_PRICE", partyId(wrapper, AUTHORITY), authorityPartyId, 78000.0);
                 session.commit();
 
                 // The holder put the plot up for 78,000; nobody has paid that.
@@ -1566,7 +1567,7 @@ class MapperTest extends AbstractDatabaseTest {
                  SqlSession session = wrapper.session()) {
                 int authorityPartyId = wrapper.partyMapper().findOrInsert(Party.personal(AUTHORITY));
                 wrapper.freeholdHistoryMapper()
-                        .insert(regionId, WORLD_ID, "SET_PRICE", AUTHORITY, authorityPartyId, 500.0);
+                        .insert(regionId, WORLD_ID, "SET_PRICE", partyId(wrapper, AUTHORITY), authorityPartyId, 500.0);
                 session.commit();
 
                 Assertions.assertNull(wrapper.freeholdHistoryMapper()
@@ -1734,7 +1735,7 @@ class MapperTest extends AbstractDatabaseTest {
                     Party.group("police", 42, AccountKind.GOVERNMENT));
             for (Party authority : authorities) {
                 String regionId = uniqueRegionId();
-                Assertions.assertTrue(logic.createFreehold(regionId, WORLD_ID, 1000.0, authority, null));
+                Assertions.assertTrue(logic.createFreehold(regionId, WORLD_ID, 1000.0, authority, (Party) null));
                 try (SqlSessionWrapper wrapper = database.openSession()) {
                     FreeholdContractEntity freehold = wrapper.freeholdContractMapper()
                             .selectByRegion(regionId, WORLD_ID);
@@ -1753,7 +1754,7 @@ class MapperTest extends AbstractDatabaseTest {
         void freeholdHistory_keepsTheAuthorityParty() {
             Party.Account authority = Party.account(42, AccountKind.GOVERNMENT);
             String regionId = uniqueRegionId();
-            Assertions.assertTrue(logic.createFreehold(regionId, WORLD_ID, 1000.0, authority, null));
+            Assertions.assertTrue(logic.createFreehold(regionId, WORLD_ID, 1000.0, authority, (Party) null));
 
             Assertions.assertInstanceOf(RealtyBackend.BuyResult.Success.class,
                     logic.executeBuy(regionId, WORLD_ID, ActorContext.player(PLAYER_B, false), false));
@@ -1768,8 +1769,9 @@ class MapperTest extends AbstractDatabaseTest {
 
         private static ResultSet newestFreeholdHistory(Statement statement) throws SQLException {
             return statement.executeQuery("""
-                    SELECT buyerId, eventType
-                    FROM FreeholdHistory
+                    SELECT p.playerUuid AS buyerId, h.eventType
+                    FROM FreeholdHistory h
+                    LEFT JOIN PersonalParty p ON p.partyId = h.buyerPartyId
                     ORDER BY historyId DESC
                     LIMIT 1
                     """);
@@ -1780,7 +1782,7 @@ class MapperTest extends AbstractDatabaseTest {
         void freeholdHistory_withoutTitleholderStoresNullBuyer() throws SQLException {
             String regionId = uniqueRegionId();
             Assertions.assertTrue(logic.createFreehold(regionId, WORLD_ID, 1000.0,
-                    Party.personal(AUTHORITY), null));
+                    Party.personal(AUTHORITY), (Party) null));
             Assertions.assertInstanceOf(RealtyBackend.SetPriceResult.Success.class,
                     logic.setPrice(regionId, WORLD_ID, 1500.0));
 
@@ -1798,7 +1800,7 @@ class MapperTest extends AbstractDatabaseTest {
         void setPrice_onAFreeholdOfAnAccountAuthority_succeeds() {
             String regionId = uniqueRegionId();
             Assertions.assertTrue(logic.createFreehold(regionId, WORLD_ID, 1000.0,
-                    Party.account(42, AccountKind.GOVERNMENT), null));
+                    Party.account(42, AccountKind.GOVERNMENT), (Party) null));
             Assertions.assertInstanceOf(RealtyBackend.SetPriceResult.Success.class,
                     logic.setPrice(regionId, WORLD_ID, 1500.0));
             Assertions.assertInstanceOf(RealtyBackend.UnsetPriceResult.Success.class,
@@ -1848,7 +1850,8 @@ class MapperTest extends AbstractDatabaseTest {
         }
 
         private SaleFeeEntity lockedLine(int realtyRegionId, String regionName, int saleRef, int recipientPartyId) {
-            return new SaleFeeEntity(0, "bid", saleRef, realtyRegionId, regionName, WORLD_ID, PLAYER_B,
+            return new SaleFeeEntity(0, "bid", saleRef, realtyRegionId, regionName, WORLD_ID, partyId(PLAYER_B),
+                    PLAYER_B,
                     "fee", "levy:stamp-duty", recipientPartyId, FeeSide.BUYER, 5.0, 50.0,
                     "locked", null, 0, null, null);
         }

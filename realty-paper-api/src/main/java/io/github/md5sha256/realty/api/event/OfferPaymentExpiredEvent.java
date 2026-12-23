@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.api.event;
 
+import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.WorldGuardRegion;
 import org.bukkit.event.HandlerList;
 import org.jetbrains.annotations.NotNull;
@@ -14,8 +15,12 @@ public class OfferPaymentExpiredEvent extends PaymentExpiredEvent {
 
     private static final HandlerList HANDLERS = new HandlerList();
 
-    private final UUID offererId;
+    private final Party offerer;
+    private final UUID placedBy;
 
+    /**
+     * Creates the event for an offerer who is a player acting for themselves.
+     */
     public OfferPaymentExpiredEvent(@NotNull String regionId,
                                     @Nullable UUID worldId,
                                     @Nullable WorldGuardRegion region,
@@ -23,8 +28,20 @@ public class OfferPaymentExpiredEvent extends PaymentExpiredEvent {
                                     double refundAmount,
                                     boolean refundPaid,
                                     boolean oldRules) {
+        this(regionId, worldId, region, Party.personal(offererId), offererId, refundAmount, refundPaid, oldRules);
+    }
+
+    public OfferPaymentExpiredEvent(@NotNull String regionId,
+                                    @Nullable UUID worldId,
+                                    @Nullable WorldGuardRegion region,
+                                    @NotNull Party offerer,
+                                    @NotNull UUID placedBy,
+                                    double refundAmount,
+                                    boolean refundPaid,
+                                    boolean oldRules) {
         super(regionId, worldId, region, refundAmount, refundPaid, oldRules);
-        this.offererId = offererId;
+        this.offerer = offerer;
+        this.placedBy = placedBy;
     }
 
     /**
@@ -40,10 +57,28 @@ public class OfferPaymentExpiredEvent extends PaymentExpiredEvent {
     }
 
     /**
-     * The player who missed the deadline.
+     * The party that missed the deadline.
      */
-    public @NotNull UUID getOffererId() {
-        return this.offererId;
+    public @NotNull Party getOfferer() {
+        return this.offerer;
+    }
+
+    /**
+     * The party that missed the deadline.
+     *
+     * @deprecated use {@link #getOfferer()}; {@code null} when the offerer is not a player.
+     * Removed in 3.0.0.
+     */
+    @Deprecated(forRemoval = true)
+    public @Nullable UUID getOffererId() {
+        return Party.playerUuidOf(this.offerer).orElse(null);
+    }
+
+    /**
+     * The player who made the offer.
+     */
+    public @NotNull UUID getPlacedBy() {
+        return this.placedBy;
     }
 
     @Override

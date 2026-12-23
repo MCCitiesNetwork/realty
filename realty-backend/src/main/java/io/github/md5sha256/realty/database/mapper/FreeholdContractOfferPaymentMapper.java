@@ -38,10 +38,10 @@ public interface FreeholdContractOfferPaymentMapper {
     int recordPending(int offerId, double expectedCurrent, double amount);
 
     /** Moves the pending instalment of {@code amount} into the confirmed payment. */
-    int confirmPending(@NotNull String worldGuardRegionId, @NotNull UUID worldId, @NotNull UUID offererId, double amount);
+    int confirmPending(@NotNull String worldGuardRegionId, @NotNull UUID worldId, int offererPartyId, double amount);
 
     /** Drops the pending instalment of {@code amount}, as when its transfer failed. */
-    int clearPending(@NotNull String worldGuardRegionId, @NotNull UUID worldId, @NotNull UUID offererId, double amount);
+    int clearPending(@NotNull String worldGuardRegionId, @NotNull UUID worldId, int offererPartyId, double amount);
 
     /** Payments with an instalment pending for more than {@code minutes} by the database clock. */
     @NotNull List<FreeholdContractOfferPaymentEntity> selectStuckPending(int minutes);
@@ -50,13 +50,13 @@ public interface FreeholdContractOfferPaymentMapper {
      * @param totalDue   what the offerer owes in all: the price plus any buyer-paid fees
      * @param acceptedBy the player who accepted the offer
      */
-    int insertPayment(@NotNull String worldGuardRegionId, @NotNull UUID worldId, @NotNull UUID offererId, double offerPrice,
+    int insertPayment(@NotNull String worldGuardRegionId, @NotNull UUID worldId, int offererPartyId, double offerPrice,
                       @NotNull LocalDateTime paymentDeadline, double totalDue, @Nullable UUID acceptedBy);
 
-    int updatePayment(@NotNull String worldGuardRegionId, @NotNull UUID worldId, @NotNull UUID offererId, double payment);
+    int updatePayment(@NotNull String worldGuardRegionId, @NotNull UUID worldId, int offererPartyId, double payment);
 
     int atomicUpdatePayment(@NotNull String worldGuardRegionId, @NotNull UUID worldId,
-                            @NotNull UUID offererId, double expectedCurrent, double newPayment);
+                            int offererPartyId, double expectedCurrent, double newPayment);
 
     /**
      * Moves the deadline of every new-rules payment to {@code durationSeconds} from now, by the

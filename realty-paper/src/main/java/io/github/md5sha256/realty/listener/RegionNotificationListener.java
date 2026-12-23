@@ -6,6 +6,7 @@ import io.github.md5sha256.realty.api.ExecutorState;
 import io.github.md5sha256.realty.api.LeaseholdRoles;
 import io.github.md5sha256.realty.api.Money;
 import io.github.md5sha256.realty.api.Party;
+import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.api.WorldGuardRegion;
 import io.github.md5sha256.realty.api.event.AuctionBidPlacedEvent;
 import io.github.md5sha256.realty.api.event.AuctionCancelledEvent;
@@ -133,7 +134,7 @@ public final class RegionNotificationListener implements Listener {
         if (!event.isRetry()) {
             return;
         }
-        notifyPlayer(event.getBuyerId(), null, MessageKeys.NOTIFICATION_REFUND_PAID,
+        notifyPlayer(event.getPlacedBy(), null, MessageKeys.NOTIFICATION_REFUND_PAID,
                 Placeholder.unparsed("region", event.getRegionId()),
                 Placeholder.unparsed("amount", CurrencyFormatter.format(event.getAmount())));
     }
@@ -185,23 +186,23 @@ public final class RegionNotificationListener implements Listener {
 
     @EventHandler
     public void onAuctionBidPlaced(@NotNull AuctionBidPlacedEvent event) {
-        event.getPreviousBidderId().ifPresent(outbid ->
-                notifyPlayer(outbid, event.getRegion(), MessageKeys.NOTIFICATION_OUTBID,
+        event.getPreviousBidder().ifPresent(outbid ->
+                notifyPlayer(outbid.placedBy(), event.getRegion(), MessageKeys.NOTIFICATION_OUTBID,
                         Placeholder.unparsed("region", event.getRegionId()),
                         Placeholder.unparsed("amount", CurrencyFormatter.format(event.getBidAmount()))));
     }
 
     @EventHandler
     public void onAuctionCancelled(@NotNull AuctionCancelledEvent event) {
-        for (UUID bidder : event.getBidderIds()) {
-            notifyPlayer(bidder, event.getRegion(), MessageKeys.NOTIFICATION_AUCTION_CANCELLED,
+        for (RealtyBackend.Placed bidder : event.getBidders()) {
+            notifyPlayer(bidder.placedBy(), event.getRegion(), MessageKeys.NOTIFICATION_AUCTION_CANCELLED,
                     Placeholder.unparsed("region", event.getRegionId()));
         }
     }
 
     @EventHandler
     public void onAuctionPaymentExpired(@NotNull AuctionPaymentExpiredEvent event) {
-        notifyPlayer(event.getBidderId(), event.getRegion().orElse(null),
+        notifyPlayer(event.getPlacedBy(), event.getRegion().orElse(null),
                 expiryKey(event, BID_EXPIRY_KEYS),
                 Placeholder.unparsed("region", event.getRegionId()),
                 Placeholder.unparsed("amount", CurrencyFormatter.format(event.getRefundAmount())));
@@ -209,7 +210,7 @@ public final class RegionNotificationListener implements Listener {
 
     @EventHandler
     public void onOfferPaymentExpired(@NotNull OfferPaymentExpiredEvent event) {
-        notifyPlayer(event.getOffererId(), event.getRegion().orElse(null),
+        notifyPlayer(event.getPlacedBy(), event.getRegion().orElse(null),
                 expiryKey(event, OFFER_EXPIRY_KEYS),
                 Placeholder.unparsed("region", event.getRegionId()),
                 Placeholder.unparsed("amount", CurrencyFormatter.format(event.getRefundAmount())));
@@ -218,7 +219,7 @@ public final class RegionNotificationListener implements Listener {
     @EventHandler
     public void onOfferPlaced(@NotNull OfferPlacedEvent event) {
         notifyParty(event.getTitleHolder(), event.getRegion(), MessageKeys.NOTIFICATION_OFFER_PLACED,
-                Placeholder.unparsed("player", partyNames.display(event.getOffererId())),
+                Placeholder.unparsed("player", partyNames.display(event.getOfferer())),
                 Placeholder.unparsed("price", CurrencyFormatter.format(event.getPrice())),
                 Placeholder.unparsed("region", event.getRegionId()));
     }
@@ -226,14 +227,14 @@ public final class RegionNotificationListener implements Listener {
     @EventHandler
     public void onOfferWithdrawn(@NotNull OfferWithdrawnEvent event) {
         notifyParty(event.getTitleHolder(), event.getRegion(), MessageKeys.NOTIFICATION_OFFER_WITHDRAWN,
-                Placeholder.unparsed("player", partyNames.display(event.getOffererId())),
+                Placeholder.unparsed("player", partyNames.display(event.getOfferer())),
                 Placeholder.unparsed("region", event.getRegionId()));
     }
 
     /** Tells the offerer their offer was accepted, and what they owe, fees included, by when. */
     @EventHandler
     public void onOfferAccepted(@NotNull OfferAcceptedEvent event) {
-        notifyPlayer(event.getOffererId(), event.getRegion(), MessageKeys.NOTIFICATION_OFFER_ACCEPTED,
+        notifyPlayer(event.getPlacedBy(), event.getRegion(), MessageKeys.NOTIFICATION_OFFER_ACCEPTED,
                 Placeholder.unparsed("region", event.getRegionId()),
                 Placeholder.unparsed("total", CurrencyFormatter.format(event.getTotalDue())),
                 Placeholder.unparsed("price", CurrencyFormatter.format(event.getPrice())),
@@ -243,7 +244,7 @@ public final class RegionNotificationListener implements Listener {
 
     @EventHandler
     public void onOfferRejected(@NotNull OfferRejectedEvent event) {
-        notifyPlayer(event.getOffererId(), event.getRegion(), MessageKeys.NOTIFICATION_OFFER_REJECTED,
+        notifyPlayer(event.getPlacedBy(), event.getRegion(), MessageKeys.NOTIFICATION_OFFER_REJECTED,
                 Placeholder.unparsed("region", event.getRegionId()));
     }
 

@@ -30,13 +30,13 @@ public interface FreeholdContractMapper {
      * @param regionId    the {@code realtyRegionId} of the region being sold
      * @param price       the freehold price (must be &gt; 0), or {@code null} if not for freehold
      * @param authorityPartyId the {@code Party} row id of the authority overseeing the freehold
-     * @param titleHolder UUID of the current title holder
+     * @param titleHolderPartyId party id of the current title holder
      * @return number of rows inserted (1 on success)
      */
     int insertFreehold(int regionId,
                    @Nullable Double price,
                    int authorityPartyId,
-                   @Nullable UUID titleHolder);
+                   @Nullable Integer titleHolderPartyId);
 
     /**
      * Checks whether the given party is the authority on the freehold contract for the
@@ -99,13 +99,13 @@ public interface FreeholdContractMapper {
      * @param worldGuardRegionId the WorldGuard region identifier
      * @param worldId            UUID of the world containing the region
      * @param price              the new freehold price (must be &gt; 0)
-     * @param titleHolder        UUID of the new title holder
+     * @param titleHolderPartyId party id of the new title holder
      * @return number of rows updated (1 on success, 0 if no matching contract)
      */
     int updateFreeholdByRegion(@NotNull String worldGuardRegionId,
                            @NotNull UUID worldId,
                            double price,
-                           @Nullable UUID titleHolder);
+                           @Nullable Integer titleHolderPartyId);
 
     /**
      * Updates only the price on the freehold contract associated with a WorldGuard region.
@@ -114,8 +114,8 @@ public interface FreeholdContractMapper {
      * @param worldId            UUID of the world containing the region
      * @param price              the new freehold price (must be &gt; 0), or {@code null} to unset
      * @param guardTitleHolder   whether the write applies only while the title holder is
-     *                           {@code requiredTitleHolderId}; {@code false} makes it unconditional
-     * @param requiredTitleHolderId the title holder the write requires, compared null-safely, so
+     *                           {@code requiredTitleHolderPartyId}; {@code false} makes it unconditional
+     * @param requiredTitleHolderPartyId the title holder the write requires, compared null-safely, so
      *                           {@code null} requires that there is still no title holder;
      *                           ignored when {@code guardTitleHolder} is {@code false}
      * @param requiredAuthorityPartyId the party id the authority must still be, or {@code null}
@@ -126,7 +126,7 @@ public interface FreeholdContractMapper {
                             @NotNull UUID worldId,
                             @Nullable Double price,
                             boolean guardTitleHolder,
-                            @Nullable UUID requiredTitleHolderId,
+                            @Nullable Integer requiredTitleHolderPartyId,
                             @Nullable Integer requiredAuthorityPartyId);
 
     /**
@@ -134,10 +134,10 @@ public interface FreeholdContractMapper {
      *
      * @param worldGuardRegionId the WorldGuard region identifier
      * @param worldId            UUID of the world containing the region
-     * @param titleHolder        UUID of the new title holder, or {@code null} to clear
+     * @param titleHolderPartyId party id of the new title holder, or {@code null} to clear
      * @param guardTitleHolder   whether the write applies only while the title holder is
-     *                           {@code requiredTitleHolderId}; {@code false} makes it unconditional
-     * @param requiredTitleHolderId the title holder the write requires, compared null-safely;
+     *                           {@code requiredTitleHolderPartyId}; {@code false} makes it unconditional
+     * @param requiredTitleHolderPartyId the title holder the write requires, compared null-safely;
      *                           ignored when {@code guardTitleHolder} is {@code false}
      * @param requiredAuthorityPartyId the party id the authority must still be, or {@code null}
      *                           for no authority condition; used while there is no title holder
@@ -145,9 +145,9 @@ public interface FreeholdContractMapper {
      */
     int updateTitleHolderByRegion(@NotNull String worldGuardRegionId,
                                   @NotNull UUID worldId,
-                                  @Nullable UUID titleHolder,
+                                  @Nullable Integer titleHolderPartyId,
                                   boolean guardTitleHolder,
-                                  @Nullable UUID requiredTitleHolderId,
+                                  @Nullable Integer requiredTitleHolderPartyId,
                                   @Nullable Integer requiredAuthorityPartyId);
 
     /**
@@ -176,7 +176,7 @@ public interface FreeholdContractMapper {
 
     int atomicBuy(@NotNull String worldGuardRegionId,
                   @NotNull UUID worldId,
-                  @NotNull UUID buyerId);
+                  int buyerPartyId);
 
     int countAll();
 
@@ -199,7 +199,7 @@ public interface FreeholdContractMapper {
     /**
      * One page of the same counts, ranked highest first.
      *
-     * <p>Ties break on {@code titleHolderId} so the order is total. Without that a
+     * <p>Ties break on {@code titleHolderPartyId} so the order is total. Without that a
      * caller paging a leaderboard where many owners hold one plot each could see the
      * same owner twice, or miss one, as the database is free to order ties differently
      * between the two queries.</p>

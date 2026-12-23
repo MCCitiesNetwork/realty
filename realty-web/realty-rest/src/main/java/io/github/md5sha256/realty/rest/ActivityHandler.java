@@ -80,9 +80,7 @@ final class ActivityHandler {
         List<Party> parties = new ArrayList<>();
         Set<UUID> worldIds = new HashSet<>();
         for (ActivityRow row : rows) {
-            if (row.firstPlayerId() != null) {
-                parties.add(Party.personal(row.firstPlayerId()));
-            }
+            parties.add(row.firstParty());
             parties.add(row.secondParty());
             worldIds.add(row.worldId());
         }
@@ -139,15 +137,15 @@ final class ActivityHandler {
     }
 
     /**
-     * The row's two player columns are positional, so which pair they name is decided
+     * The row's two party columns are positional, so which pair they name is decided
      * by {@code kind} -- the same discriminator the response carries.
      */
     private static @NotNull ActivityResponse.Event toEvent(@NotNull ActivityRow row,
                                                            @NotNull Map<UUID, WorldRef> worlds,
                                                            @NotNull PartyNames.Resolved names) {
-        // The first may be absent: a leasehold event recorded while the region had no tenant
-        // has no first player.
-        PartyRef first = names.ref(row.firstPlayerId());
+        // The first may be absent: an event recorded while the region had no titleholder or
+        // tenant has none.
+        PartyRef first = names.ref(row.firstParty());
         PartyRef second = names.ref(row.secondParty());
         WorldRef world = worlds.get(row.worldId());
         String eventTime = IsoDates.format(row.eventTime());

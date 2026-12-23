@@ -247,9 +247,6 @@ public record OfferCommandGroup(
                 Component output = messages.messageFor(MessageKeys.OFFERS_INBOUND_HEADER);
 
                 for (InboundOfferView offer : offers) {
-                    OfflinePlayer offerer = server.getOfflinePlayer(offer.offererId());
-                    String offererName = offerer.getName() != null ? offerer.getName() : offer.offererId().toString();
-
                     String status;
                     if (offer.accepted()) {
                         double remaining = offer.offerPrice() - offer.currentPayment();
@@ -262,7 +259,7 @@ public record OfferCommandGroup(
 
                     output = output.appendNewline().append(messages.messageFor(MessageKeys.OFFERS_INBOUND_ENTRY,
                             Placeholder.unparsed("region", offer.worldGuardRegionId()),
-                            Placeholder.unparsed("player", offererName),
+                            Placeholder.unparsed("player", partyNames.display(offer.offerer())),
                             Placeholder.unparsed("price", String.format("%.2f", offer.offerPrice())),
                             Placeholder.unparsed("date", offer.offerTime().format(DateTimeFormatters.DATE_TIME)),
                             Placeholder.unparsed("status", status)));
@@ -523,7 +520,7 @@ public record OfferCommandGroup(
                     switch (result) {
                         case RealtyBackend.RejectAllOffersResult.Success success ->
                                 sender.sendMessage(messages.messageFor(MessageKeys.REJECT_OFFER_ALL_SUCCESS,
-                                        Placeholder.unparsed("count", String.valueOf(success.offererIds().size())),
+                                        Placeholder.unparsed("count", String.valueOf(success.offerers().size())),
                                         Placeholder.unparsed("region", regionId)));
                         case RealtyBackend.RejectAllOffersResult.NotSanctioned ignored ->
                                 sender.sendMessage(messages.messageFor(MessageKeys.REJECT_OFFER_NOT_SANCTIONED,

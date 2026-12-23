@@ -61,7 +61,7 @@ class GuardedHolderSetterTest extends AbstractDatabaseTest {
 
     private static String unsoldFreehold() {
         String regionId = uniqueRegionId();
-        Assertions.assertTrue(logic.createFreehold(regionId, WORLD_ID, 500.0, Party.personal(AUTHORITY), null));
+        Assertions.assertTrue(logic.createFreehold(regionId, WORLD_ID, 500.0, Party.personal(AUTHORITY), (Party) null));
         return regionId;
     }
 
@@ -179,7 +179,7 @@ class GuardedHolderSetterTest extends AbstractDatabaseTest {
                 logic.setTitleHolder(id, WORLD_ID, PLAYER_C, AS_A));
         Assertions.assertEquals(PLAYER_B, freeholdContract(id).titleHolderId());
         Assertions.assertInstanceOf(SetTitleHolderResult.NotAuthorized.class,
-                logic.setTitleHolder(id, WORLD_ID, null, AS_A));
+                logic.setTitleHolder(id, WORLD_ID, (Party) null, AS_A));
         Assertions.assertEquals(PLAYER_B, freeholdContract(id).titleHolderId());
     }
 
@@ -188,7 +188,7 @@ class GuardedHolderSetterTest extends AbstractDatabaseTest {
         String id = freehold();
         SetTitleHolderResult result = logic.setTitleHolder(id, WORLD_ID, PLAYER_B, AS_A);
         SetTitleHolderResult.Success success = Assertions.assertInstanceOf(SetTitleHolderResult.Success.class, result);
-        Assertions.assertEquals(PLAYER_A, success.previousTitleHolder());
+        Assertions.assertEquals(Party.personal(PLAYER_A), success.previousTitleHolder());
         Assertions.assertEquals(PLAYER_B, freeholdContract(id).titleHolderId());
     }
 
@@ -300,9 +300,9 @@ class GuardedHolderSetterTest extends AbstractDatabaseTest {
             logic.setTitleHolder(id, WORLD_ID, PLAYER_B);
             RealtyBackendImpl.endRead(first); // as the setters do between their reads and their write
             Assertions.assertEquals(0, first.freeholdContractMapper()
-                    .updateTitleHolderByRegion(id, WORLD_ID, PLAYER_C, true, PLAYER_A, null));
+                    .updateTitleHolderByRegion(id, WORLD_ID, partyId(first, PLAYER_C), true, partyId(first, PLAYER_A), null));
             Assertions.assertEquals(WriteRefusal.HOLDER_DIFFERS,
-                    RealtyBackendImpl.diagnoseFreeholdRefusal(first, id, WORLD_ID, true, PLAYER_A, null));
+                    RealtyBackendImpl.diagnoseFreeholdRefusal(first, id, WORLD_ID, true, partyId(first, PLAYER_A), null));
         }
         Assertions.assertEquals(PLAYER_B, freeholdContract(id).titleHolderId());
     }
@@ -315,7 +315,7 @@ class GuardedHolderSetterTest extends AbstractDatabaseTest {
             logic.setTitleHolder(id, WORLD_ID, PLAYER_B);
             RealtyBackendImpl.endRead(first); // as the setters do between their reads and their write
             Assertions.assertEquals(0, first.freeholdContractMapper()
-                    .updateTitleHolderByRegion(id, WORLD_ID, PLAYER_C, true, null, null));
+                    .updateTitleHolderByRegion(id, WORLD_ID, partyId(first, PLAYER_C), true, null, null));
             Assertions.assertEquals(WriteRefusal.HOLDER_DIFFERS,
                     RealtyBackendImpl.diagnoseFreeholdRefusal(first, id, WORLD_ID, true, null, null));
         }
@@ -332,7 +332,7 @@ class GuardedHolderSetterTest extends AbstractDatabaseTest {
             logic.setAuthority(id, WORLD_ID, Party.personal(PLAYER_C));
             RealtyBackendImpl.endRead(first); // as the setters do between their reads and their write
             Assertions.assertEquals(0, first.freeholdContractMapper()
-                    .updateTitleHolderByRegion(id, WORLD_ID, PLAYER_B, true, null, authorityPartyId));
+                    .updateTitleHolderByRegion(id, WORLD_ID, partyId(first, PLAYER_B), true, null, authorityPartyId));
             Assertions.assertEquals(WriteRefusal.HOLDER_DIFFERS,
                     RealtyBackendImpl.diagnoseFreeholdRefusal(first, id, WORLD_ID, true, null, authorityPartyId));
         }
@@ -379,7 +379,7 @@ class GuardedHolderSetterTest extends AbstractDatabaseTest {
     @Test
     void transferToAnotherPlayerMovesTheTitleAndClearsThePrice() {
         String id = freehold();
-        Assertions.assertEquals(new SetTitleHolderResult.Success(PLAYER_A),
+        Assertions.assertEquals(new SetTitleHolderResult.Success(Party.personal(PLAYER_A)),
                 logic.transferTitleHolder(id, WORLD_ID, PLAYER_B));
         Assertions.assertEquals(PLAYER_B, freeholdContract(id).titleHolderId());
         Assertions.assertNull(freeholdContract(id).price());
@@ -444,7 +444,7 @@ class GuardedHolderSetterTest extends AbstractDatabaseTest {
         String id = unsoldFreehold();
         int historyBefore = historyCount(id);
         Assertions.assertInstanceOf(SetTitleHolderResult.NoChange.class,
-                logic.setTitleHolder(id, WORLD_ID, null, AS_AUTHORITY));
+                logic.setTitleHolder(id, WORLD_ID, (Party) null, AS_AUTHORITY));
         Assertions.assertEquals(historyBefore, historyCount(id));
     }
 

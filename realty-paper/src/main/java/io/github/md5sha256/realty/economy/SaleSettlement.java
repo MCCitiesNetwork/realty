@@ -99,8 +99,9 @@ public final class SaleSettlement {
         // An auction's proceeds reach the seller here, so they carry the auction source; fees do not.
         boolean auctionProceeds = payout.auction() && SaleFeeResolver.LINE_PROCEEDS.equals(payout.lineKind());
         PaymentResult result = payout.amount() > 0
+                // No player caused a payout, so it has no initiator.
                 ? transfer(from, payout.recipient(), payout.amount(),
-                        "Sale payout (" + payout.source() + "): " + payout.regionName(), auctionProceeds)
+                        "Sale payout (" + payout.source() + "): " + payout.regionName(), auctionProceeds, null)
                 : new PaymentResult.Success();
         switch (result) {
             case PaymentResult.Success ignored -> {
@@ -108,10 +109,11 @@ public final class SaleSettlement {
                         "Sale payout #" + payout.id() + " of " + describe(payout));
                 if (SaleFeeResolver.LINE_FEE.equals(payout.lineKind())) {
                     this.events.fireSync(new FeePaidEvent(payout.regionName(), payout.worldId(), payout.source(),
-                            payout.recipient(), payout.amount(), payout.buyerId()));
+                            payout.recipient(), payout.amount(), payout.buyer(), payout.placedBy()));
                 } else if (SaleFeeResolver.LINE_PROCEEDS.equals(payout.lineKind())) {
                     this.events.fireSync(new SaleProceedsPaidEvent(payout.regionName(), payout.worldId(),
-                            payout.recipient(), payout.salePrice(), payout.amount(), payout.buyerId()));
+                            payout.recipient(), payout.salePrice(), payout.amount(), payout.buyer(),
+                            payout.placedBy()));
                 }
             }
             case PaymentResult.Failure failure -> {
@@ -134,7 +136,8 @@ public final class SaleSettlement {
      *                 begun before sale fees, whose instalments went to the seller, or nothing paid
      * @param amount   what the buyer had paid
      */
-    public @NotNull ExpiryRefund settleExpiry(@Nullable Integer refundId, @NotNull UUID buyerId, double amount,
+    public @NotNull ExpiryRefund settleExpiry(@Nullable Integer refundId, @NotNull RealtyBackend.Placed buyer,
+                                              double amount,
                                               @NotNull String regionName, @Nullable UUID worldId,
                                               @NotNull String reason) {
         if (refundId == null) {
@@ -142,12 +145,12 @@ public final class SaleSettlement {
         }
         Optional<Party> from = this.holding.party();
         if (from.isEmpty()) {
-            this.log.warning("A refund of " + CurrencyFormatter.format(amount) + " to " + buyerId + " for "
+            this.log.warning("A refund of " + CurrencyFormatter.format(amount) + " to " + buyer.party() + " for "
                     + regionName + " waits for a holding account");
             return new ExpiryRefund(amount, false);
         }
-        boolean paid = payRefund(from.get(), new DueRefund(refundId, buyerId, amount, regionName, worldId, reason, 0),
-                false);
+        boolean paid = payRefund(from.get(), new DueRefund(refundId, buyer.party(), buyer.placedBy(), amount,
+                regionName, worldId, reason, 0), false);
         return new ExpiryRefund(amount, paid);
     }
 
@@ -185,14 +188,14 @@ public final class SaleSettlement {
             return false;
         }
         int attempts = claimed.getAsInt();
-        PaymentResult result = transfer(from, Party.personal(refund.buyerId()), refund.amount(),
-                refundMessage(refund.reason(), refund.regionName()), false);
+        PaymentResult result = transfer(from, refund.buyer(), refund.amount(),
+                refundMessage(refund.reason(), refund.regionName()), false, refund.placedBy());
         switch (result) {
             case PaymentResult.Success ignored -> {
                 markPaid(() -> this.backend.markRefundPaid(refund.id()), "Refund #" + refund.id() + " of "
                         + describe(refund));
-                this.events.fireSync(new RefundPaidEvent(refund.buyerId(), refund.amount(), refund.regionName(),
-                        refund.worldId(), refund.reason(), retry));
+                this.events.fireSync(new RefundPaidEvent(refund.buyer(), refund.placedBy(), refund.amount(),
+                        refund.regionName(), refund.worldId(), refund.reason(), retry));
                 return true;
             }
             case PaymentResult.Failure failure -> {
@@ -227,7 +230,7 @@ public final class SaleSettlement {
             String table = stuck.kind() == RealtyBackend.PendingFinalize.Kind.BID
                     ? "FreeholdContractBidPayment (bidId " : "FreeholdContractOfferPayment (offerId ";
             this.log.severe("An instalment of " + CurrencyFormatter.format(stuck.amount()) + " by "
-                    + stuck.buyerId() + " towards " + stuck.regionId() + " has been pending since "
+                    + stuck.buyer() + " towards " + stuck.regionId() + " has been pending since "
                     + stuck.pendingSince() + ": its transfer may or may not have gone through. It is not credited"
                     + " or refunded automatically, and the payment deadline is suspended until an admin clears it."
                     + " Check the economy's ledger, then in " + table + stuck.saleId() + ") either add"
@@ -261,12 +264,12 @@ public final class SaleSettlement {
     }
 
     private @NotNull PaymentResult transfer(@NotNull Party from, @NotNull Party to, double amount,
-                                            @NotNull String ledgerMessage, boolean auctionProceeds) {
+                                            @NotNull String ledgerMessage, boolean auctionProceeds,
+                                            @Nullable UUID initiator) {
         try {
-            // No player caused a payout or a refund, so it has no initiator.
             return auctionProceeds
-                    ? this.economy.transferAuctionProceeds(from, to, amount, ledgerMessage, null)
-                    : this.economy.transfer(from, to, amount, ledgerMessage, null);
+                    ? this.economy.transferAuctionProceeds(from, to, amount, ledgerMessage, initiator)
+                    : this.economy.transfer(from, to, amount, ledgerMessage, initiator);
         } catch (RuntimeException ex) {
             return new PaymentResult.Failure(ex.getMessage() != null ? ex.getMessage() : ex.toString());
         }
@@ -288,11 +291,11 @@ public final class SaleSettlement {
 
     private static @NotNull String describe(@NotNull DuePayout payout) {
         return CurrencyFormatter.format(payout.amount()) + " (" + payout.lineKind() + ", " + payout.source()
-                + ") to " + payout.recipient() + " for " + payout.regionName() + ", bought by " + payout.buyerId();
+                + ") to " + payout.recipient() + " for " + payout.regionName() + ", bought by " + payout.buyer();
     }
 
     private static @NotNull String describe(@NotNull DueRefund refund) {
-        return CurrencyFormatter.format(refund.amount()) + " to " + refund.buyerId() + " for "
+        return CurrencyFormatter.format(refund.amount()) + " to " + refund.buyer() + " for "
                 + refund.regionName() + " (" + refund.reason() + ")";
     }
 }

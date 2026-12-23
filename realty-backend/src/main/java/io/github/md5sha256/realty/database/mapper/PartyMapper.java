@@ -54,10 +54,13 @@ public interface PartyMapper {
 
     int deleteGroup(int partyId);
 
-    /** How many leasehold and freehold contracts name the party as their landlord or authority. */
+    /**
+     * How many contracts, bids, offers and their payments name the party: as landlord, authority,
+     * titleholder, bidder or offerer.
+     */
     int countContractsNaming(int partyId);
 
-    /** How many leasehold and freehold history entries name the party as their landlord or authority. */
+    /** How many history entries, sale fee lines and pending refunds name the party. */
     int countHistoryNaming(int partyId);
 
     /** Every group that has an account, ordered by group name. */

@@ -30,7 +30,7 @@ class OwnersLeaderboardQueryTest extends AbstractDatabaseTest {
         Assertions.assertTrue(logic.createFreehold("bob_0", WORLD_ID, null, Party.personal(AUTHORITY), BOB));
         Assertions.assertTrue(logic.createFreehold("carol_0", WORLD_ID, null, Party.personal(AUTHORITY), CAROL));
         // Unsold: it has no title holder, so nobody should be credited with it.
-        Assertions.assertTrue(logic.createFreehold("unsold", WORLD_ID, 100.0, Party.personal(AUTHORITY), null));
+        Assertions.assertTrue(logic.createFreehold("unsold", WORLD_ID, 100.0, Party.personal(AUTHORITY), (Party) null));
     }
 
     private static List<PlotOwnerCount> page(int limit, int offset) {
@@ -49,7 +49,7 @@ class OwnersLeaderboardQueryTest extends AbstractDatabaseTest {
     void ranksOwnersByPlotCountHighestFirst() {
         List<PlotOwnerCount> rows = page(50, 0);
         Assertions.assertEquals(3, rows.size());
-        Assertions.assertEquals(ALICE, rows.get(0).titleHolderId());
+        Assertions.assertEquals(Party.personal(ALICE), rows.get(0).titleHolder());
         Assertions.assertEquals(3, rows.get(0).plotCount());
     }
 
@@ -67,15 +67,15 @@ class OwnersLeaderboardQueryTest extends AbstractDatabaseTest {
     void breaksTiesInATotalOrderSoPagingNeitherRepeatsNorSkips() {
         // Bob and Carol both hold one plot: without the titleHolderId tiebreak the
         // database is free to order them differently between the two page queries.
-        List<UUID> paged = new ArrayList<>();
+        List<Party> paged = new ArrayList<>();
         for (int offset = 0; offset < 3; offset++) {
             for (PlotOwnerCount row : page(1, offset)) {
-                paged.add(row.titleHolderId());
+                paged.add(row.titleHolder());
             }
         }
-        List<UUID> whole = new ArrayList<>();
+        List<Party> whole = new ArrayList<>();
         for (PlotOwnerCount row : page(50, 0)) {
-            whole.add(row.titleHolderId());
+            whole.add(row.titleHolder());
         }
         Assertions.assertEquals(whole, paged);
         Assertions.assertEquals(3, paged.stream().distinct().count());
@@ -90,12 +90,12 @@ class OwnersLeaderboardQueryTest extends AbstractDatabaseTest {
     @Test
     void dropsAnOwnerWhoLosesTheirLastTitle() {
         Assertions.assertInstanceOf(RealtyBackend.SetTitleHolderResult.Success.class,
-                logic.setTitleHolder("bob_0", WORLD_ID, null));
-        List<UUID> holders = new ArrayList<>();
+                logic.setTitleHolder("bob_0", WORLD_ID, (Party) null));
+        List<Party> holders = new ArrayList<>();
         for (PlotOwnerCount row : page(50, 0)) {
-            holders.add(row.titleHolderId());
+            holders.add(row.titleHolder());
         }
-        Assertions.assertFalse(holders.contains(BOB),
+        Assertions.assertFalse(holders.contains(Party.personal(BOB)),
                 "a plot with no title holder credits nobody");
         Assertions.assertEquals(2, distinctOwners());
     }
@@ -104,12 +104,12 @@ class OwnersLeaderboardQueryTest extends AbstractDatabaseTest {
     void reportsNobodyOnAnEstateWhereNothingIsHeld() {
         for (int i = 0; i < 3; i++) {
             Assertions.assertInstanceOf(RealtyBackend.SetTitleHolderResult.Success.class,
-                    logic.setTitleHolder("alice_" + i, WORLD_ID, null));
+                    logic.setTitleHolder("alice_" + i, WORLD_ID, (Party) null));
         }
         Assertions.assertInstanceOf(RealtyBackend.SetTitleHolderResult.Success.class,
-                logic.setTitleHolder("bob_0", WORLD_ID, null));
+                logic.setTitleHolder("bob_0", WORLD_ID, (Party) null));
         Assertions.assertInstanceOf(RealtyBackend.SetTitleHolderResult.Success.class,
-                logic.setTitleHolder("carol_0", WORLD_ID, null));
+                logic.setTitleHolder("carol_0", WORLD_ID, (Party) null));
         Assertions.assertEquals(0, distinctOwners());
         Assertions.assertTrue(page(50, 0).isEmpty());
     }

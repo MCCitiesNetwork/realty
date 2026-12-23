@@ -206,8 +206,8 @@ class GroupMappingTest extends AbstractDatabaseTest {
         createLease("station_1", POLICE_ON_42);
         createLease("station_2", POLICE_ON_42);
         Assertions.assertTrue(logic.createFreehold("barracks", WORLD_ID, 1000.0,
-                Party.group("army", 77, AccountKind.BUSINESS), null));
-        Assertions.assertTrue(logic.createFreehold("hq", WORLD_ID, 1000.0, POLICE_ON_42, null));
+                Party.group("army", 77, AccountKind.BUSINESS), (Party) null));
+        Assertions.assertTrue(logic.createFreehold("hq", WORLD_ID, 1000.0, POLICE_ON_42, (Party) null));
 
         Assertions.assertEquals(List.of(
                         new GroupMapping(Party.group("army", 77, AccountKind.BUSINESS), 1),

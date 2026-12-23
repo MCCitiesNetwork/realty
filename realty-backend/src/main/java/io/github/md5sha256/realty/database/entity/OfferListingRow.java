@@ -11,7 +11,7 @@ public record OfferListingRow(
         @NotNull String worldGuardRegionId,
         @NotNull UUID worldId,
         @NotNull Party authority,
-        @Nullable UUID titleHolderId,
+        @Nullable Party titleHolder,
         @Nullable Double price
 ) {
 }
