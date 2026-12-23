@@ -75,6 +75,22 @@ public interface MariaFreeholdHistoryMapper extends FreeholdHistoryMapper {
                                           @Param("worldId") @NotNull UUID worldId);
 
     @Override
+    // Against the database's own clock, which is the one that wrote eventTime.
+    @Select("""
+            SELECT EXISTS (
+                SELECT 1
+                FROM FreeholdHistory
+                WHERE worldGuardRegionId = #{worldGuardRegionId}
+                AND worldId = #{worldId}
+                AND eventType IN ('BUY', 'AUCTION_BUY', 'OFFER_BUY', 'SET_TITLEHOLDER', 'UNSET_TITLEHOLDER')
+                AND eventTime >= NOW() - INTERVAL #{seconds} SECOND
+            )
+            """)
+    boolean titleMovedWithin(@Param("worldGuardRegionId") @NotNull String worldGuardRegionId,
+                             @Param("worldId") @NotNull UUID worldId,
+                             @Param("seconds") long seconds);
+
+    @Override
     @SelectProvider(type = FreeholdHistorySqlProvider.class, method = "searchHistory")
     @ConstructorArgs({
             @Arg(column = "historyId", javaType = int.class),

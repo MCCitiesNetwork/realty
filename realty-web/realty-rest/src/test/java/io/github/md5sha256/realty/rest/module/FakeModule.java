@@ -77,6 +77,11 @@ final class FakeModule {
                 }
                 ctx.result("{\"accounts\":[" + accounts + "]}").contentType("application/json");
             });
+            config.routes.post("/accounts/firms", ctx -> {
+                this.receivedBodies.add(ctx.body());
+                ctx.result("{\"accounts\":[{\"id\":7,\"name\":\"Acme\"},{\"id\":42,\"name\":null}]}")
+                        .contentType("application/json");
+            });
             config.routes.post("/players/uuids", ctx -> {
                 this.receivedBodies.add(ctx.body());
                 String body = ctx.body();

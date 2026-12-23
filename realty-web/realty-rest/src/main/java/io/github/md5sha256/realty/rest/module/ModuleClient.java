@@ -32,6 +32,14 @@ public interface ModuleClient {
      */
     @NotNull Map<Integer, String> accountNames(@NotNull Collection<Integer> accountIds);
 
+    /**
+     * The name of the firm each account belongs to, by account id. An account's own name is another
+     * one, such as {@code Acme Corporate Account}. Resolved names only. One HTTP call.
+     */
+    default @NotNull Map<Integer, String> firmNames(@NotNull Collection<Integer> accountIds) {
+        return Map.of();
+    }
+
     @NotNull NameLookup uuidOf(@NotNull String name);
 
     /**

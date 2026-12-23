@@ -2,7 +2,6 @@ package io.github.md5sha256.realty.listener;
 
 import io.github.md5sha256.realty.api.CurrencyFormatter;
 import io.github.md5sha256.realty.api.DateTimeFormatters;
-import io.github.md5sha256.realty.api.ExecutorState;
 import io.github.md5sha256.realty.api.LeaseholdRoles;
 import io.github.md5sha256.realty.api.Money;
 import io.github.md5sha256.realty.api.Party;
@@ -26,7 +25,6 @@ import io.github.md5sha256.realty.api.event.OfferPurchaseCompletedEvent;
 import io.github.md5sha256.realty.api.event.OfferRejectedEvent;
 import io.github.md5sha256.realty.api.event.OfferWithdrawnEvent;
 import io.github.md5sha256.realty.api.event.PaymentExpiredEvent;
-import io.github.md5sha256.realty.api.event.RealtyNotificationEvent;
 import io.github.md5sha256.realty.api.event.RefundPaidEvent;
 import io.github.md5sha256.realty.api.event.RegionBoughtEvent;
 import io.github.md5sha256.realty.api.event.RegionRentedEvent;
@@ -34,13 +32,12 @@ import io.github.md5sha256.realty.api.event.RegionUnrentedEvent;
 import io.github.md5sha256.realty.api.event.SaleProceedsPaidEvent;
 import io.github.md5sha256.realty.api.event.ScheduledSubregionDeletedEvent;
 import io.github.md5sha256.realty.command.util.Deadlines;
-import io.github.md5sha256.realty.event.RealtyEventDispatch;
 import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
-import io.github.md5sha256.realty.notify.PartyRecipients;
+import io.github.md5sha256.realty.notify.PartyNotices;
 import io.github.md5sha256.realty.settings.Settings;
 import io.github.md5sha256.realty.util.PartyNames;
-import net.kyori.adventure.text.Component;
+import io.github.md5sha256.realty.util.RepeatLimit;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import org.bukkit.event.EventHandler;
@@ -48,12 +45,11 @@ import org.bukkit.event.Listener;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 /**
  * Delivers counterparty notifications in response to Realty's own post-commit
@@ -65,46 +61,43 @@ import java.util.logging.Logger;
  */
 public final class RegionNotificationListener implements Listener {
 
-    private final RealtyEventDispatch events;
+    /** How many notices of offers made and withdrawn one offerer can cause for one holder's people in a window. */
+    static final int OFFER_NOTICE_LIMIT = 6;
+    static final Duration OFFER_NOTICE_WINDOW = Duration.ofMinutes(10);
+
+    private record Deal(@NotNull Party offerer, @NotNull Party titleHolder) {
+    }
+
     private final MessageContainer messages;
     private final PartyNames partyNames;
-    private final PartyRecipients recipients;
-    private final ExecutorState executorState;
+    private final PartyNotices notices;
     private final AtomicReference<Settings> settings;
-    private final Logger logger;
+    private final RepeatLimit<Deal> offerNotices;
 
     /** @param settings read for the date format of a payment deadline */
-    public RegionNotificationListener(@NotNull RealtyEventDispatch events,
-                                      @NotNull MessageContainer messages,
+    public RegionNotificationListener(@NotNull MessageContainer messages,
                                       @NotNull PartyNames partyNames,
-                                      @NotNull PartyRecipients recipients,
-                                      @NotNull ExecutorState executorState,
+                                      @NotNull PartyNotices notices,
                                       @NotNull AtomicReference<Settings> settings,
-                                      @NotNull Logger logger) {
-        this.events = events;
+                                      @NotNull Clock clock) {
         this.messages = messages;
         this.partyNames = partyNames;
-        this.recipients = recipients;
-        this.executorState = executorState;
+        this.notices = notices;
         this.settings = settings;
-        this.logger = logger;
+        this.offerNotices = new RepeatLimit<>(clock, OFFER_NOTICE_WINDOW, OFFER_NOTICE_LIMIT);
     }
 
     @EventHandler
     public void onRegionBought(@NotNull RegionBoughtEvent event) {
-        Party.playerUuidOf(event.getPreviousTitleHolder()).ifPresent(seller ->
-                notifyPlayer(seller, event.getRegion(), MessageKeys.NOTIFICATION_REGION_BOUGHT,
-                        Placeholder.unparsed("player", partyNames.display(event.getNewTitleHolder())),
-                        Placeholder.unparsed("price", CurrencyFormatter.format(event.getPrice())),
-                        Placeholder.unparsed("region", event.getRegionId())));
+        notifyNaming(event.getPreviousTitleHolder(), event.getRegion(), MessageKeys.NOTIFICATION_REGION_BOUGHT, event.getNewTitleHolder(),
+                Placeholder.unparsed("price", CurrencyFormatter.format(event.getPrice())),
+                Placeholder.unparsed("region", event.getRegionId()));
     }
 
     @EventHandler
     public void onAuctionWonPurchase(@NotNull AuctionWonPurchaseEvent event) {
-        Party.playerUuidOf(event.getPreviousTitleHolder()).ifPresent(seller ->
-                notifyPlayer(seller, event.getRegion(), MessageKeys.NOTIFICATION_OWNERSHIP_TRANSFERRED,
-                        Placeholder.unparsed("player", partyNames.display(event.getNewTitleHolder())),
-                        Placeholder.unparsed("region", event.getRegionId())));
+        notifyNaming(event.getPreviousTitleHolder(), event.getRegion(), MessageKeys.NOTIFICATION_OWNERSHIP_TRANSFERRED, event.getNewTitleHolder(),
+                Placeholder.unparsed("region", event.getRegionId()));
     }
 
     /**
@@ -134,7 +127,7 @@ public final class RegionNotificationListener implements Listener {
         if (!event.isRetry()) {
             return;
         }
-        notifyPlayer(event.getPlacedBy(), null, MessageKeys.NOTIFICATION_REFUND_PAID,
+        notifyBuyer(event.getBuyer(), event.getPlacedBy(), null, MessageKeys.NOTIFICATION_REFUND_PAID,
                 Placeholder.unparsed("region", event.getRegionId()),
                 Placeholder.unparsed("amount", CurrencyFormatter.format(event.getAmount())));
     }
@@ -187,22 +180,21 @@ public final class RegionNotificationListener implements Listener {
     @EventHandler
     public void onAuctionBidPlaced(@NotNull AuctionBidPlacedEvent event) {
         event.getPreviousBidder().ifPresent(outbid ->
-                notifyPlayer(outbid.placedBy(), event.getRegion(), MessageKeys.NOTIFICATION_OUTBID,
+                notifyBuyer(outbid.party(), outbid.placedBy(), event.getRegion(), MessageKeys.NOTIFICATION_OUTBID,
                         Placeholder.unparsed("region", event.getRegionId()),
                         Placeholder.unparsed("amount", CurrencyFormatter.format(event.getBidAmount()))));
     }
 
     @EventHandler
     public void onAuctionCancelled(@NotNull AuctionCancelledEvent event) {
-        for (RealtyBackend.Placed bidder : event.getBidders()) {
-            notifyPlayer(bidder.placedBy(), event.getRegion(), MessageKeys.NOTIFICATION_AUCTION_CANCELLED,
-                    Placeholder.unparsed("region", event.getRegionId()));
-        }
+        this.notices.toPlaced(event.getBidders(), event.getRegion(), MessageKeys.NOTIFICATION_AUCTION_CANCELLED,
+                this.messages.messageFor(MessageKeys.NOTIFICATION_AUCTION_CANCELLED,
+                        Placeholder.unparsed("region", event.getRegionId())));
     }
 
     @EventHandler
     public void onAuctionPaymentExpired(@NotNull AuctionPaymentExpiredEvent event) {
-        notifyPlayer(event.getPlacedBy(), event.getRegion().orElse(null),
+        notifyBuyer(event.getBidder(), event.getPlacedBy(), event.getRegion().orElse(null),
                 expiryKey(event, BID_EXPIRY_KEYS),
                 Placeholder.unparsed("region", event.getRegionId()),
                 Placeholder.unparsed("amount", CurrencyFormatter.format(event.getRefundAmount())));
@@ -210,7 +202,7 @@ public final class RegionNotificationListener implements Listener {
 
     @EventHandler
     public void onOfferPaymentExpired(@NotNull OfferPaymentExpiredEvent event) {
-        notifyPlayer(event.getPlacedBy(), event.getRegion().orElse(null),
+        notifyBuyer(event.getOfferer(), event.getPlacedBy(), event.getRegion().orElse(null),
                 expiryKey(event, OFFER_EXPIRY_KEYS),
                 Placeholder.unparsed("region", event.getRegionId()),
                 Placeholder.unparsed("amount", CurrencyFormatter.format(event.getRefundAmount())));
@@ -218,23 +210,38 @@ public final class RegionNotificationListener implements Listener {
 
     @EventHandler
     public void onOfferPlaced(@NotNull OfferPlacedEvent event) {
-        notifyParty(event.getTitleHolder(), event.getRegion(), MessageKeys.NOTIFICATION_OFFER_PLACED,
-                Placeholder.unparsed("player", partyNames.display(event.getOfferer())),
+        if (isRepeated(event.getOfferer(), event.getTitleHolder())) {
+            return;
+        }
+        notifyNaming(event.getTitleHolder(), event.getRegion(), MessageKeys.NOTIFICATION_OFFER_PLACED, event.getOfferer(),
                 Placeholder.unparsed("price", CurrencyFormatter.format(event.getPrice())),
                 Placeholder.unparsed("region", event.getRegionId()));
     }
 
     @EventHandler
     public void onOfferWithdrawn(@NotNull OfferWithdrawnEvent event) {
-        notifyParty(event.getTitleHolder(), event.getRegion(), MessageKeys.NOTIFICATION_OFFER_WITHDRAWN,
-                Placeholder.unparsed("player", partyNames.display(event.getOfferer())),
+        if (isRepeated(event.getOfferer(), event.getTitleHolder())) {
+            return;
+        }
+        notifyNaming(event.getTitleHolder(), event.getRegion(), MessageKeys.NOTIFICATION_OFFER_WITHDRAWN, event.getOfferer(),
                 Placeholder.unparsed("region", event.getRegionId()));
+    }
+
+    /**
+     * Whether the offerer has caused enough notices for now. An offer costs nothing to make or withdraw,
+     * and each notice to an account or a group reaches everyone in it. The offers themselves all stand,
+     * and are in {@code /realty offer inbox}.
+     */
+    private boolean isRepeated(@NotNull Party offerer, @Nullable Party titleHolder) {
+        return titleHolder != null && !(titleHolder instanceof Party.Personal)
+                && !this.offerNotices.allow(new Deal(offerer, titleHolder));
     }
 
     /** Tells the offerer their offer was accepted, and what they owe, fees included, by when. */
     @EventHandler
     public void onOfferAccepted(@NotNull OfferAcceptedEvent event) {
-        notifyPlayer(event.getPlacedBy(), event.getRegion(), MessageKeys.NOTIFICATION_OFFER_ACCEPTED,
+        notifyBuyer(event.getOfferer(), event.getPlacedBy(), event.getRegion(),
+                MessageKeys.NOTIFICATION_OFFER_ACCEPTED,
                 Placeholder.unparsed("region", event.getRegionId()),
                 Placeholder.unparsed("total", CurrencyFormatter.format(event.getTotalDue())),
                 Placeholder.unparsed("price", CurrencyFormatter.format(event.getPrice())),
@@ -244,30 +251,27 @@ public final class RegionNotificationListener implements Listener {
 
     @EventHandler
     public void onOfferRejected(@NotNull OfferRejectedEvent event) {
-        notifyPlayer(event.getPlacedBy(), event.getRegion(), MessageKeys.NOTIFICATION_OFFER_REJECTED,
+        notifyBuyer(event.getOfferer(), event.getPlacedBy(), event.getRegion(),
+                MessageKeys.NOTIFICATION_OFFER_REJECTED,
                 Placeholder.unparsed("region", event.getRegionId()));
     }
 
     @EventHandler
     public void onOfferPurchaseCompleted(@NotNull OfferPurchaseCompletedEvent event) {
-        Party.playerUuidOf(event.getPreviousTitleHolder()).ifPresent(seller ->
-                notifyPlayer(seller, event.getRegion(), MessageKeys.NOTIFICATION_OWNERSHIP_TRANSFERRED,
-                        Placeholder.unparsed("player", partyNames.display(event.getNewTitleHolder())),
-                        Placeholder.unparsed("region", event.getRegionId())));
+        notifyNaming(event.getPreviousTitleHolder(), event.getRegion(), MessageKeys.NOTIFICATION_OWNERSHIP_TRANSFERRED, event.getNewTitleHolder(),
+                Placeholder.unparsed("region", event.getRegionId()));
     }
 
     @EventHandler
     public void onRegionRented(@NotNull RegionRentedEvent event) {
-        notifyParty(event.getLandlord(), event.getRegion(), MessageKeys.NOTIFICATION_REGION_RENTED,
-                Placeholder.unparsed("player", partyNames.display(event.getTenant())),
+        notifyNaming(event.getLandlord(), event.getRegion(), MessageKeys.NOTIFICATION_REGION_RENTED, event.getTenant(),
                 Placeholder.unparsed("price", CurrencyFormatter.format(event.getPrice())),
                 Placeholder.unparsed("region", event.getRegionId()));
     }
 
     @EventHandler
     public void onRegionUnrented(@NotNull RegionUnrentedEvent event) {
-        notifyParty(event.getLandlord(), event.getRegion(), MessageKeys.NOTIFICATION_REGION_UNRENTED,
-                Placeholder.unparsed("player", partyNames.display(event.getTenant())),
+        notifyNaming(event.getLandlord(), event.getRegion(), MessageKeys.NOTIFICATION_REGION_UNRENTED, event.getTenant(),
                 Placeholder.unparsed("region", event.getRegionId()),
                 Placeholder.unparsed("refund", CurrencyFormatter.format(event.getRefund())));
     }
@@ -349,39 +353,23 @@ public final class RegionNotificationListener implements Listener {
                 Placeholder.unparsed("region", event.getRegionId()));
     }
 
-    private void notifyPlayer(@NotNull UUID playerId, @Nullable WorldGuardRegion region, @NotNull String key,
-                              @NotNull TagResolver... placeholders) {
-        this.events.fireSync(new RealtyNotificationEvent(List.of(playerId), key,
-                this.messages.messageFor(key, placeholders), region));
-    }
-
-    /**
-     * Tells the people who act for {@code party}. A player is told directly; an account or a group
-     * has to be expanded into its people, which does blocking I/O, so that happens on the database
-     * executor. The message is rendered here, on the calling thread. Nobody is told when {@code party}
-     * is missing or expands to no one, and a failure to expand is logged and never thrown, so that a
-     * notice can never break the action that caused it.
-     */
+    /** Tells the people who act for {@code party}, if it names anyone; see {@link PartyNotices#toParty}. */
     private void notifyParty(@Nullable Party party, @Nullable WorldGuardRegion region, @NotNull String key,
                              @NotNull TagResolver... placeholders) {
-        if (party == null) {
-            return;
-        }
-        Optional<UUID> playerId = Party.playerUuidOf(party);
-        if (playerId.isPresent()) {
-            notifyPlayer(playerId.get(), region, key, placeholders);
-            return;
-        }
-        Component message = this.messages.messageFor(key, placeholders);
-        this.executorState.dbExec().execute(() -> {
-            try {
-                List<UUID> people = this.recipients.expand(party);
-                if (!people.isEmpty()) {
-                    this.events.fireSync(new RealtyNotificationEvent(people, key, message, region));
-                }
-            } catch (RuntimeException ex) {
-                this.logger.log(Level.WARNING, "Could not notify " + party + " about " + key, ex);
-            }
-        });
+        this.notices.toParty(party, region, key, this.messages.messageFor(key, placeholders));
+    }
+
+    /** As {@link #notifyParty}, with {@code named} as {@code <player>}. */
+    private void notifyNaming(@Nullable Party party, @Nullable WorldGuardRegion region, @NotNull String key,
+                              @NotNull Party named, @NotNull TagResolver... placeholders) {
+        this.notices.toParty(party, region, key, named, name -> this.messages.messageFor(key,
+                TagResolver.resolver(placeholders), Placeholder.unparsed("player", name)));
+    }
+
+    /** Tells the people who act for {@code buyer} and the player who acted for it; see {@link PartyNotices#toPlaced}. */
+    private void notifyBuyer(@NotNull Party buyer, @NotNull UUID placedBy, @Nullable WorldGuardRegion region,
+                             @NotNull String key, @NotNull TagResolver... placeholders) {
+        this.notices.toPlaced(List.of(new RealtyBackend.Placed(buyer, placedBy)), region, key,
+                this.messages.messageFor(key, placeholders));
     }
 }

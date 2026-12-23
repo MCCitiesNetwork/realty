@@ -38,6 +38,7 @@ public final class QueryServiceServer {
             "/players/names",
             "/players/uuids",
             "/accounts/names",
+            "/accounts/firms",
             "/resource-pack");
 
     /**
@@ -112,6 +113,7 @@ public final class QueryServiceServer {
 
         AccountNamesHandler accountNames = new AccountNamesHandler(this.accountNames, this.requestTimeout);
         routes.post("/accounts/names", accountNames::names);
+        routes.post("/accounts/firms", accountNames::firms);
 
         // The URL only, never the pack itself: realty-rest and the browser learn where the
         // operator already hosts it, so Realty redistributes nothing.

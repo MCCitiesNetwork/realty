@@ -19,22 +19,20 @@ describe("PlayerLink", () => {
     expect(screen.getByRole("link", { name: "Steve" }).getAttribute("href")).toBe(`/players/${uuid}`);
   });
 
-  it("shows an account as text with its kind", () => {
-    const { container } = renderLink({ kind: "government", id: "42", name: "GovSecurity" });
-    expect(screen.getByText("GovSecurity (government)")).toBeTruthy();
-    expect(container.querySelector("a")).toBeNull();
+  it("links an account to its party page, with its kind", () => {
+    renderLink({ kind: "government", id: "42", name: "GovSecurity" });
+    expect(screen.getByRole("link", { name: "GovSecurity (government)" }).getAttribute("href"))
+      .toBe("/parties/government/42");
   });
 
   it("shows an account without a name by id", () => {
-    const { container } = renderLink({ kind: "government", id: "42", name: null });
-    expect(screen.getByText("#42 (government)")).toBeTruthy();
-    expect(container.querySelector("a")).toBeNull();
+    renderLink({ kind: "government", id: "42", name: null });
+    expect(screen.getByRole("link", { name: "#42 (government)" })).toBeTruthy();
   });
 
-  it("shows a group as text", () => {
-    const { container } = renderLink({ kind: "group", id: "police", name: "police" });
-    expect(screen.getByText("police (group)")).toBeTruthy();
-    expect(container.querySelector("a")).toBeNull();
+  it("links a group to its party page", () => {
+    renderLink({ kind: "group", id: "police", name: "police" });
+    expect(screen.getByRole("link", { name: "police (group)" }).getAttribute("href")).toBe("/parties/group/police");
   });
 
   it("shows a name that looks like markup as text", () => {

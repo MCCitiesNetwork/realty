@@ -12,9 +12,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
 
 /**
- * The account route. Names are returned as JSON strings and escaped by the JSON library; they may
+ * The account routes. Names are returned as JSON strings and escaped by the JSON library; they may
  * have been chosen by a player, so they are never interpreted here.
  */
 final class AccountNamesHandler {
@@ -28,6 +30,16 @@ final class AccountNamesHandler {
     }
 
     void names(@NotNull Context ctx) {
+        answer(ctx, this.names::namesOf);
+    }
+
+    /** As {@link #names}, with the name of the firm each account belongs to. */
+    void firms(@NotNull Context ctx) {
+        answer(ctx, this.names::firmNamesOf);
+    }
+
+    private void answer(@NotNull Context ctx,
+                        @NotNull Function<List<Integer>, CompletableFuture<Map<Integer, Optional<String>>>> lookup) {
         AccountIdsRequest request = Bodies.read(ctx, AccountIdsRequest.class);
         if (request.ids() == null) {
             throw ApiException.badRequest("INVALID_BODY", "Body must be {\"ids\":[...]}");
@@ -42,7 +54,7 @@ final class AccountNamesHandler {
         }
         // Bounded by the request budget: the lookup is a database read on another thread.
         Map<Integer, Optional<String>> resolved = Futures.joinWithin(
-                this.names.namesOf(ids), this.timeout, ApiException.UPSTREAM_TIMEOUT);
+                lookup.apply(ids), this.timeout, ApiException.UPSTREAM_TIMEOUT);
         List<AccountName> accounts = new ArrayList<>(ids.size());
         for (int id : ids) {
             accounts.add(new AccountName(id, resolved.get(id).orElse(null)));

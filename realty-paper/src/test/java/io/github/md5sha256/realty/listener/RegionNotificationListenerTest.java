@@ -9,6 +9,7 @@ import io.github.md5sha256.realty.api.FeeQuote;
 import io.github.md5sha256.realty.api.FeeSide;
 import io.github.md5sha256.realty.api.LeaseholdRoles;
 import io.github.md5sha256.realty.api.Party;
+import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.api.WorldGuardRegion;
 import io.github.md5sha256.realty.api.event.AuctionBidPlacedEvent;
 import io.github.md5sha256.realty.api.event.AuctionCancelledEvent;
@@ -20,21 +21,27 @@ import io.github.md5sha256.realty.api.event.LeaseModificationResolvedEvent;
 import io.github.md5sha256.realty.api.event.OfferAcceptedEvent;
 import io.github.md5sha256.realty.api.event.OfferPaymentExpiredEvent;
 import io.github.md5sha256.realty.api.event.OfferPlacedEvent;
+import io.github.md5sha256.realty.api.event.OfferPurchaseCompletedEvent;
 import io.github.md5sha256.realty.api.event.OfferRejectedEvent;
+import io.github.md5sha256.realty.api.event.OfferWithdrawnEvent;
 import io.github.md5sha256.realty.api.event.RealtyNotificationEvent;
 import io.github.md5sha256.realty.api.event.RefundPaidEvent;
+import io.github.md5sha256.realty.api.event.RegionBoughtEvent;
 import io.github.md5sha256.realty.api.event.RegionRentedEvent;
 import io.github.md5sha256.realty.api.event.SaleProceedsPaidEvent;
 import io.github.md5sha256.realty.api.event.ScheduledSubregionDeletedEvent;
 import io.github.md5sha256.realty.event.RealtyEventDispatch;
+import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.localisation.PlainText;
 import io.github.md5sha256.realty.localisation.ShippedMessages;
+import io.github.md5sha256.realty.notify.PartyNotices;
 import io.github.md5sha256.realty.notify.PartyRecipients;
 import io.github.md5sha256.realty.settings.AccountManagers;
 import io.github.md5sha256.realty.settings.Settings;
 import io.github.md5sha256.realty.util.PartyNames;
 import io.paradaux.treasury.api.TreasuryApi;
+import io.paradaux.treasury.model.economy.Account;
 import io.paradaux.treasury.model.economy.AccountMember;
 import net.milkbowl.vault.permission.Permission;
 import org.bukkit.OfflinePlayer;
@@ -46,11 +53,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.text.SimpleDateFormat;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -85,6 +94,8 @@ class RegionNotificationListenerTest {
     private TreasuryApi treasury;
     private Permission vaultPermission;
     private Logger logger;
+    private final AtomicReference<Instant> now = new AtomicReference<>(Instant.EPOCH);
+    private final Clock clock = mock(Clock.class, call -> now.get());
     private RegionNotificationListener listener;
     private WorldGuardRegion region;
 
@@ -96,12 +107,7 @@ class RegionNotificationListenerTest {
         logger = Logger.getAnonymousLogger();
         logger.setUseParentHandlers(false);
         ExecutorService sameThread = MoreExecutors.newDirectExecutorService();
-        Settings settings = new Settings(null, null, null, null, new SimpleDateFormat("yyyy"),
-                0, 0, 0, 0, List.of(), null, 0, 0, 0, 0, AccountManagers.MEMBERS, 300);
-        listener = new RegionNotificationListener(events, ShippedMessages.load(),
-                new PartyNames(server, null, Clock.systemUTC()),
-                new PartyRecipients(server, treasury, vaultPermission, new AtomicReference<>(settings)),
-                new ExecutorState(Runnable::run, sameThread, sameThread), new AtomicReference<>(settings), logger);
+        listener = listenerRunningDatabaseWorkOn(sameThread);
         ProtectedRegion protectedRegion = mock(ProtectedRegion.class);
         // Unused by the account-landlord case, which returns before rendering any text.
         lenient().when(protectedRegion.getId()).thenReturn("region-1");
@@ -110,6 +116,81 @@ class RegionNotificationListenerTest {
         OfflinePlayer offlineTenant = mock(OfflinePlayer.class);
         lenient().when(offlineTenant.getName()).thenReturn("Tenant");
         lenient().when(server.getOfflinePlayer(TENANT)).thenReturn(offlineTenant);
+    }
+
+    private RegionNotificationListener listenerRunningDatabaseWorkOn(ExecutorService database) {
+        AtomicReference<Settings> settings = new AtomicReference<>(new Settings(null, null, null, null,
+                new SimpleDateFormat("yyyy"), 0, 0, 0, 0, List.of(), null, 0, 0, 0, 0, AccountManagers.MEMBERS, 300));
+        PartyNames names = new PartyNames(server, treasury, Clock.systemUTC());
+        MessageContainer messages = ShippedMessages.load();
+        return new RegionNotificationListener(messages, names,
+                new PartyNotices(events, new PartyRecipients(server, treasury, vaultPermission, settings), names, messages,
+                        new ExecutorState(Runnable::run, database, database), logger), settings, clock);
+    }
+
+    @Test
+    void aFirmsName_isReadOnTheDatabaseExecutor() {
+        List<Runnable> queued = new ArrayList<>();
+        ExecutorService database = mock(ExecutorService.class);
+        Mockito.doAnswer(call -> queued.add(call.getArgument(0))).when(database).execute(any());
+        when(treasury.getAccountById(77)).thenReturn(Account.builder().accountId(77).displayName("Acme").build());
+
+        listenerRunningDatabaseWorkOn(database).onOfferPlaced(new OfferPlacedEvent(region, FIRM, TENANT,
+                Party.personal(LANDLORD), 500));
+
+        Mockito.verifyNoInteractions(treasury);
+        queued.forEach(Runnable::run);
+        RealtyNotificationEvent notice = notices(1).getFirst();
+        Assertions.assertEquals(List.of(LANDLORD), notice.getTargets());
+        Assertions.assertTrue(noticeText(notice).contains("Acme (business) placed an offer"), noticeText(notice));
+        Assertions.assertFalse(noticeText(notice).contains("(for "), noticeText(notice));
+    }
+
+    @Test
+    void aFirmsPeople_areToldWhichFirmANoticeIsFor() {
+        firmIsRunByBossAndPartner();
+        when(treasury.getAccountById(77)).thenReturn(Account.builder().accountId(77).displayName("Acme").build());
+
+        listener.onOfferRejected(new OfferRejectedEvent(region, LANDLORD, FIRM, TENANT));
+        listener.onOfferPlaced(new OfferPlacedEvent(region, Party.personal(TENANT), TENANT, FIRM, 500));
+
+        for (RealtyNotificationEvent notice : notices(2)) {
+            Assertions.assertTrue(noticeText(notice).endsWith("(for Acme (business))"), noticeText(notice));
+        }
+    }
+
+    /** Making and withdrawing an offer is free, and each notice reaches everyone in the firm. */
+    @Test
+    void anOffererWhoRepeatsOffers_stopsReachingAFirmsPeople_untilTheWindowEnds() {
+        firmIsRunByBossAndPartner();
+        lenient().when(treasury.getAccountById(77))
+                .thenReturn(Account.builder().accountId(77).displayName("Acme").build());
+        Party tenant = Party.personal(TENANT);
+        for (int i = 0; i < 10; i++) {
+            listener.onOfferPlaced(new OfferPlacedEvent(region, tenant, TENANT, FIRM, 500));
+            listener.onOfferWithdrawn(new OfferWithdrawnEvent(region, tenant, FIRM));
+        }
+        notices(RegionNotificationListener.OFFER_NOTICE_LIMIT);
+
+        listener.onOfferPlaced(new OfferPlacedEvent(region, Party.account(78, AccountKind.BUSINESS), TENANT, FIRM, 500));
+        notices(RegionNotificationListener.OFFER_NOTICE_LIMIT + 1);
+
+        now.set(Instant.EPOCH.plus(RegionNotificationListener.OFFER_NOTICE_WINDOW));
+        listener.onOfferPlaced(new OfferPlacedEvent(region, tenant, TENANT, FIRM, 500));
+        notices(RegionNotificationListener.OFFER_NOTICE_LIMIT + 2);
+    }
+
+    @Test
+    void aNoticeIsSent_whenTheFirmsNameCannotBeRead() {
+        firmIsRunByBossAndPartner();
+        when(treasury.getAccountById(77)).thenThrow(new IllegalStateException("treasury is down"));
+
+        listener.onOfferPlaced(new OfferPlacedEvent(region, FIRM, TENANT, Party.personal(LANDLORD), 500));
+        listener.onOfferRejected(new OfferRejectedEvent(region, LANDLORD, FIRM, TENANT));
+
+        List<RealtyNotificationEvent> sent = notices(2);
+        Assertions.assertTrue(noticeText(sent.get(0)).contains("#77 placed an offer"), noticeText(sent.get(0)));
+        Assertions.assertTrue(noticeText(sent.get(1)).endsWith("(for #77)"), noticeText(sent.get(1)));
     }
 
     @Test
@@ -217,6 +298,90 @@ class RegionNotificationListenerTest {
         RealtyNotificationEvent notice = notices(1).getFirst();
         Assertions.assertEquals(List.of(outbid), notice.getTargets());
         Assertions.assertEquals(MessageKeys.NOTIFICATION_OUTBID, notice.getMessageKey());
+    }
+
+    private static final Party.Account FIRM = Party.account(77, AccountKind.BUSINESS);
+    private static final UUID BOSS = UUID.randomUUID();
+    private static final UUID PARTNER = UUID.randomUUID();
+
+    private void firmIsRunByBossAndPartner() {
+        when(treasury.getAuthorizers(77)).thenReturn(List.of(row(BOSS), row(PARTNER)));
+    }
+
+    private List<UUID> onlyTargets() {
+        return notices(1).getFirst().getTargets();
+    }
+
+    @Test
+    void firmOutbid_tellsItsAuthorizersAndTheBidder_onceEach() {
+        firmIsRunByBossAndPartner();
+
+        listener.onAuctionBidPlaced(new AuctionBidPlacedEvent(region, Party.personal(TENANT), TENANT, 150,
+                new RealtyBackend.Placed(FIRM, PARTNER), Instant.EPOCH));
+
+        List<UUID> told = onlyTargets();
+        Assertions.assertEquals(2, told.size());
+        Assertions.assertEquals(Set.of(BOSS, PARTNER), Set.copyOf(told));
+    }
+
+    @Test
+    void aBidderWhoLeftTheFirm_isStillTold() {
+        firmIsRunByBossAndPartner();
+
+        listener.onAuctionPaymentExpired(new AuctionPaymentExpiredEvent("gone", null, null, FIRM, TENANT, 250,
+                true, false));
+
+        Assertions.assertEquals(Set.of(BOSS, PARTNER, TENANT), Set.copyOf(onlyTargets()));
+    }
+
+    @Test
+    void whenTreasuryIsDown_theBidderIsStillTold() {
+        when(treasury.getAuthorizers(77)).thenThrow(new IllegalStateException("treasury is down"));
+
+        listener.onAuctionPaymentExpired(new AuctionPaymentExpiredEvent("gone", null, null, FIRM, TENANT, 250,
+                true, false));
+
+        Assertions.assertEquals(List.of(TENANT), onlyTargets());
+    }
+
+    @Test
+    void firmsOffer_answered_tellsTheFirm() {
+        firmIsRunByBossAndPartner();
+
+        listener.onOfferAccepted(new OfferAcceptedEvent(region, LANDLORD, FIRM, TENANT, 10, 11, Instant.EPOCH));
+        listener.onOfferRejected(new OfferRejectedEvent(region, LANDLORD, FIRM, TENANT));
+        listener.onRefundPaid(new RefundPaidEvent(FIRM, TENANT, 5, "region-1", null, "bid-expired", true));
+        listener.onOfferPaymentExpired(new OfferPaymentExpiredEvent("gone", null, null, FIRM, TENANT, 250, true, false));
+
+        for (RealtyNotificationEvent notice : notices(4)) {
+            Assertions.assertEquals(Set.of(BOSS, PARTNER, TENANT), Set.copyOf(notice.getTargets()), notice.getMessageKey());
+        }
+    }
+
+    @Test
+    void firmsPlotSold_tellsTheFirm() {
+        firmIsRunByBossAndPartner();
+
+        listener.onRegionBought(new RegionBoughtEvent(region, Party.personal(TENANT), TENANT, FIRM, 10, FeeQuote.none(10)));
+        listener.onAuctionWonPurchase(new AuctionWonPurchaseEvent(region, Party.personal(TENANT), FIRM, 10, FeeQuote.none(10)));
+        listener.onOfferPurchaseCompleted(new OfferPurchaseCompletedEvent(region, Party.personal(TENANT), FIRM, 10, FeeQuote.none(10)));
+
+        for (RealtyNotificationEvent notice : notices(3)) {
+            Assertions.assertEquals(Set.of(BOSS, PARTNER), Set.copyOf(notice.getTargets()), notice.getMessageKey());
+        }
+    }
+
+    @Test
+    void cancelledAuction_tellsSomeoneWhoBidTwoWays_once() {
+        firmIsRunByBossAndPartner();
+
+        listener.onAuctionCancelled(new AuctionCancelledEvent(region, List.of(
+                new RealtyBackend.Placed(Party.personal(PARTNER), PARTNER),
+                new RealtyBackend.Placed(FIRM, PARTNER),
+                new RealtyBackend.Placed(Party.personal(TENANT), TENANT)), null));
+
+        Assertions.assertEquals(List.of(List.of(PARTNER), List.of(BOSS), List.of(TENANT)),
+                notices(3).stream().map(RealtyNotificationEvent::getTargets).toList());
     }
 
     @Test

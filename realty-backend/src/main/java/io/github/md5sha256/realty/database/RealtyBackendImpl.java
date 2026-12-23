@@ -2520,7 +2520,7 @@ public class RealtyBackendImpl implements RealtyBackend {
     @Override
     public @NotNull SingleCategoryResult listRentedRegions(@NotNull Party target, int limit, int offset) {
         if (!(target instanceof Party.Personal personal)) {
-            // Only a player rents in stage 1.
+            // Only a player rents.
             return new SingleCategoryResult(0, List.of());
         }
         try (SqlSessionWrapper wrapper = database.openSession()) {
@@ -4702,6 +4702,14 @@ public class RealtyBackendImpl implements RealtyBackend {
                     wrapper.plotAccessMapper().selectByRegion(realtyRegionId),
                     wrapper.plotAccessMemberMapper().selectByRegion(realtyRegionId).stream()
                             .map(PlotAccessMemberEntity::playerUuid).collect(Collectors.toUnmodifiableSet()));
+        }
+    }
+
+    @Override
+    public boolean titleMovedWithin(@NotNull String worldGuardRegionId, @NotNull UUID worldId,
+                                    @NotNull Duration window) {
+        try (SqlSessionWrapper wrapper = database.openSession(true)) {
+            return wrapper.freeholdHistoryMapper().titleMovedWithin(worldGuardRegionId, worldId, window.toSeconds());
         }
     }
 

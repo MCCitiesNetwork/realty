@@ -38,8 +38,8 @@ export function OwnersScreen({ client }: { client: ApiClient }) {
         <Title level={2} style={{ margin: 0 }}>Largest title holders</Title>
         <Text type="secondary">
           {owners.status === "ready"
-            ? `${formatCount(owners.data.totalCount)} players hold at least one plot`
-            : "Players ranked by the plots they hold"}
+            ? `${formatCount(owners.data.totalCount)} owners hold at least one plot`
+            : "Ranked by the plots they hold"}
         </Text>
       </div>
 
@@ -50,7 +50,7 @@ export function OwnersScreen({ client }: { client: ApiClient }) {
             <Rows
               loading={owners.status === "loading"}
               items={rows}
-              itemKey={(owner) => owner.player.id}
+              itemKey={(owner) => `${owner.player.kind}/${owner.player.id}`}
               emptyText="Nobody holds a plot yet."
               renderItem={(owner) => (
                 <Flex align="center" gap={16}>

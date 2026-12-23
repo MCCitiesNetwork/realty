@@ -1,6 +1,7 @@
 package io.github.md5sha256.realty.database;
 
 import io.github.md5sha256.realty.api.AccountKind;
+import io.github.md5sha256.realty.api.ActorContext;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.api.RealtyBackend.AddAccessResult;
@@ -13,6 +14,7 @@ import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -106,6 +108,47 @@ class PlotAccessTest extends AbstractDatabaseTest {
 
         Assertions.assertEquals(new RealtyBackend.PlotAccessState(ACME, List.of(), Set.of()),
                 logic.plotAccess(REGION, WORLD_ID));
+    }
+
+    private static boolean titleJustMoved() {
+        return logic.titleMovedWithin(REGION, WORLD_ID, Duration.ofMinutes(1));
+    }
+
+    /** As if everything so far had happened two minutes ago. */
+    private static void twoMinutesPass() throws SQLException {
+        try (Connection connection = DriverManager.getConnection(CONTAINER.getJdbcUrl(), CONTAINER.getUsername(),
+                CONTAINER.getPassword());
+             Statement statement = connection.createStatement()) {
+            statement.executeUpdate("UPDATE FreeholdHistory SET eventTime = eventTime - INTERVAL 2 MINUTE");
+        }
+        Assertions.assertFalse(titleJustMoved());
+    }
+
+    @Test
+    void aTitleHasJustMoved_howeverItMoved() throws SQLException {
+        freehold(REGION, ACME);
+        Assertions.assertFalse(titleJustMoved());
+
+        logic.succeedParty(REGION, WORLD_ID, ACME, Party.personal(STEVE));
+        Assertions.assertTrue(titleJustMoved());
+        Assertions.assertFalse(logic.titleMovedWithin("elsewhere", WORLD_ID, Duration.ofMinutes(1)));
+        twoMinutesPass();
+
+        logic.setTitleHolder(REGION, WORLD_ID, ACME);
+        Assertions.assertTrue(titleJustMoved());
+        twoMinutesPass();
+
+        logic.setTitleHolder(REGION, WORLD_ID, (Party) null);
+        Assertions.assertTrue(titleJustMoved());
+        twoMinutesPass();
+
+        logic.setPrice(REGION, WORLD_ID, 100);
+        Assertions.assertFalse(titleJustMoved(), "a new price moves no title");
+        RealtyBackend.BuyResult.Success reserved = Assertions.assertInstanceOf(RealtyBackend.BuyResult.Success.class,
+                logic.executeBuy(REGION, WORLD_ID, ActorContext.player(ANNA, false), false));
+        Assertions.assertTrue(titleJustMoved(), "even before the buyer has paid");
+        logic.rollbackBuy(REGION, WORLD_ID, Party.personal(ANNA), reserved);
+        Assertions.assertFalse(titleJustMoved());
     }
 
     @Test

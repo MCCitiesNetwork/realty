@@ -59,7 +59,7 @@ class PartyPortfolioTest extends AbstractDatabaseTest {
     }
 
     @Test
-    void account_ownsAndRentsNothingInStage1() {
+    void account_withoutATitle_ownsNothing_andNeverRents() {
         freeholdOf(GOV, PLAYER_A);
 
         ListResult result = logic.listRegions(GOV, 10, 0);
@@ -71,6 +71,24 @@ class PartyPortfolioTest extends AbstractDatabaseTest {
                 logic.listOwnedRegions(GOV, 10, 0));
         Assertions.assertEquals(new RealtyBackend.SingleCategoryResult(0, List.of()),
                 logic.listRentedRegions(GOV, 10, 0));
+    }
+
+    @Test
+    void accountsAndGroups_listThePlotsTheyHold() {
+        Party.Group wardens = Party.group("wardens", GOV.accountId(), GOV.kind());
+        Assertions.assertInstanceOf(RealtyBackend.MapGroupResult.Created.class, logic.mapGroup("wardens", GOV));
+        Assertions.assertTrue(logic.createFreehold("held_by_account", WORLD_ID, 100.0, Party.personal(PLAYER_A), GOV));
+        Assertions.assertTrue(logic.createFreehold("held_by_group", WORLD_ID, 100.0, Party.personal(PLAYER_A), wardens));
+
+        for (Party holder : List.of(GOV, wardens)) {
+            String plot = holder.equals(GOV) ? "held_by_account" : "held_by_group";
+            ListResult result = logic.listRegions(holder, 10, 0);
+            Assertions.assertEquals(1, result.ownedCount());
+            Assertions.assertEquals(List.of(plot), ids(result.owned()));
+            RealtyBackend.SingleCategoryResult owned = logic.listOwnedRegions(holder, 10, 0);
+            Assertions.assertEquals(1, owned.totalCount());
+            Assertions.assertEquals(List.of(plot), ids(owned.regions()));
+        }
     }
 
     @Test

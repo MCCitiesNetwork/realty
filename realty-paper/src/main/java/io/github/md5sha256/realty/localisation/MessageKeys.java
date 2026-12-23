@@ -16,6 +16,7 @@ public final class MessageKeys {
     public static final String COMMON_ACTION_CANCELLED = "common.action-cancelled";
 
     // party
+    public static final String PARTY_NOTICE = "party.notice";
     public static final String PARTY_UNKNOWN_ACCOUNT = "party.unknown-account";
     public static final String PARTY_ACCOUNT_AMBIGUOUS = "party.account-ambiguous";
     public static final String PARTY_ARCHIVED_ACCOUNT = "party.archived-account";

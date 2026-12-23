@@ -88,6 +88,22 @@ class HttpModuleClientTest {
     }
 
     @Test
+    void firmNames_postsTheIds_andReadsTheNames() {
+        FakeModule module = new FakeModule(0);
+        JavalinTest.test(module.app(), (server, http) -> {
+            Assertions.assertEquals(Map.of(7, "Acme"),
+                    client(server.port(), FakeModule.SECRET, Duration.ofSeconds(2)).firmNames(List.of(7, 42)));
+            Assertions.assertEquals(List.of("{\"ids\":[7,42]}"), module.receivedBodies);
+        });
+    }
+
+    @Test
+    void firmNames_aModuleWithoutTheRoute_namesNone() {
+        JavalinTest.test(FakeModule.malformedIdApp(), (server, http) -> Assertions.assertEquals(Map.of(),
+                client(server.port(), FakeModule.SECRET, Duration.ofSeconds(2)).firmNames(List.of(7))));
+    }
+
+    @Test
     void accountNames_moduleDown_isEmpty() {
         HttpModuleClient client = client(1, FakeModule.SECRET, Duration.ofMillis(500));
         Assertions.assertTrue(client.accountNames(List.of(42)).isEmpty());

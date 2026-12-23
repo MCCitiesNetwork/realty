@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { listingsPath, playerPath, regionPath, worldLabel } from "./paths";
+import { listingsPath, partyPath, playerPath, regionPath, worldLabel } from "./paths";
 
 describe("regionPath", () => {
   it("uses the world's name, and encodes what a folder name may carry", () => {
@@ -18,6 +18,12 @@ describe("playerPath", () => {
   it("accepts a player or a bare id", () => {
     expect(playerPath({ kind: "personal", id: "abc", name: "Alice" })).toBe("/players/abc");
     expect(playerPath("abc")).toBe("/players/abc");
+  });
+
+  it("sends any other party to the party page, by kind and id", () => {
+    expect(partyPath({ kind: "personal", id: "abc", name: "Alice" })).toBe("/players/abc");
+    expect(partyPath({ kind: "business", id: "7", name: "Acme" })).toBe("/parties/business/7");
+    expect(partyPath({ kind: "group", id: "a b", name: "a b" })).toBe("/parties/group/a%20b");
   });
 });
 

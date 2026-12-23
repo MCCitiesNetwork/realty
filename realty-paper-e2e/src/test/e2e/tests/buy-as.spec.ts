@@ -86,6 +86,11 @@ test('a firm buys a plot: its account pays, and the ledger names the player', as
     expect(paid.amount).toBe(-1000);
     expect(paid.initiator).toBe(uuidOf(player));
     expect((await postings(await personal(player))).length).toBe(own);
+
+    const shown = `${firmAccount(name)} (business)`;
+    await reply(player, `/realty info ${region}`, shown);
+    await reply(player, `/realty history ${region}`, shown);
+    await reply(player, `/realty list bus:${name}`, region);
 });
 
 /** The bot's own Treasury account. */

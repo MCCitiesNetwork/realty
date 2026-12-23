@@ -71,6 +71,23 @@ class BusinessFirmStaffTest {
     }
 
     @Test
+    void theName_isReadWithoutTheStaff() {
+        Mockito.when(firms.getFirmByAccountId(ACCOUNT)).thenReturn(firm(false));
+
+        Assertions.assertEquals(Optional.of("Acme"), firmStaff.name(ACCOUNT));
+        Assertions.assertEquals(Optional.empty(), firmStaff.name(ACCOUNT + 1));
+        Mockito.verifyNoInteractions(staff);
+    }
+
+    @Test
+    void theName_isEmptyWithoutBusiness() {
+        Mockito.when(plugins.isPluginEnabled("Business")).thenReturn(false);
+
+        Assertions.assertEquals(Optional.empty(), firmStaff.name(ACCOUNT));
+        Mockito.verifyNoInteractions(services);
+    }
+
+    @Test
     void aFormerEmployee_isLeftOut() {
         Mockito.when(firms.getFirmByAccountId(ACCOUNT)).thenReturn(firm(false));
         Mockito.when(staff.getEmployees(FIRM)).thenReturn(List.of(employee(false)));

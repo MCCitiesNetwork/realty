@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { OwnersScreen } from "./OwnersScreen";
-import { alice, pageOf, unnamed } from "../../test-support/fixtures";
+import { acme, alice, pageOf, unnamed } from "../../test-support/fixtures";
 import { stubClient } from "../../test-support/stubClient";
 
 describe("OwnersScreen", () => {
@@ -18,7 +18,16 @@ describe("OwnersScreen", () => {
     await waitFor(() => expect(screen.getByRole("link", { name: "Alice" })).toBeInTheDocument());
     expect(screen.getByRole("link", { name: "Alice" })).toHaveAttribute("href", `/players/${alice.id}`);
     expect(screen.getByText("94")).toBeInTheDocument();
-    expect(screen.getByText("367 players hold at least one plot")).toBeInTheDocument();
+    expect(screen.getByText("367 owners hold at least one plot")).toBeInTheDocument();
+  });
+
+  it("links a firm to its party page", async () => {
+    const { client } = stubClient({
+      "/v1/leaderboard/owners": pageOf("owners", [{ rank: 1, player: acme, plotCount: 12 }]),
+    });
+    render(<MemoryRouter><OwnersScreen client={client} /></MemoryRouter>);
+
+    expect(await screen.findByRole("link", { name: "Acme (business)" })).toHaveAttribute("href", "/parties/business/7");
   });
 
   it("shows an unnamed player by the start of their id, never by an invented name", async () => {

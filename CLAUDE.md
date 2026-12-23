@@ -39,7 +39,7 @@ Multi-module Gradle project (dependency direction: `realty-paper` → `realty-pa
 Within `realty-paper`:
 
 - **`command/`** — **Incendo Cloud** command beans (sender type `org.incendo.cloud.paper.util.sender.Source`). Each implements `CustomCommandBean` (or `CustomCommandBean.Single`); command groups (e.g. `AuctionCommandGroup`, `OfferCommandGroup`, `SetCommandGroup`) return multiple subcommands. (There is no `RealtyCommandBean`.)
-- **`command/util/`** — Shared argument types (`WorldGuardRegionResolver`, `DurationParser`/`DurationParserUtil`, `NamedAuthorityParser`, `SubregionLandlordUpdater`).
+- **`command/util/`** — Shared argument types (`WorldGuardRegionResolver`, `DurationParser`/`DurationParserUtil`, `NamedAuthorityParser`, `PartyArguments`, `BuyingParty` for `--as`).
 - **`economy/`** — `EconomyProvider` with `TreasuryEconomyProvider` (preferred) and `VaultEconomyProvider` (fallback).
 
 Within `realty-backend`:
@@ -68,6 +68,9 @@ manual "Live-server tests" workflow. Things that are not obvious:
 - The companion sets regions and signs up through `RealtyPaperApi`, and reports only what the world
   and the database show. Work that finishes later is started by one `rte` command and read back
   with `rte await <key>`, because RCON returns only what a command says while it runs.
+- Firm, account and `--as` specs need Treasury and Business: pass
+  `-PeconomyDir=<folder of hibernia-economy jars>`. `buy-as` waits for a real expiry, so it also
+  needs `TEST_TIMEOUT=240000` in the environment.
 - The specs count Realty's chunk sign queries, and the rows they read, from
   `performance_schema.events_statements_summary_by_digest`.
 - Bots speak 26.1 and ViaVersion/ViaBackwards translate; `plugins/bots-26-1.ts` sends the
@@ -232,6 +235,31 @@ no WorldGuard lifecycle event to keep a projection correct); names go through
 - **Instalment payments:** Both auction bids (`/realty paybid`) and offers (`/realty payoffer`) support partial payments tracking `amountPaid` vs `totalDue`.
 - **Auction fallback:** Non-paying winners are banned for a configurable period; next-highest bidder promoted.
 - **Authority model:** Sales include an `authority` entity (default configurable, e.g., `DCGovernment`).
+- **Parties:** a titleholder, landlord, authority or buyer is a `Party`: a player, a Treasury
+  account or a permission group mapped to one. `Party.sharesWallet` decides whether two are the
+  same owner; a party never deals with itself. Bids, offers, payments, fee lines and refunds store
+  the buying party and `placedBy`, the player who typed the command.
+- **Who may act for an account:** `ActorContext` holds three tiers. `manages` covers access,
+  unpricing and cancelling; `reassigns` (authorizers) covers pricing, selling and giving the title
+  away; `maySpend` covers `--as`. `maySpend` ignores `bypass`: no permission lets an admin spend an
+  account's money. The backend enforces all three. Never read WorldGuard owners to decide who may
+  manage a titled freehold: an account's members are in that list only so that they can build.
+- **Plot access:** `PlotAccess` stores the `bus:` and `gov:` entries of `/realty add`;
+  `PlotAccessMember` records the WorldGuard members added because of one, so losing a role never
+  removes someone added by name. Players and groups are only in WorldGuard. `PlotAccessSync` runs
+  every `plot-access-sync-seconds` and on `/realty sync`, because Treasury and Business announce
+  nothing. A source that fails changes nothing. `realty-rest`'s members endpoint is public and must
+  not name these people.
+- **Closed firms:** `FirmClosure` passes everything that names a disbanded firm's account to its
+  proprietor, before each sync and each property tax run. A firm has closed when its account is
+  archived **and** Business links it to no firm; archived alone moves nothing.
+- **Agents belong to a title:** every path that changes the titleholder goes through
+  `onTitleChanged`, which ends the agents, their invites and their fees.
+- **Names are untrusted:** anyone can name a firm after a player. A name without a prefix means a
+  player in `/realty add` and in answers to offers, and names are compared with `PartyName.same`,
+  never `equalsIgnoreCase`.
+- **Work that REST traffic can cause** does not run on `dbExec`, which players' commands share.
+  `TreasuryAccountNameService` has its own bounded executor and a short cache.
 - **Delete pattern:** Issue DELETE directly and check returned row count; no prior SELECT needed.
 - **Schematic capture:** `/realty schematic capture [region] [--force]` snapshots a region's
   blocks into a Sponge Schematic v3 `LONGBLOB`, one row per region (`RealtySchematic`;

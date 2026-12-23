@@ -29,6 +29,9 @@ async function breaks(server: ServerWrapper, player: PlayerWrapper, x: number, y
     expect(await rte(server, `block ${x} ${y} ${z}`)).toBe('block=STONE');
     await waitUntil(() => seen(player, x, y, z)?.name === 'stone',
         { timeout: 10000, interval: 100, message: `the bot never saw the stone at ${x} ${y} ${z}` });
+    // WorldGuard refuses aloud at most twice a second. A hit refused in silence leaves the bot seeing
+    // air where the server kept the stone, so it would never hit again.
+    await new Promise(resolve => setTimeout(resolve, 1000));
     player.clearMessages();
     let broke = false;
     await waitUntil(async () => {
