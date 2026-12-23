@@ -118,6 +118,9 @@ reference copy must itself parse -- if it would not start, it documents a lie.
 
 - **WorldGuard** — Realty regions wrap WG regions (identified by world UUID + WG region ID). Ownership changes must sync to WG member/owner lists.
 - **Vault** — Economy integration for payments/balance checks.
+- **Business** — a firm's staff, read through `FirmStaff`. Business enables after Realty, so its API
+  is looked up on each use and never named before `isPluginEnabled("Business")`: the JVM remembers a
+  class it failed to find.
 - **Configurate** — YAML configuration (DatabaseSettings is a `@ConfigSerializable` record).
 - **Brigadier** — Native Paper command framework. Commands use `WorldGuardRegionResolver` which supports both explicit region argument and player-location fallback.
 
