@@ -43,7 +43,7 @@ export function RegionAccess({ client, world, region, titleHolder }: Props) {
     return <Alert type="error" showIcon message="Could not load this region's access lists." />;
   }
 
-  // A realty-rest older than 3.0.0 does not send it.
+  // A realty-rest older than 2.7.0 does not send it.
   const access = members.data.access ?? [];
 
   // A group's players are not left out: only an account has staff.
