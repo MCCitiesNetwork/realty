@@ -178,7 +178,8 @@ public record BuyCommand(
                 case RealtyPaperApi.BuyResult.IsAuthority ignored ->
                         sender.sendMessage(messages.messageFor(MessageKeys.BUY_IS_AUTHORITY));
                 case RealtyPaperApi.BuyResult.IsTitleHolder ignored ->
-                        sender.sendMessage(messages.messageFor(MessageKeys.BUY_IS_TITLE_HOLDER));
+                        sender.sendMessage(messages.messageFor(MessageKeys.BUY_IS_TITLE_HOLDER,
+                                Placeholder.unparsed("region", region.region().getId())));
                 case RealtyPaperApi.BuyResult.InsufficientFunds insufficient ->
                         sender.sendMessage(messages.messageFor(MessageKeys.BUY_INSUFFICIENT_FUNDS,
                                 Placeholder.unparsed("price", CurrencyFormatter.format(insufficient.price())),

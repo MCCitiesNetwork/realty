@@ -1,5 +1,7 @@
 package io.github.md5sha256.realty.auth;
 
+import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldguard.protection.regions.ProtectedCuboidRegion;
 import com.sk89q.worldguard.protection.regions.ProtectedRegion;
 import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.ActorContext;
@@ -195,5 +197,19 @@ class ActorContextsTest {
 
         Assertions.assertEquals(Set.of(Party.personal(playerId), ACME), ctx.manages());
         Assertions.assertFalse(ctx.bypass());
+    }
+
+    @Test
+    void forRegion_includesTheTitleholder() {
+        UUID worldId = UUID.randomUUID();
+        World world = Mockito.mock(World.class);
+        Mockito.when(world.getUID()).thenReturn(worldId);
+        WorldGuardRegion region = new WorldGuardRegion(
+                new ProtectedCuboidRegion("plot", BlockVector3.ZERO, BlockVector3.ONE), world);
+        Mockito.when(backend.getFreeholdContract("plot", worldId))
+                .thenReturn(new FreeholdContractEntity(1, GOV, ACME, null, false));
+        Mockito.when(treasury.getMembers(7)).thenReturn(List.of(member(playerId)));
+
+        Assertions.assertTrue(contexts(AccountManagers.MEMBERS).forRegion(player, false, region).mayManage(ACME));
     }
 }

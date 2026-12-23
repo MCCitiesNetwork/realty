@@ -270,6 +270,44 @@ class SetRouterTest {
         assertEquals(new Outcome.ApplyNow(true), routed.get(0).outcome());
     }
 
+    /** An authorizer of a group's account need not be in the group, so may dispose without managing. */
+    @Test
+    void disposeTestAdmitsWhoeverMayReassignTheTitleholder() {
+        givenFreehold(new FreeholdContractEntity(1, Party.personal(OTHER_ID), ACCOUNT, null, false));
+        lenient().when(actors.forRegion(any(), anyBoolean(), any(), any(Party[].class)))
+                .thenReturn(new ActorContext(PLAYER_ID, Set.of(), Set.of(ACCOUNT), false));
+        route(player, Kind.TERM, HolderTest.DISPOSES, MessageKeys.SET_NO_PERMISSION, false, false);
+        assertEquals(1, routed.size());
+    }
+
+    @Test
+    void disposeTestRefusesWhoeverOnlyManagesTheTitleholder() {
+        givenFreehold(new FreeholdContractEntity(1, Party.personal(OTHER_ID), ACCOUNT, null, false));
+        lenient().when(actors.forRegion(any(), anyBoolean(), any(), any(Party[].class)))
+                .thenReturn(new ActorContext(PLAYER_ID, Set.of(ACCOUNT), Set.of(), false));
+        route(player, Kind.TERM, HolderTest.DISPOSES, MessageKeys.SET_NO_PERMISSION, false, false);
+        assertTrue(routed.isEmpty());
+        verifySent(MessageKeys.SET_NO_PERMISSION);
+    }
+
+    @Test
+    void disposeTestAdmitsAManagerOfTheAuthorityWithoutATitleholder() {
+        givenFreehold(new FreeholdContractEntity(1, ACCOUNT, null, null, false));
+        lenient().when(actors.forRegion(any(), anyBoolean(), any(), any(Party[].class)))
+                .thenReturn(new ActorContext(PLAYER_ID, Set.of(ACCOUNT), Set.of(), false));
+        route(player, Kind.HOLDER, HolderTest.DISPOSES, MessageKeys.SET_NO_PERMISSION, false, false);
+        assertEquals(1, routed.size());
+    }
+
+    @Test
+    void disposeTestOnALeaseAdmitsAManagerOfTheLandlord() {
+        givenLease(lease(ACCOUNT, null));
+        lenient().when(actors.forRegion(any(), anyBoolean(), any(), any(Party[].class)))
+                .thenReturn(new ActorContext(PLAYER_ID, Set.of(ACCOUNT), Set.of(), false));
+        route(player, Kind.TERM, HolderTest.DISPOSES, MessageKeys.SET_NO_PERMISSION, false, false);
+        assertEquals(1, routed.size());
+    }
+
     @Test
     void regionWithNoContractIsRoutedToApplyNow() {
         route(player, false);

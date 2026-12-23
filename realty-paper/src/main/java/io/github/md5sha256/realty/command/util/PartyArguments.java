@@ -10,6 +10,7 @@ import io.github.md5sha256.realty.party.PartyResolver;
 import io.github.md5sha256.realty.party.PartyResolver.Resolution;
 import io.github.md5sha256.realty.party.PartyType;
 import io.github.md5sha256.realty.settings.DefaultParties;
+import io.github.md5sha256.realty.util.PartyNames;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
@@ -27,6 +28,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 /**
@@ -71,9 +73,25 @@ public final class PartyArguments {
     }
 
     /**
+     * Decides who holds a freehold that a command creates, and passes it to {@code onResolved}: the
+     * {@code --titleholder} given, the default from settings.yml, or {@code null} for nobody. Refuses
+     * as {@link #refuseUnresolvedTitleholder} does.
+     */
+    public static void resolveTitleholder(@NotNull PartyResolver resolver, @NotNull ExecutorState executorState,
+                                          @NotNull MessageContainer messages, @NotNull CommandSender sender,
+                                          @Nullable String typed, @NotNull DefaultParties defaults,
+                                          @NotNull Consumer<@Nullable Party> onResolved) {
+        if (typed != null) {
+            resolveThen(resolver, executorState, messages, sender, typed, PartyType.ALL, onResolved);
+        } else if (!refuseUnresolvedTitleholder(messages, sender, defaults)) {
+            onResolved.accept(defaults.freeholdTitleholder());
+        }
+    }
+
+    /**
      * Whether a command that creates a freehold without {@code --titleholder} must refuse,
      * because a default titleholder is set but could not be resolved. Falling back to no
-     * titleholder would put up for sale a plot that the setting meant to give to a player.
+     * titleholder would put up for sale a plot that the setting meant to give away.
      * Tells {@code sender} why when it refuses.
      */
     public static boolean refuseUnresolvedTitleholder(@NotNull MessageContainer messages,
@@ -111,6 +129,22 @@ public final class PartyArguments {
                                         @NotNull String typed, @NotNull Set<PartyType> accepted,
                                         @NotNull Consumer<Resolution.Resolved> onResolved) {
         resolve(resolver, executorState, messages, sender, typed, accepted, false, onResolved);
+    }
+
+    /**
+     * As {@link #resolveThen}, but also passes on the party's display name, read on the database
+     * executor because an account's name may come from Treasury.
+     */
+    public static void resolveDisplayedThen(@NotNull PartyResolver resolver, @NotNull PartyNames partyNames,
+                                            @NotNull ExecutorState executorState,
+                                            @NotNull MessageContainer messages, @NotNull CommandSender sender,
+                                            @NotNull String typed, @NotNull Set<PartyType> accepted,
+                                            @NotNull BiConsumer<Party, String> onResolved) {
+        resolve(resolver, executorState, messages, sender, typed, accepted, false, resolved -> {
+            Party party = resolved.party();
+            String displayName = partyNames.display(party);
+            executorState.mainThreadExec().execute(() -> onResolved.accept(party, displayName));
+        });
     }
 
     /**

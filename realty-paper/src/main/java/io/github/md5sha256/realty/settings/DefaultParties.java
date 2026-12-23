@@ -14,7 +14,7 @@ import java.util.UUID;
  * The default parties of {@code settings.yml}, resolved. A default that could not be resolved is
  * {@code null} and has a line in {@code errors}; the commands that need it refuse to run.
  *
- * @param freeholdTitleholder           a player, or {@code null} for a region with no titleholder
+ * @param freeholdTitleholder           any party, or {@code null} for a region with no titleholder
  * @param freeholdTitleholderUnresolved whether a default titleholder is set but could not be
  *                                      resolved. {@code freeholdTitleholder} is then {@code null},
  *                                      and a command must refuse rather than create a freehold
@@ -26,7 +26,7 @@ import java.util.UUID;
  */
 public record DefaultParties(@Nullable Party freeholdAuthority,
                              @Nullable Party leaseholdLandlord,
-                             @Nullable UUID freeholdTitleholder,
+                             @Nullable Party freeholdTitleholder,
                              boolean freeholdTitleholderUnresolved,
                              @Nullable UUID escrow,
                              @NotNull List<String> errors,
@@ -52,7 +52,8 @@ public record DefaultParties(@Nullable Party freeholdAuthority,
         Party authority = resolveRequired(AUTHORITY_KEY, settings.defaultFreeholdAuthority(), resolver, errors, warnings);
         Party landlord = resolveRequired(LANDLORD_KEY, settings.defaultLeaseholdLandlord(), resolver, errors, warnings);
         PartySetting titleholderSetting = settings.defaultFreeholdTitleholder();
-        UUID titleholder = resolvePlayer(TITLEHOLDER_KEY, titleholderSetting, resolver, errors, warnings);
+        Party titleholder = titleholderSetting == null ? null
+                : resolveRequired(TITLEHOLDER_KEY, titleholderSetting, resolver, errors, warnings);
         boolean titleholderUnresolved = titleholderSetting != null && titleholder == null;
         UUID escrow = resolvePlayer(ESCROW_KEY, settings.escrow(), resolver, errors, warnings);
         return new DefaultParties(authority, landlord, titleholder, titleholderUnresolved, escrow,

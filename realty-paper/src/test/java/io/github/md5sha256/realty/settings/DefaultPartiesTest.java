@@ -55,7 +55,7 @@ class DefaultPartiesTest {
     void everythingResolves_noErrors() {
         govResolves();
         UUID steve = UUID.randomUUID();
-        when(resolver.resolve(new PartyName.Bare("Steve"), PartyType.PLAYERS, null))
+        when(resolver.resolve(new PartyName.Bare("Steve"), PartyType.ALL, null))
                 .thenReturn(Resolved.player(steve, "Steve"));
 
         DefaultParties parties = DefaultParties.resolve(
@@ -63,7 +63,7 @@ class DefaultPartiesTest {
 
         assertEquals(GOV, parties.freeholdAuthority());
         assertEquals(GOV, parties.leaseholdLandlord());
-        assertEquals(steve, parties.freeholdTitleholder());
+        assertEquals(Party.personal(steve), parties.freeholdTitleholder());
         assertFalse(parties.freeholdTitleholderUnresolved());
         assertTrue(parties.errors().isEmpty());
     }
@@ -92,7 +92,7 @@ class DefaultPartiesTest {
 
         assertEquals(Party.personal(steve), parties.freeholdAuthority());
         assertEquals(Party.personal(steve), parties.leaseholdLandlord());
-        assertEquals(steve, parties.freeholdTitleholder());
+        assertEquals(Party.personal(steve), parties.freeholdTitleholder());
         assertTrue(parties.errors().isEmpty());
         verifyNoInteractions(resolver);
     }
@@ -104,17 +104,17 @@ class DefaultPartiesTest {
     }
 
     @Test
-    void titleholderWithAType_isAnError() {
+    void defaultTitleholder_mayBeAFirm() {
         govResolves();
-        govIsNotAPlayer();
+        Resolved firm = Resolved.account(12, AccountKind.BUSINESS);
+        when(resolver.resolve(new PartyName.Typed(PartyType.BUSINESS, "Acme"), PartyType.ALL, null)).thenReturn(firm);
 
-        DefaultParties parties = DefaultParties.resolve(settings(GOV_SETTING, GOV_SETTING, GOV_SETTING), resolver);
+        DefaultParties parties = DefaultParties.resolve(settings(GOV_SETTING, GOV_SETTING,
+                new PartySetting("Acme", null, PartyType.BUSINESS)), resolver);
 
-        assertNull(parties.freeholdTitleholder());
-        assertTrue(parties.freeholdTitleholderUnresolved());
-        assertEquals(1, parties.errors().size());
-        assertTrue(parties.errors().getFirst().contains("default-freehold-titleholder"));
-        assertTrue(parties.errors().getFirst().contains("(party.not-accepted); types: plr:"), parties.errors().getFirst());
+        assertEquals(firm.party(), parties.freeholdTitleholder());
+        assertFalse(parties.freeholdTitleholderUnresolved());
+        assertTrue(parties.errors().isEmpty());
     }
 
     @Test
@@ -131,7 +131,7 @@ class DefaultPartiesTest {
     @Test
     void unknownTitleholder_isUnresolvedNotAbsent() {
         govResolves();
-        when(resolver.resolve(new PartyName.Bare("Nobody"), PartyType.PLAYERS, null))
+        when(resolver.resolve(new PartyName.Bare("Nobody"), PartyType.ALL, null))
                 .thenReturn(new PartyRefusal(MessageKeys.PARTY_PLAYER_NOT_FOUND, "Nobody"));
 
         DefaultParties parties = DefaultParties.resolve(
@@ -242,7 +242,7 @@ class DefaultPartiesTest {
         DefaultParties parties = DefaultParties.resolve(settings(player, player, player, player), resolver);
 
         assertEquals(Party.personal(steve), parties.freeholdAuthority());
-        assertEquals(steve, parties.freeholdTitleholder());
+        assertEquals(Party.personal(steve), parties.freeholdTitleholder());
         assertEquals(steve, parties.escrow());
         assertTrue(parties.errors().isEmpty());
     }
@@ -254,7 +254,7 @@ class DefaultPartiesTest {
 
         DefaultParties parties = DefaultParties.resolve(settings(byUuid, byUuid, byUuid), resolver);
 
-        assertEquals(steve, parties.freeholdTitleholder());
+        assertEquals(Party.personal(steve), parties.freeholdTitleholder());
         assertTrue(parties.errors().isEmpty());
         verifyNoInteractions(resolver);
     }

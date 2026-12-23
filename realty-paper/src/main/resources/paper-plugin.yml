@@ -168,7 +168,10 @@ permissions:
     description: Allows using /realty auction (create)
     default: op
   realty.command.auction.cancel:
-    description: Allows using /realty auction cancel
+    description: Allows using /realty auction cancel on a sale the player runs
+    default: op
+  realty.command.auction.cancel.others:
+    description: Allows cancelling any auction with /realty auction cancel
     default: op
   realty.command.auction.info:
     description: Allows using /realty auction info

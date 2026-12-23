@@ -30,4 +30,7 @@ public interface FreeholdContractAgentInviteMapper {
     int deleteByRegionAndInvitee(@NotNull String worldGuardRegionId,
                                   @NotNull UUID worldId,
                                   @NotNull UUID inviteeId);
+
+    /** @return the number of rows deleted */
+    int deleteAllByRegionId(int realtyRegionId);
 }

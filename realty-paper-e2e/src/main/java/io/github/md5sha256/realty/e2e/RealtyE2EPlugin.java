@@ -31,11 +31,13 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 /**
  * Test-only hooks for Realty's live-server tests, as the {@code rte} command. Every reply is one
@@ -160,6 +162,7 @@ public final class RealtyE2EPlugin extends JavaPlugin implements Listener {
                 case "unload" -> "unloaded=" + world().unloadChunk(Integer.parseInt(args[1]), Integer.parseInt(args[2]), true);
                 case "loaded" -> "loaded=" + world().isChunkLoaded(Integer.parseInt(args[1]), Integer.parseInt(args[2]));
                 case "chunkloads" -> "chunkloads=" + chunkLoads + " ticks=" + ticksWithLoads;
+                case "people" -> people(args[1]);
                 case "world" -> "world=" + world().getUID();
                 case "floor" -> floor(Integer.parseInt(args[1]), Integer.parseInt(args[2]), Integer.parseInt(args[3]));
                 default -> "unknown subcommand " + args[0];
@@ -242,6 +245,22 @@ public final class RealtyE2EPlugin extends JavaPlugin implements Listener {
             // player and the sign editor afterwards.
             return track("delete:" + regionId, api.deleteRegion(region, true)
                     .thenApply(result -> result.getClass().getSimpleName()));
+        }
+
+        /** Who WorldGuard lists on the region: the owners, the owner groups and the members. */
+        private @NotNull String people(@NotNull String regionId) {
+            ProtectedRegion region = regionManager(world()).getRegion(regionId);
+            if (region == null) {
+                return "error=no region " + regionId;
+            }
+            return "owners=" + sorted(region.getOwners().getUniqueIds())
+                    + " ownerGroups=" + sorted(region.getOwners().getGroups())
+                    + " members=" + sorted(region.getMembers().getUniqueIds())
+                    + " memberGroups=" + sorted(region.getMembers().getGroups());
+        }
+
+        private static @NotNull String sorted(@NotNull Collection<?> names) {
+            return names.stream().map(String::valueOf).sorted().collect(Collectors.joining(","));
         }
 
         /** The front lines as plain text, joined by '|'. Never loads the chunk. */

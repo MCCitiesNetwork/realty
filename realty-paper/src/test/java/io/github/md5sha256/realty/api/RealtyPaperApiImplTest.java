@@ -14,6 +14,7 @@ import com.sk89q.worldguard.protection.regions.GlobalProtectedRegion;
 import com.sk89q.worldguard.protection.regions.ProtectedCuboidRegion;
 import com.sk89q.worldguard.protection.regions.ProtectedRegion;
 import com.sk89q.worldguard.protection.regions.RegionContainer;
+import io.github.md5sha256.realty.access.TitleOwners;
 import io.github.md5sha256.realty.api.event.AuctionBidEvent;
 import io.github.md5sha256.realty.api.event.AuctionBidPlacedEvent;
 import io.github.md5sha256.realty.api.event.AuctionCancelledEvent;
@@ -65,6 +66,7 @@ import io.github.md5sha256.realty.settings.AccountManagers;
 import io.github.md5sha256.realty.settings.DefaultParties;
 import io.github.md5sha256.realty.settings.Settings;
 import io.paradaux.treasury.api.TreasuryApi;
+import io.paradaux.treasury.model.economy.Account;
 import io.paradaux.treasury.model.economy.AccountMember;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import org.bukkit.OfflinePlayer;
@@ -263,7 +265,7 @@ class RealtyPaperApiImplTest {
         api = new RealtyPaperApiImpl(server, realtyApi, economyProvider, executorState, database,
                 regionProfileService, signTextApplicator, signCache, () -> 604800, () -> MIN_VOLUME,
                 new SafeLocationFinder(), stubPlayerNameService(), accountId -> CompletableFuture.completedFuture(Optional.empty()),
-                actorContexts, events, holding, settlement,
+                actorContexts, new TitleOwners(treasury), events, holding, settlement,
                 regionRemoval,
                     regionContainer, regionRename, regionRedefine, captureRegistry, captureCooldown, LOG);
 
@@ -587,7 +589,7 @@ class RealtyPaperApiImplTest {
                             new AtomicReference<>(new Settings(null, null, null, null,
                                     new SimpleDateFormat("yyyy"), 0, 0, 0, 0, List.of(), null,
                                     0, 0, 0, 0, AccountManagers.MEMBERS)),
-                            realtyApi), events, holding, settlement, regionRemoval,
+                            realtyApi), new TitleOwners(treasury), events, holding, settlement, regionRemoval,
                     regionContainer, regionRename, regionRedefine, captureRegistry, captureCooldown, LOG);
         }
 
@@ -1247,23 +1249,130 @@ class RealtyPaperApiImplTest {
         java.util.concurrent.CompletionException thrown =
                 Assertions.assertThrows(java.util.concurrent.CompletionException.class, future::join);
         IllegalArgumentException cause = Assertions.assertInstanceOf(IllegalArgumentException.class, thrown.getCause());
-        Assertions.assertEquals("only a player can be tenant or titleholder in this version", cause.getMessage());
+        Assertions.assertEquals("only a player can be tenant in this version", cause.getMessage());
     }
 
     @Nested
     @DisplayName("setTitleHolder")
     class SetTitleHolder {
 
+        /** Treasury knows account 42 with these members and authorizers. */
+        private void governmentPeople(List<UUID> members, List<UUID> authorizers) {
+            when(treasury.getAccountById(42)).thenReturn(org.mockito.Mockito.mock(Account.class));
+            when(treasury.getMembers(42)).thenReturn(members.stream()
+                    .map(id -> new AccountMember(42, id, id, Instant.EPOCH)).toList());
+            when(treasury.getAuthorizers(42)).thenReturn(authorizers.stream()
+                    .map(id -> new AccountMember(42, id, id, Instant.EPOCH)).toList());
+        }
+
+        private void titleMovesTo(Party holder) {
+            when(realtyApi.transferTitleHolder(REGION_ID, WORLD_ID, holder, ActorContext.console()))
+                    .thenReturn(new RealtyBackend.SetTitleHolderResult.Success(TITLE_HOLDER));
+            when(realtyApi.getRegionPlaceholders(REGION_ID, WORLD_ID)).thenReturn(Map.of());
+            protectedRegion.getOwners().addPlayer(TITLE_HOLDER_ID);
+            protectedRegion.getMembers().addPlayer(TENANT_ID);
+            Assertions.assertInstanceOf(RealtyPaperApi.SetTitleHolderResult.Success.class,
+                    api.transferTitleHolder(wgRegion, holder).join());
+        }
+
         @Test
-        @DisplayName("a title holder that is not a player fails the future and changes nothing")
-        void accountTitleHolder_isRefused() {
-            assertOnlyPlayersRefusal(api.setTitleHolder(wgRegion, GOVERNMENT));
-            assertOnlyPlayersRefusal(api.transferTitleHolder(wgRegion, GOVERNMENT));
-            assertOnlyPlayersRefusal(api.createFreehold(wgRegion, 1000.0, GOVERNMENT, GOVERNMENT));
-            assertOnlyPlayersRefusal(api.registerFreehold(wgRegion, 1000.0, GOVERNMENT, GOVERNMENT));
-            verify(realtyApi, never()).setTitleHolder(any(), any(), any(Party.class), any());
-            verify(realtyApi, never()).transferTitleHolder(any(), any(), any(Party.class));
-            verify(realtyApi, never()).createFreehold(any(), any(), any(), any(), any(Party.class));
+        @DisplayName("an account given the title puts its members and authorizers in the owners")
+        void title_givenToAnAccount_itsPeopleOwnTheRegion() {
+            governmentPeople(List.of(BUYER_ID), List.of(LANDLORD_ID));
+
+            titleMovesTo(GOVERNMENT);
+
+            Assertions.assertEquals(java.util.Set.of(BUYER_ID, LANDLORD_ID),
+                    protectedRegion.getOwners().getUniqueIds());
+            Assertions.assertEquals(0, protectedRegion.getMembers().size());
+            verify(regionProfileService).applyFlags(eq(wgRegion), eq(RegionState.SOLD), any());
+        }
+
+        @Test
+        @DisplayName("a group given the title becomes an owner group")
+        void title_givenToAGroup_theGroupOwnsTheRegion() {
+            titleMovesTo(Party.group("police", 42, AccountKind.GOVERNMENT));
+
+            Assertions.assertEquals(java.util.Set.of("police"), protectedRegion.getOwners().getGroups());
+            Assertions.assertEquals(0, protectedRegion.getOwners().getUniqueIds().size());
+        }
+
+        @Test
+        @DisplayName("with Treasury down the title moves and the old owner is gone")
+        void title_treasuryDown_titleMovesAndOwnersAreEmpty() {
+            when(treasury.getAccountById(42)).thenThrow(new IllegalStateException("no connection"));
+
+            titleMovesTo(GOVERNMENT);
+
+            Assertions.assertEquals(0, protectedRegion.getOwners().size());
+            verify(regionProfileService).applyFlags(eq(wgRegion), eq(RegionState.SOLD), any());
+        }
+
+        @Test
+        @DisplayName("the subregions of a plot an account takes pay their rent to the account")
+        void childLandlords_becomeTheAccount() throws Exception {
+            RegionManager regionManager = TestRegionManagers.inMemory();
+            regionManager.addRegion(protectedRegion);
+            ProtectedCuboidRegion child = new ProtectedCuboidRegion("child",
+                    BlockVector3.at(1, 1, 1), BlockVector3.at(2, 2, 2));
+            child.setParent(protectedRegion);
+            regionManager.addRegion(child);
+            when(regionContainer.get(any())).thenReturn(regionManager);
+            governmentPeople(List.of(), List.of(BUYER_ID));
+
+            titleMovesTo(GOVERNMENT);
+
+            verify(realtyApi).updateSubregionLandlords(List.of("child"), WORLD_ID, GOVERNMENT);
+        }
+
+        @Test
+        @DisplayName("a vacant subregion loses its old landlord's people, a let one keeps its tenant")
+        void childOwners_areClearedOnlyWhileVacant() throws Exception {
+            RegionManager regionManager = TestRegionManagers.inMemory();
+            regionManager.addRegion(protectedRegion);
+            ProtectedCuboidRegion vacant = childOf(protectedRegion, "vacant");
+            ProtectedCuboidRegion let = childOf(protectedRegion, "let");
+            for (ProtectedCuboidRegion child : List.of(vacant, let)) {
+                child.getOwners().addPlayer(TITLE_HOLDER_ID);
+                child.getMembers().addPlayer(TENANT_ID);
+                regionManager.addRegion(child);
+            }
+            when(regionContainer.get(any())).thenReturn(regionManager);
+            when(server.getWorld(WORLD_ID)).thenReturn(world);
+            when(realtyApi.getRegionWithState("vacant", WORLD_ID)).thenReturn(
+                    new RealtyBackend.RegionWithState(
+                            new RealtyRegionEntity(2, "child", WORLD_ID), RegionState.FOR_LEASE, Map.of()));
+            when(realtyApi.getRegionWithState("let", WORLD_ID)).thenReturn(
+                    new RealtyBackend.RegionWithState(
+                            new RealtyRegionEntity(2, "child", WORLD_ID), RegionState.LEASED, Map.of()));
+            governmentPeople(List.of(), List.of(BUYER_ID));
+
+            titleMovesTo(GOVERNMENT);
+
+            Assertions.assertEquals(0, vacant.getOwners().size());
+            Assertions.assertEquals(0, vacant.getMembers().size());
+            Assertions.assertTrue(let.getOwners().contains(TITLE_HOLDER_ID));
+            Assertions.assertTrue(let.getMembers().contains(TENANT_ID));
+        }
+
+        private static ProtectedCuboidRegion childOf(ProtectedRegion parent, String id) throws Exception {
+            ProtectedCuboidRegion child = new ProtectedCuboidRegion(id,
+                    BlockVector3.at(1, 1, 1), BlockVector3.at(2, 2, 2));
+            child.setParent(parent);
+            return child;
+        }
+
+        @Test
+        @DisplayName("a freehold created for an account is owned by the account's people")
+        void freeholdCreatedForAnAccount_itsPeopleOwnTheRegion() {
+            governmentPeople(List.of(BUYER_ID), List.of());
+            when(realtyApi.createFreehold(REGION_ID, WORLD_ID, 1000.0, LANDLORD, GOVERNMENT)).thenReturn(true);
+            when(realtyApi.getRegionPlaceholders(REGION_ID, WORLD_ID)).thenReturn(Map.of());
+
+            api.createFreehold(wgRegion, 1000.0, LANDLORD, GOVERNMENT).join();
+
+            Assertions.assertEquals(java.util.Set.of(BUYER_ID), protectedRegion.getOwners().getUniqueIds());
+            Assertions.assertTrue(protectedRegion.getMembers().contains(LANDLORD_ID));
         }
 
         @Test
@@ -1357,7 +1466,7 @@ class RealtyPaperApiImplTest {
             protectedRegion.getOwners().addPlayer(TITLE_HOLDER_ID);
             protectedRegion.getMembers().addPlayer(member);
 
-            when(realtyApi.transferTitleHolder(REGION_ID, WORLD_ID, TITLE_HOLDER))
+            when(realtyApi.transferTitleHolder(REGION_ID, WORLD_ID, TITLE_HOLDER, ActorContext.console()))
                     .thenReturn(new RealtyBackend.SetTitleHolderResult.NoChange());
 
             RealtyPaperApi.SetTitleHolderResult result =
@@ -1578,7 +1687,7 @@ class RealtyPaperApiImplTest {
                             new AtomicReference<>(new Settings(null, null, null, null,
                                     new SimpleDateFormat("yyyy"), 0, 0, 0, 0, List.of(), null,
                                     0, 0, 0, 0, AccountManagers.MEMBERS)),
-                            realtyApi), events, holding, settlement, regionRemoval,
+                            realtyApi), new TitleOwners(treasury), events, holding, settlement, regionRemoval,
                     regionContainer, regionRename, regionRedefine, captureRegistry, captureCooldown, LOG);
             when(realtyApi.setPrice(REGION_ID, WORLD_ID, 5000.0, BUYER_CTX, true))
                     .thenReturn(new RealtyBackend.SetPriceResult.Success());
@@ -1859,6 +1968,21 @@ class RealtyPaperApiImplTest {
         }
 
         @Test
+        @DisplayName("the old landlord stops owning a vacant region, and a tenant goes on owning theirs")
+        void ownersAreClearedOnlyWhileVacant() {
+            when(realtyApi.setLandlord(REGION_ID, WORLD_ID, Party.personal(LANDLORD_ID), ActorContext.console(), false))
+                    .thenReturn(new RealtyBackend.SetLandlordResult.Success(Party.personal(TITLE_HOLDER_ID)));
+            protectedRegion.getOwners().addPlayer(TENANT_ID);
+            storedStateIs(RegionState.LEASED, Map.of());
+            api.setLandlord(wgRegion, Party.personal(LANDLORD_ID)).join();
+            Assertions.assertTrue(protectedRegion.getOwners().contains(TENANT_ID));
+
+            storedStateIs(RegionState.FOR_LEASE, Map.of());
+            api.setLandlord(wgRegion, Party.personal(LANDLORD_ID)).join();
+            Assertions.assertEquals(0, protectedRegion.getOwners().size());
+        }
+
+        @Test
         @DisplayName("returns NoLeaseholdContract when no contract exists")
         void noLeaseholdContract() {
             when(realtyApi.setLandlord(REGION_ID, WORLD_ID, Party.personal(LANDLORD_ID), ActorContext.console(), false))
@@ -2058,7 +2182,7 @@ class RealtyPaperApiImplTest {
         @DisplayName("cancelling an auction rewrites the flags and updates signs")
         void cancelShowsTheRegionWithoutTheAuction() {
             when(realtyApi.cancelAuction(REGION_ID, WORLD_ID))
-                    .thenReturn(new RealtyBackend.CancelAuctionResult(1, List.of()));
+                    .thenReturn(new RealtyBackend.CancelAuctionResult(1, List.of(), false));
             storedStateIs(RegionState.SOLD, STORED);
 
             api.cancelAuction(REGION_ID, WORLD_ID, BUYER_ID).join();
@@ -2149,9 +2273,9 @@ class RealtyPaperApiImplTest {
             UUID bidderId = UUID.randomUUID();
             RealtyBackend.Placed bidder = new RealtyBackend.Placed(Party.personal(bidderId), bidderId);
             when(realtyApi.cancelAuction(REGION_ID, WORLD_ID))
-                    .thenReturn(new RealtyBackend.CancelAuctionResult(1, List.of(bidder)));
+                    .thenReturn(new RealtyBackend.CancelAuctionResult(1, List.of(bidder), false));
 
-            api.cancelAuction(REGION_ID, WORLD_ID, null).join();
+            api.cancelAuction(REGION_ID, WORLD_ID, (UUID) null).join();
 
             AuctionCancelledEvent cancelled = fired(AuctionCancelledEvent.class);
             Assertions.assertTrue(cancelled.getActorId().isEmpty());
@@ -2161,7 +2285,7 @@ class RealtyPaperApiImplTest {
         @Test
         void cancelWithNoAuctionFiresNothing() {
             when(realtyApi.cancelAuction(REGION_ID, WORLD_ID))
-                    .thenReturn(new RealtyBackend.CancelAuctionResult(0, List.of()));
+                    .thenReturn(new RealtyBackend.CancelAuctionResult(0, List.of(), false));
 
             api.cancelAuction(REGION_ID, WORLD_ID, BUYER_ID).join();
 
@@ -2285,6 +2409,28 @@ class RealtyPaperApiImplTest {
         private static final RealtyBackend.DuePayout AUCTION_AGENT_LINE = new RealtyBackend.DuePayout(
                 2, "fee", "agent", AGENT, 30, REGION_ID, WORLD_ID, BUYER, BUYER_ID, 0, 1000, true);
 
+        @Test
+        @DisplayName("the account Realty holds instalments in can hold no role")
+        void holdingAccount_isRefusedInEveryRole() {
+            Party account = Party.account(900, AccountKind.SYSTEM);
+            RealtyPaperApiImpl held = withHolding(HoldingAccount.of(account));
+            for (Party named : List.of(account, Party.group("bankers", 900, AccountKind.SYSTEM))) {
+                for (CompletableFuture<?> refused : List.of(
+                        held.setTitleHolder(wgRegion, named),
+                        held.transferTitleHolder(wgRegion, named),
+                        held.createFreehold(wgRegion, null, named, (Party) null),
+                        held.createFreehold(wgRegion, null, GOVERNMENT, named),
+                        held.createLeasehold(wgRegion, 1, 3600, 1, named),
+                        held.setLandlord(wgRegion, named, ActorContext.console(), true),
+                        held.setAuthority(REGION_ID, WORLD_ID, named))) {
+                    java.util.concurrent.CompletionException thrown = Assertions.assertThrows(
+                            java.util.concurrent.CompletionException.class, refused::join);
+                    Assertions.assertInstanceOf(IllegalArgumentException.class, thrown.getCause());
+                }
+            }
+            org.mockito.Mockito.verifyNoInteractions(realtyApi);
+        }
+
         private RealtyPaperApiImpl withoutHolding() {
             return withHolding(HoldingAccount.vault(DefaultParties::unresolved));
         }
@@ -2299,7 +2445,7 @@ class RealtyPaperApiImplTest {
                             new AtomicReference<>(new Settings(null, null, null, null,
                                     new SimpleDateFormat("yyyy"), 0, 0, 0, 0, List.of(), null,
                                     0, 0, 0, 0, AccountManagers.MEMBERS)),
-                            realtyApi),
+                            realtyApi), new TitleOwners(treasury),
                     events, none, new SaleSettlement(economyProvider, realtyApi, none, events, LOG), regionRemoval,
                     regionContainer, regionRename, regionRedefine, captureRegistry, captureCooldown, LOG);
         }
@@ -4034,7 +4180,7 @@ class RealtyPaperApiImplTest {
         @Test
         @DisplayName("a transfer queued behind a redefine gives the region WorldGuard has its new owner")
         void aTransferQueuedBehindARedefineOwnsTheRegionWorldGuardHas() {
-            when(realtyApi.transferTitleHolder(REGION_ID, WORLD_ID, BUYER))
+            when(realtyApi.transferTitleHolder(REGION_ID, WORLD_ID, BUYER, ActorContext.console()))
                     .thenReturn(new RealtyBackend.SetTitleHolderResult.Success(null));
             CompletableFuture<RealtyPaperApi.SetTitleHolderResult> transferred =
                     api.transferTitleHolder(wgRegion, BUYER);
@@ -4063,6 +4209,39 @@ class RealtyPaperApiImplTest {
 
             Assertions.assertInstanceOf(RealtyPaperApi.QuickCreateSubregionResult.Success.class, created.join());
             Assertions.assertSame(replacement, regionManager.getRegion("child_plot").getParent());
+        }
+
+        @Test
+        @DisplayName("a subregion whose landlord is an account has no owner of its own")
+        void subregionOfAnAccountsPlot_hasNoOwnerOfItsOwn() {
+            when(realtyApi.getFreeholdContract(REGION_ID, WORLD_ID))
+                    .thenReturn(new FreeholdContractEntity(1, GOVERNMENT, GOVERNMENT, null, false));
+            when(realtyApi.createLeasehold("child_plot", WORLD_ID, 100.0, 3600, 1, GOVERNMENT)).thenReturn(true);
+            CompletableFuture<RealtyPaperApi.QuickCreateSubregionResult> created = api.quickCreateSubregion(
+                    wgRegion, "child_plot", new CuboidRegion(BlockVector3.at(1, 1, 1), BlockVector3.at(5, 5, 5)),
+                    100.0, 3600, 1, GOVERNMENT);
+
+            gate.complete("done");
+
+            Assertions.assertInstanceOf(RealtyPaperApi.QuickCreateSubregionResult.Success.class, created.join());
+            Assertions.assertEquals(0, regionManager.getRegion("child_plot").getOwners().size());
+        }
+
+        @Test
+        @DisplayName("a subregion is not created once its parent's titleholder is refused")
+        void subregionOfAParentThatChangedHands_isNotCreated() {
+            when(realtyApi.getFreeholdContract(REGION_ID, WORLD_ID))
+                    .thenReturn(new FreeholdContractEntity(1, GOVERNMENT, BUYER, null, false));
+            CompletableFuture<RealtyPaperApi.QuickCreateSubregionResult> created = api.quickCreateSubregion(
+                    wgRegion, "child_plot", new CuboidRegion(BlockVector3.at(1, 1, 1), BlockVector3.at(5, 5, 5)),
+                    100.0, 3600, 1, GOVERNMENT, GOVERNMENT::equals);
+
+            gate.complete("done");
+
+            Assertions.assertEquals(new RealtyPaperApi.QuickCreateSubregionResult.ParentTitleChanged(REGION_ID),
+                    created.join());
+            Assertions.assertNull(regionManager.getRegion("child_plot"));
+            verify(realtyApi, never()).createLeasehold(any(), any(), anyDouble(), anyLong(), anyInt(), any());
         }
 
         @Test
@@ -4310,9 +4489,8 @@ class RealtyPaperApiImplTest {
             released.join();
 
             Assertions.assertEquals(0, protectedRegion.getMembers().size());
-            // Only the tenant stops owning it; an owner the lease did not add stays.
-            Assertions.assertTrue(protectedRegion.getOwners().contains(LANDLORD_ID));
-            Assertions.assertFalse(protectedRegion.getOwners().contains(TENANT_ID));
+            // The landlord acts through the contract; named here, one would keep the region after losing it.
+            Assertions.assertEquals(0, protectedRegion.getOwners().size());
         }
 
         @Test
@@ -4330,8 +4508,23 @@ class RealtyPaperApiImplTest {
             released.join();
 
             Assertions.assertEquals(0, protectedRegion.getMembers().size());
-            Assertions.assertTrue(protectedRegion.getOwners().contains(LANDLORD_ID));
-            Assertions.assertFalse(protectedRegion.getOwners().contains(TENANT_ID));
+            Assertions.assertEquals(0, protectedRegion.getOwners().size());
+        }
+
+        @Test
+        @DisplayName("a lease that ended before the region was let again leaves the new tenant")
+        void aLeaseThatEndedAfterARenewedLetting_leavesTheNewTenant() {
+            when(realtyApi.getRegionWithState(REGION_ID, WORLD_ID)).thenReturn(new RealtyBackend.RegionWithState(
+                    new RealtyRegionEntity(1, REGION_ID, WORLD_ID), RegionState.LEASED, Map.of()));
+            protectedRegion.getOwners().addPlayer(TENANT_ID);
+            protectedRegion.getOwners().addPlayer(BUYER_ID);
+            CompletableFuture<Void> released = api.releaseExpiredLease(
+                    new RealtyBackend.ExpiredLeasehold(TENANT_ID, LANDLORD, REGION_ID, WORLD_ID, REALTY_REGION_ID));
+
+            gate.complete("done");
+            released.join();
+
+            Assertions.assertEquals(java.util.Set.of(BUYER_ID), protectedRegion.getOwners().getUniqueIds());
         }
 
         @Test

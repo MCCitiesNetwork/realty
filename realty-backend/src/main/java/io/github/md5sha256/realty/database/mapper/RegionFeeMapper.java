@@ -3,6 +3,7 @@ package io.github.md5sha256.realty.database.mapper;
 import io.github.md5sha256.realty.api.FeeSide;
 import io.github.md5sha256.realty.database.entity.RegionFeeEntity;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.UUID;
@@ -30,8 +31,13 @@ public interface RegionFeeMapper {
     /** Removes the fees a player set on the region under one role. */
     int deleteBySetByAndRole(int realtyRegionId, @NotNull UUID setBy, @NotNull String role);
 
-    /** Withdraws approval from the region's seller-side fees, except those set by {@code keep}. */
-    int unapproveSellerFeesNotSetBy(int realtyRegionId, @NotNull UUID keep);
+    /**
+     * Withdraws approval from the region's seller-side fees, except those paid to the new titleholder
+     * and those they set.
+     *
+     * @param newHolderPlayer the new titleholder when it is a player, or {@code null}
+     */
+    int unapproveSellerFees(int realtyRegionId, int newHolderPartyId, @Nullable UUID newHolderPlayer);
 
     /** Removes every fee on the region set under {@code role}. */
     int deleteByRole(int realtyRegionId, @NotNull String role);

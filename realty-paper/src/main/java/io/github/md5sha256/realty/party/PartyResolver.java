@@ -3,6 +3,7 @@ package io.github.md5sha256.realty.party;
 import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.RealtyBackend;
+import io.github.md5sha256.realty.economy.HoldingAccount;
 import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.model.economy.Account;
@@ -45,17 +46,20 @@ public final class PartyResolver {
     private final TreasuryApi treasury;
     private final RealtyBackend backend;
     private final FirmLookup firms;
+    private final HoldingAccount holding;
 
     /**
      * @param treasury {@code null} without Treasury, when only players can be named
      * @param firms    finds a firm by its name, or {@link FirmLookup#NONE}
+     * @param holding  the account instalments are held in, which nobody may name
      */
     public PartyResolver(@NotNull Server server, @Nullable TreasuryApi treasury, @NotNull RealtyBackend backend,
-                         @NotNull FirmLookup firms) {
+                         @NotNull FirmLookup firms, @NotNull HoldingAccount holding) {
         this.server = server;
         this.treasury = treasury;
         this.backend = backend;
         this.firms = firms;
+        this.holding = holding;
     }
 
     /** What {@link #resolve} gives: the party, or a {@link PartyRefusal} saying why there is none. */
@@ -289,17 +293,21 @@ public final class PartyResolver {
     }
 
     /** @return the account as a party of {@code kind}, unless it cannot be one: see {@link AccountProblem} */
-    private static @NotNull Resolution checkAccount(@NotNull Account account, @NotNull AccountKind kind,
+    private @NotNull Resolution checkAccount(@NotNull Account account, @NotNull AccountKind kind,
                                                     @NotNull String name) {
         return check(account, kind, name, Resolution.Resolved.account(account.getAccountId(), kind));
     }
 
-    /** @return {@code found}, unless the account cannot be named as {@code kind}: see {@link AccountProblem} */
-    private static @NotNull Resolution check(@NotNull Account account, @NotNull AccountKind kind,
+    /**
+     * @return {@code found}, unless the account cannot be named as {@code kind}, see {@link AccountProblem},
+     *         or is the one Realty holds instalments in
+     */
+    private @NotNull Resolution check(@NotNull Account account, @NotNull AccountKind kind,
                                              @NotNull String name, @NotNull Resolution.Resolved found) {
         Optional<AccountProblem> problem = AccountProblem.of(account, kind);
         if (problem.isEmpty()) {
-            return found;
+            return this.holding.isPaidInto(found.party())
+                    ? new PartyRefusal(MessageKeys.PARTY_HOLDING_ACCOUNT, name) : found;
         }
         return switch (problem.get()) {
             case WRONG_KIND -> refused(MessageKeys.PARTY_TYPE_MISMATCH, name, PartyType.of(kind));

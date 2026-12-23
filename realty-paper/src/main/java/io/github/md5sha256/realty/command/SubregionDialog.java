@@ -3,13 +3,16 @@ package io.github.md5sha256.realty.command;
 import com.sk89q.worldedit.bukkit.BukkitAdapter;
 import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldguard.WorldGuard;
+import com.sk89q.worldguard.bukkit.WorldGuardPlugin;
 import com.sk89q.worldguard.protection.managers.RegionManager;
 import com.sk89q.worldguard.protection.regions.ProtectedRegion;
 import io.github.md5sha256.realty.api.CurrencyFormatter;
 import io.github.md5sha256.realty.api.ExecutorState;
+import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.RealtyPaperApi;
 import io.github.md5sha256.realty.api.WorldGuardRegion;
 import io.github.md5sha256.realty.auth.ActorContexts;
+import io.github.md5sha256.realty.auth.RegionRights;
 import io.github.md5sha256.realty.command.util.ExtensionCap;
 import io.github.md5sha256.realty.command.util.SubregionSelectionValidator;
 import io.github.md5sha256.realty.database.Database;
@@ -21,6 +24,7 @@ import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.settings.ConfigRegionTag;
 import io.github.md5sha256.realty.settings.RealtyTags;
 import io.github.md5sha256.realty.settings.Settings;
+import io.github.md5sha256.realty.util.PartyNames;
 import io.github.md5sha256.realty.wand.SubregionWandManager;
 import io.github.md5sha256.realty.wand.WandSelection;
 import io.papermc.paper.dialog.Dialog;
@@ -47,12 +51,15 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 
 /**
  * Guided two-page dialog for creating a subregion from the player's wand selection.
@@ -91,7 +98,9 @@ public final class SubregionDialog {
     private final AtomicReference<RealtyTags> realtyTags;
     private final MessageContainer messages;
     private final ActorContexts actors;
+    private final RegionRights rights;
     private final RedefineReplies replies;
+    private final PartyNames partyNames;
     private final ConcurrentHashMap<UUID, SubregionState> playerStates = new ConcurrentHashMap<>();
 
     public SubregionDialog(@NotNull RealtyPaperApi api,
@@ -102,10 +111,14 @@ public final class SubregionDialog {
                            @NotNull AtomicReference<RealtyTags> realtyTags,
                            @NotNull MessageContainer messages,
                            @NotNull ActorContexts actors,
-                           @NotNull RedefineReplies replies) {
+                           @NotNull RegionRights rights,
+                           @NotNull RedefineReplies replies,
+                           @NotNull PartyNames partyNames) {
         this.api = api;
         this.actors = actors;
+        this.rights = rights;
         this.replies = replies;
+        this.partyNames = partyNames;
         this.executorState = executorState;
         this.database = database;
         this.wandManager = wandManager;
@@ -149,22 +162,18 @@ public final class SubregionDialog {
         }
 
         boolean canBypass = player.hasPermission(BYPASS_PERMISSION);
-        SubregionSelectionValidator.ParentSearch search = SubregionSelectionValidator.candidateParents(
-                player.getUniqueId(), canBypass, selection, regionManager);
-        List<ProtectedRegion> geometricCandidates = search.candidates();
+        List<ProtectedRegion> geometricCandidates =
+                SubregionSelectionValidator.candidateParents(selection, regionManager);
         if (geometricCandidates.isEmpty()) {
-            // Distinguish "selection sits outside every region" from "you don't own the region it's in".
-            String key = search.anyContaining()
-                    ? MessageKeys.SUBREGION_NO_PARENT_CANDIDATES
-                    : MessageKeys.SUBREGION_PARENT_OUTSIDE;
-            player.sendMessage(messages.messageFor(key));
+            player.sendMessage(messages.messageFor(MessageKeys.SUBREGION_PARENT_OUTSIDE));
             return;
         }
 
         UUID worldId = world.getUID();
         Collection<String> blacklist = settings.get().subregionTagBlacklist();
 
-        // Filter to actual freeholds that aren't tag-blacklisted, without blocking a worker thread.
+        // Filter to actual freeholds the player runs that aren't tag-blacklisted, without blocking a
+        // worker thread.
         List<CompletableFuture<CandidateCheck>> checks = new ArrayList<>();
         for (ProtectedRegion candidate : geometricCandidates) {
             String id = candidate.getId();
@@ -172,8 +181,11 @@ public final class SubregionDialog {
             CompletableFuture<List<String>> tags = blacklist.isEmpty()
                     ? CompletableFuture.completedFuture(List.of())
                     : api.getTagIdsByRegion(id, worldId);
+            WorldGuardRegion parent = new WorldGuardRegion(candidate, world);
+            CompletableFuture<Boolean> runs = rights.may(player, parent,
+                    RegionRights.Owns.of(parent, WorldGuardPlugin.inst().wrapPlayer(player)),
+                    RegionRights.Tier.MANAGE);
             checks.add(freehold.thenCombine(tags, (contract, tagList) -> {
-                boolean isFreehold = contract != null;
                 boolean blacklisted = false;
                 for (String tag : tagList) {
                     if (blacklist.contains(tag)) {
@@ -181,8 +193,10 @@ public final class SubregionDialog {
                         break;
                     }
                 }
-                return new CandidateCheck(id, isFreehold, blacklisted);
-            }));
+                return new CandidateCheck(id, contract, blacklisted, false, null);
+            }).thenCombineAsync(runs,
+                    (check, playerRuns) -> check.decided(playerRuns, player.getUniqueId(), partyNames),
+                    executorState.dbExec()));
         }
 
         CompletableFuture.allOf(checks.toArray(new CompletableFuture[0]))
@@ -197,16 +211,26 @@ public final class SubregionDialog {
                     } else {
                         state.unlimitedRenewals = true;
                     }
+                    boolean anyRun = false;
                     boolean anyFreehold = false;
                     for (CompletableFuture<CandidateCheck> check : checks) {
                         CandidateCheck result = check.join();
-                        if (!result.isFreehold()) {
+                        if (!result.runs() && !canBypass) {
+                            continue;
+                        }
+                        anyRun = true;
+                        if (result.freehold() == null) {
                             continue;
                         }
                         anyFreehold = true;
                         if (!result.blacklisted()) {
                             state.parentCandidates.add(result.id());
+                            state.landlords.put(result.id(), result.landlord());
                         }
+                    }
+                    if (!anyRun) {
+                        player.sendMessage(messages.messageFor(MessageKeys.SUBREGION_NO_PARENT_CANDIDATES));
+                        return;
                     }
                     if (state.parentCandidates.isEmpty()) {
                         // anyFreehold means the only thing stopping us is the tag blacklist;
@@ -232,6 +256,35 @@ public final class SubregionDialog {
                             Placeholder.unparsed("error", String.valueOf(cause.getMessage()))));
                     return null;
                 });
+    }
+
+    /**
+     * Who is paid the rent of a subregion: whoever holds the title of the land it is cut from, so that
+     * an employee who subdivides their firm's plot does not collect the rent in person. The player who
+     * creates it when nobody holds the title, or when they do not run the plot and an admin permission
+     * let them in.
+     */
+    static @NotNull Party landlordOf(@Nullable Party titleHolder, @NotNull UUID creator, boolean creatorRunsPlot) {
+        return titleHolder != null && creatorRunsPlot ? titleHolder : Party.personal(creator);
+    }
+
+    /**
+     * A subregion's landlord and the name to show for it.
+     *
+     * @param parentTitleHolder who held the parent's title when the landlord was decided
+     */
+    record Landlord(@NotNull Party party, @NotNull String name, @Nullable Party parentTitleHolder) {}
+
+    /** One line when every possible parent gives the same landlord; otherwise a line for each parent. */
+    static @NotNull String landlordText(@NotNull Map<String, Landlord> landlords) {
+        Set<String> names = new LinkedHashSet<>();
+        landlords.values().forEach(landlord -> names.add(landlord.name()));
+        if (names.size() == 1) {
+            return "Landlord: " + names.iterator().next();
+        }
+        List<String> lines = new ArrayList<>();
+        landlords.forEach((parentId, landlord) -> lines.add("Landlord in " + parentId + ": " + landlord.name()));
+        return String.join("\n", lines);
     }
 
     /**
@@ -492,7 +545,7 @@ public final class SubregionDialog {
         if (state.error != null) {
             body.add(DialogBody.plainMessage(state.error.colorIfAbsent(NamedTextColor.RED)));
         }
-        body.add(DialogBody.plainMessage(Component.text("Landlord: " + player.getName())));
+        body.add(DialogBody.plainMessage(Component.text(landlordText(state.landlords))));
         // The error is a one-shot for this reopen; don't keep it around for Back/Done navigation.
         state.error = null;
 
@@ -560,7 +613,8 @@ public final class SubregionDialog {
                 .append(Component.text("Renting out "))
                 .append(Component.text(state.name, NamedTextColor.AQUA))
                 .build()));
-        body.add(DialogBody.plainMessage(Component.text("Landlord: " + player.getName())));
+        body.add(DialogBody.plainMessage(Component.text(
+                "Landlord: " + state.landlords.get(state.parentId).name())));
         body.add(DialogBody.plainMessage(Component.text()
                 .append(Component.text("Price: "))
                 .append(Component.text(CurrencyFormatter.format(price), NamedTextColor.GREEN))
@@ -626,8 +680,14 @@ public final class SubregionDialog {
         int maxRenewals = resolveMaxRenewals(state);
         String name = state.name;
 
-        api.quickCreateSubregion(parentRegion, name, state.selection, price, durationSeconds,
-                        maxRenewals, player.getUniqueId())
+        Landlord landlord = state.landlords.get(state.parentId);
+        boolean canBypass = player.hasPermission(BYPASS_PERMISSION);
+        RegionRights.Owns owns = RegionRights.Owns.of(parentRegion, WorldGuardPlugin.inst().wrapPlayer(player));
+        // Both are asked again as the subregion is created: the dialog may have been open for a while.
+        Predicate<Party> stillTheirs = current -> Objects.equals(current, landlord.parentTitleHolder())
+                && rights.decide(player, canBypass, parentRegion, owns, RegionRights.Tier.MANAGE).may();
+        api.quickCreateSubregion(parentRegion, name, state.selection, price, durationSeconds, maxRenewals,
+                        landlord.party(), stillTheirs)
                 .thenAccept(result -> {
                     switch (result) {
                         case RealtyPaperApi.QuickCreateSubregionResult.Success s -> {
@@ -644,6 +704,9 @@ public final class SubregionDialog {
                         case RealtyPaperApi.QuickCreateSubregionResult.RegionExists re ->
                                 player.sendMessage(messages.messageFor(MessageKeys.SUBREGION_REGION_EXISTS,
                                         Placeholder.unparsed("region", re.regionId())));
+                        case RealtyPaperApi.QuickCreateSubregionResult.ParentTitleChanged changed ->
+                                player.sendMessage(messages.messageFor(MessageKeys.SUBREGION_PARENT_TITLE_CHANGED,
+                                        Placeholder.unparsed("region", changed.parentId())));
                         case RealtyPaperApi.QuickCreateSubregionResult.Error error ->
                                 player.sendMessage(messages.messageFor(MessageKeys.SUBREGION_CREATE_ERROR,
                                         Placeholder.unparsed("error", error.message())));
@@ -833,6 +896,17 @@ public final class SubregionDialog {
      * freehold contract and whether it carries a blacklisted tag. Keeping both flags lets the
      * dialog explain exactly why no parent was usable.
      */
-    private record CandidateCheck(@NotNull String id, boolean isFreehold, boolean blacklisted) {
+    private record CandidateCheck(@NotNull String id, @Nullable FreeholdContractEntity freehold,
+                                  boolean blacklisted, boolean runs, @Nullable Landlord landlord) {
+        /** Adds whether the player runs the plot, and so who the landlord is. May read Treasury for a name. */
+        private @NotNull CandidateCheck decided(boolean playerRuns, @NotNull UUID player, @NotNull PartyNames names) {
+            if (freehold == null) {
+                return new CandidateCheck(id, null, blacklisted, playerRuns, null);
+            }
+            Party titleHolder = freehold.titleHolderParty();
+            Party party = landlordOf(titleHolder, player, playerRuns);
+            return new CandidateCheck(id, freehold, blacklisted, playerRuns,
+                    new Landlord(party, names.display(party), titleHolder));
+        }
     }
 }

@@ -13,7 +13,6 @@ import io.github.md5sha256.realty.api.RealtyPaperApi;
 import io.github.md5sha256.realty.api.WorldGuardRegion;
 import io.github.md5sha256.realty.api.event.RegionCreateEvent;
 import io.github.md5sha256.realty.api.event.RegionCreatedEvent;
-import io.github.md5sha256.realty.command.util.AuthorityParser;
 import io.github.md5sha256.realty.command.util.DurationParser;
 import io.github.md5sha256.realty.command.util.ExtensionCap;
 import io.github.md5sha256.realty.command.util.ParseBounds;
@@ -46,7 +45,6 @@ import org.jetbrains.annotations.Nullable;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -84,12 +82,6 @@ public record CreateCommand(@NotNull Server server,
     private static final String LANDLORD_FLAG = "landlord";
     private static final String AUTHORITY_FLAG = "authority";
 
-    private @NotNull CommandFlag<UUID> titleholderFlag() {
-        return CommandFlag.<Source>builder(TITLEHOLDER_FLAG)
-                .withComponent(AuthorityParser.authority(server))
-                .build();
-    }
-
     @Override
     public @NotNull List<Command<? extends Source>> commands(@NotNull Command.Builder<Source> builder) {
         var base = builder
@@ -109,7 +101,7 @@ public record CreateCommand(@NotNull Server server,
                         .permission("realty.command.create.freehold")
                         .required(NAME, StringParser.stringParser())
                         .flag(PRICE_FLAG)
-                        .flag(titleholderFlag())
+                        .flag(PartyArguments.nameFlag(TITLEHOLDER_FLAG, partySuggestions))
                         .flag(PartyArguments.nameFlag(AUTHORITY_FLAG, partySuggestions))
                         .handler(this::executeFreehold)
                         .build()
@@ -207,19 +199,17 @@ public record CreateCommand(@NotNull Server server,
             return;
         }
         Double price = ctx.flags().getValue(PRICE_FLAG, null);
-        UUID givenTitleholder = ctx.flags().getValue(TITLEHOLDER_FLAG, null);
-        if (givenTitleholder == null && PartyArguments.refuseUnresolvedTitleholder(messages, player, defaults.get())) {
-            return;
-        }
-        UUID titleholder = givenTitleholder != null ? givenTitleholder : defaults.get().freeholdTitleholder();
+        String titleholderName = ctx.flags().getValue(TITLEHOLDER_FLAG, null);
         String authorityName = ctx.flags().getValue(AUTHORITY_FLAG, null);
-        PartyArguments.resolveOrDefault(partyResolver, executorState, messages, player, AUTHORITY_FLAG, authorityName,
-                defaults.get().freeholdAuthority(),
-                authority -> createFreehold(player, name, price, authority, titleholder));
+        DefaultParties current = defaults.get();
+        PartyArguments.resolveTitleholder(partyResolver, executorState, messages, player, titleholderName, current,
+                titleholder -> PartyArguments.resolveOrDefault(partyResolver, executorState, messages, player,
+                        AUTHORITY_FLAG, authorityName, current.freeholdAuthority(),
+                        authority -> createFreehold(player, name, price, authority, titleholder)));
     }
 
     private void createFreehold(@NotNull Player player, @NotNull String name, @Nullable Double price,
-                                @NotNull Party authority, @Nullable UUID titleholder) {
+                                @NotNull Party authority, @Nullable Party titleholder) {
         RegionManager regionManager = getRegionManager(player.getWorld());
         if (regionManager == null) {
             player.sendMessage(messages.messageFor(MessageKeys.COMMON_ERROR,
@@ -246,8 +236,7 @@ public record CreateCommand(@NotNull Server server,
         }
         regionManager.addRegion(wgRegion);
 
-        api.createFreehold(region, price, authority,
-                        titleholder == null ? null : Party.personal(titleholder))
+        api.createFreehold(region, price, authority, titleholder)
                 .thenAccept(result -> {
                     switch (result) {
                         case RealtyPaperApi.CreateFreeholdResult.Success ignored -> {

@@ -36,6 +36,7 @@ party:
     player-not-found: '<prefix> <red>Player <yellow><name></yellow> has never played on this server.'
     not-accepted: '<prefix> <red><yellow><name></yellow> cannot be used here. Name a party with <yellow><types></yellow>.'
     console-needs-id: '<prefix> <red>A <type> account is found by its name among your own accounts, and the console has none: write <yellow>#\<id></yellow> instead of <yellow><name></yellow>.'
+    holding-account: '<prefix> <red><yellow><name></yellow> is the account Realty holds instalments in, so it cannot be named here.'
 group:
     mapped: <prefix> Group <yellow><group></yellow> now uses the account <green><account></green>.
     unmapped: <prefix> Group <yellow><group></yellow> no longer has an account.
@@ -63,8 +64,8 @@ agent-invite:
     already-invited: <prefix> <player> already has a pending invite for region <yellow><region>.</yellow>
     already-agent: <prefix> <player> is already an agent for region <yellow><region>.</yellow>
     not-titleholder: <prefix> You are not the title holder of region <yellow><region>.</yellow>
-    is-titleholder: <prefix> <player> is the title holder of region <yellow><region></yellow>
-        and cannot be invited as an agent.
+    is-titleholder: <prefix> <player> is the title holder of region <yellow><region></yellow>,
+        or acts for it, and cannot be invited as an agent.
     is-authority: <prefix> <player> acts for the authority of region <yellow><region></yellow>
         and cannot be invited as an agent.
     no-freehold: <prefix> Region <yellow><region></yellow> is not a freehold.
@@ -74,6 +75,8 @@ agent-invite-accept:
         agent for region <yellow><region>.</yellow>
     not-found: <prefix> You do not have a pending invite for region <yellow><region>.</yellow>
     already-agent: <prefix> You are already an agent for region <region>.
+    is-titleholder: <prefix> You act for the title holder of region <yellow><region></yellow>
+        and cannot become its agent.
     is-authority: <prefix> You act for the authority of region <yellow><region></yellow>
         and cannot become its agent.
     error: '<prefix> Failed to accept agent invite: <error>'
@@ -111,7 +114,8 @@ buy:
         a freehold contract.
     not-for-sale: <prefix> Region <yellow><region></yellow> is not for sale.
     is-authority: <prefix> You cannot buy this region because you are its authority.
-    is-title-holder: <prefix> You cannot buy a region you already own.
+    is-title-holder: <prefix> You own <region>, or act for its owner, so you cannot buy
+        it.
     insufficient-funds: '<prefix> You do not have enough funds. You need <green>$<price></green>,
         fees included, and your balance is <red>$<balance></red>.'
     payment-failed: '<prefix> <red>Payment failed: <error>'
@@ -119,7 +123,8 @@ buy:
     error: '<prefix> <red>Failed to buy region: <error>'
 bid:
     no-auction: <prefix> That region is not currently up for auction!
-    is-owner: <prefix> You cannot bid on a region you own.
+    is-owner: <prefix> You own <region>, or act for its owner, so you cannot bid on
+        it.
     too-low-minimum: <prefix> Your proposed bid is <red>too low</red>, the minimum
         bid is <green><amount>.</green>
     too-low-current: <prefix> Your proposed bid is too low, the next highest bid is
@@ -132,6 +137,7 @@ bid:
     error: '<prefix> Failed to perform bid: <error>'
 cancel-auction:
     no-auction: <prefix> That region is not currently up for auction!
+    no-permission: <prefix> You do not run the sale of <gold><region></gold>.
     success: <prefix> You have <red>cancelled the auction</red> for region <gold><region>.</gold>
     error: '<prefix> Failed to cancel auction: <error>'
 create-rental:
@@ -230,7 +236,8 @@ offer:
         <yellow><region>.
     no-freehold-contract: <prefix> You cannot place an offer for <gold><region></gold>,
         as it is for a leasehold.
-    is-owner: <prefix> You cannot place an offer on a region you own.
+    is-owner: <prefix> You own <region>, or act for its owner, so you cannot make
+        an offer for it.
     already-has-offer: <prefix> You already have an offer on region <yellow><region></yellow>.
         Please withdraw it first before placing a new one.
     auction-exists: <prefix> Offers cannot be placed while an auction is ongoing for
@@ -569,6 +576,8 @@ set-authority:
         a freehold contract.
     update-failed: <prefix> Failed to update authority for region <region>.
 set-titleholder:
+    not-allowed-to-give: <prefix> <red>You can give a plot to <yellow><party></yellow>
+        only if you are one of its authorizers.
     success: <prefix> You have set the titleholder for region <yellow><region></yellow>
         to <green><titleholder>.</green>
     update-failed: <prefix> Failed to update titleholder for region <region>.
@@ -967,6 +976,8 @@ subregion:
     create-error: '<prefix> Failed to create subregion: <error>'
     region-exists: <prefix> A region named <yellow><region></yellow> already exists.
     no-freehold: <prefix> Region <yellow><region></yellow> is not a freehold region.
+    parent-title-changed: <prefix> <yellow><region></yellow> has changed hands since you opened
+        this, or you no longer run it. Nothing was created.
     not-titleholder: <prefix> You are not the titleholder of region <yellow><region>.</yellow>
     wrong-world: <prefix> Your WorldEdit selection is in a different world than the
         parent region.
@@ -1090,6 +1101,8 @@ search:
     invalid-type: 'Invalid type: <type>. Use ''freehold'' or ''leasehold''.'
     error: '<prefix> Failed to search: <error>'
 transfer:
+    not-allowed-to-give: <red>You can give a plot to <yellow><party></yellow> only if you
+        are one of its authorizers.
     success: Region <region> transferred to <titleholder> and price cleared.
     no-freehold-contract: Region <region> does not have a freehold contract.
     update-failed: Failed to transfer region <region>.

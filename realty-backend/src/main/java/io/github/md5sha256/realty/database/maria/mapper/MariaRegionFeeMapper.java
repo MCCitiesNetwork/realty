@@ -11,6 +11,7 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -99,10 +100,12 @@ public interface MariaRegionFeeMapper extends RegionFeeMapper {
             SET approved = FALSE
             WHERE realtyRegionId = #{realtyRegionId}
             AND side = 'SELLER'
-            AND setBy <> #{keep}
+            AND recipientPartyId <> #{newHolderPartyId}
+            AND (#{newHolderPlayer} IS NULL OR setBy <> #{newHolderPlayer})
             """)
-    int unapproveSellerFeesNotSetBy(@Param("realtyRegionId") int realtyRegionId,
-                                    @Param("keep") @NotNull UUID keep);
+    int unapproveSellerFees(@Param("realtyRegionId") int realtyRegionId,
+                            @Param("newHolderPartyId") int newHolderPartyId,
+                            @Param("newHolderPlayer") @Nullable UUID newHolderPlayer);
 
     @Override
     @Delete("""

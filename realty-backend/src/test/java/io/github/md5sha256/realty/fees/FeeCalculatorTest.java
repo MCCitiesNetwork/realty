@@ -62,6 +62,15 @@ class FeeCalculatorTest {
     }
 
     @Test
+    void aFeeToTheBuyersOwnGroup_isSkipped() {
+        Party firm = Party.account(7, AccountKind.BUSINESS);
+        FeeQuote quote = FeeCalculator.quote(1000, firm, null, Set.of(), 0,
+                List.of(new FeeCalculator.PlayerFeeInput("agent",
+                        Party.group("firm-agents", 7, AccountKind.BUSINESS), FeeSide.SELLER, 3)));
+        assertTrue(quote.lines().isEmpty());
+    }
+
+    @Test
     void sourcesAreLevyNameAndRecipientString() {
         Party agent = Party.personal(UUID.randomUUID());
         FeeQuote quote = FeeCalculator.quote(1000, BUYER, levy(5), Set.of(), 0,

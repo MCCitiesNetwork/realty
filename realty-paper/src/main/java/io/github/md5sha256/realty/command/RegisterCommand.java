@@ -6,7 +6,6 @@ import io.github.md5sha256.realty.api.RealtyPaperApi;
 import io.github.md5sha256.realty.api.WorldGuardRegion;
 import io.github.md5sha256.realty.api.event.RegionCreateEvent;
 import io.github.md5sha256.realty.api.event.RegionCreatedEvent;
-import io.github.md5sha256.realty.command.util.AuthorityParser;
 import io.github.md5sha256.realty.command.util.DurationParser;
 import io.github.md5sha256.realty.command.util.ExtensionCap;
 import io.github.md5sha256.realty.command.util.ParseBounds;
@@ -37,7 +36,6 @@ import org.jetbrains.annotations.Nullable;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -72,12 +70,6 @@ public record RegisterCommand(@NotNull Server server,
     private static final String LANDLORD_FLAG = "landlord";
     private static final String AUTHORITY_FLAG = "authority";
 
-    private @NotNull CommandFlag<UUID> titleholderFlag() {
-        return CommandFlag.<Source>builder(TITLEHOLDER_FLAG)
-                .withComponent(AuthorityParser.authority(server))
-                .build();
-    }
-
     @Override
     public @NotNull List<Command<? extends Source>> commands(@NotNull Command.Builder<Source> builder) {
         var base = builder
@@ -96,7 +88,7 @@ public record RegisterCommand(@NotNull Server server,
                 base.literal("freehold")
                         .permission("realty.command.register.freehold")
                         .flag(PRICE_FLAG)
-                        .flag(titleholderFlag())
+                        .flag(PartyArguments.nameFlag(TITLEHOLDER_FLAG, partySuggestions))
                         .flag(PartyArguments.nameFlag(AUTHORITY_FLAG, partySuggestions))
                         .optional("region", WorldGuardRegionResolver.worldGuardRegionResolver(WorldGuardRegionResolver.Operation.REGISTER))
                         .handler(this::executeFreehold)
@@ -161,11 +153,7 @@ public record RegisterCommand(@NotNull Server server,
     private void executeFreehold(@NotNull CommandContext<Source> ctx) {
         CommandSender sender = ctx.sender().source();
         Double price = ctx.flags().getValue(PRICE_FLAG, null);
-        UUID givenTitleholder = ctx.flags().getValue(TITLEHOLDER_FLAG, null);
-        if (givenTitleholder == null && PartyArguments.refuseUnresolvedTitleholder(messages, sender, defaults.get())) {
-            return;
-        }
-        UUID titleholder = givenTitleholder != null ? givenTitleholder : defaults.get().freeholdTitleholder();
+        String titleholderName = ctx.flags().getValue(TITLEHOLDER_FLAG, null);
         WorldGuardRegion region = ctx.<WorldGuardRegion>optional("region")
                 .orElseGet(() -> sender instanceof Player player
                         ? WorldGuardRegionResolver.resolveAtLocation(player.getLocation()) : null);
@@ -174,20 +162,21 @@ public record RegisterCommand(@NotNull Server server,
             return;
         }
         String authorityName = ctx.flags().getValue(AUTHORITY_FLAG, null);
-        PartyArguments.resolveOrDefault(partyResolver, executorState, messages, sender, AUTHORITY_FLAG, authorityName,
-                defaults.get().freeholdAuthority(),
-                authority -> registerFreehold(sender, region, price, authority, titleholder));
+        DefaultParties current = defaults.get();
+        PartyArguments.resolveTitleholder(partyResolver, executorState, messages, sender, titleholderName, current,
+                titleholder -> PartyArguments.resolveOrDefault(partyResolver, executorState, messages, sender,
+                        AUTHORITY_FLAG, authorityName, current.freeholdAuthority(),
+                        authority -> registerFreehold(sender, region, price, authority, titleholder)));
     }
 
     private void registerFreehold(@NotNull CommandSender sender, @NotNull WorldGuardRegion region,
-                                  @Nullable Double price, @NotNull Party authority, @Nullable UUID titleholder) {
+                                  @Nullable Double price, @NotNull Party authority, @Nullable Party titleholder) {
         if (sender instanceof Player player
                 && !events.fireSync(new RegionCreateEvent(region, player.getUniqueId()))) {
             sender.sendMessage(messages.messageFor(MessageKeys.COMMON_ACTION_CANCELLED));
             return;
         }
-        api.registerFreehold(region, price, authority,
-                        titleholder == null ? null : Party.personal(titleholder))
+        api.registerFreehold(region, price, authority, titleholder)
                 .thenAccept(result -> {
                     switch (result) {
                         case RealtyPaperApi.CreateFreeholdResult.Success ignored -> {

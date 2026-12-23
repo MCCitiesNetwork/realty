@@ -7,6 +7,7 @@ import com.minecraftcitiesnetwork.pluginInfrastructure.modules.ModuleLoader;
 import com.minecraftcitiesnetwork.pluginInfrastructure.util.DateFormatter;
 import com.sk89q.worldguard.WorldGuard;
 import com.sk89q.worldguard.protection.regions.RegionContainer;
+import io.github.md5sha256.realty.access.TitleOwners;
 import io.github.md5sha256.realty.api.ChunkSignBatcher;
 import io.github.md5sha256.realty.api.CurrencyFormatter;
 import io.github.md5sha256.realty.api.ExecutorState;
@@ -31,6 +32,7 @@ import io.github.md5sha256.realty.api.event.AuctionPaymentExpiredEvent;
 import io.github.md5sha256.realty.api.event.OfferPaymentExpiredEvent;
 import io.github.md5sha256.realty.api.event.RealtyNotificationEvent;
 import io.github.md5sha256.realty.auth.ActorContexts;
+import io.github.md5sha256.realty.auth.RegionRights;
 import io.github.md5sha256.realty.command.AddCommand;
 import io.github.md5sha256.realty.command.AgentInviteAcceptCommand;
 import io.github.md5sha256.realty.command.AgentInviteCommand;
@@ -389,7 +391,8 @@ public final class Realty extends JavaPlugin {
         this.actorContexts = new ActorContexts(this.treasury, resolveVaultPermission(), this.settings, this.logic);
         boolean firmsSupported = this.treasury != null && BusinessFirmLookup.isSupported(getLogger());
         this.firmLookup = firmsSupported ? new BusinessFirmLookup(getServer()) : FirmLookup.NONE;
-        this.partyResolver = new PartyResolver(getServer(), this.treasury, this.logic, this.firmLookup);
+        this.partyResolver = new PartyResolver(getServer(), this.treasury, this.logic, this.firmLookup,
+                this.holdingAccount);
         this.partyNames = new PartyNames(getServer(), this.treasury, Clock.systemUTC());
         compileLevyCatalog(true);
         if (firmsSupported) {
@@ -435,7 +438,7 @@ public final class Realty extends JavaPlugin {
                 () -> this.settings.get().subregionMinVolume(), safeLocationFinder,
                 this.playerNameService,
                 new TreasuryAccountNameService(this.treasury, this.executorState.dbExec()),
-                this.actorContexts, this.eventDispatch, this.holdingAccount, this.settlement,
+                this.actorContexts, new TitleOwners(this.treasury), this.eventDispatch, this.holdingAccount, this.settlement,
                 worldGuardRegionRemoval,
                 regionContainer,
                 new WorldGuardRegionRename(regionContainer, getLogger()),
@@ -1132,12 +1135,13 @@ public final class Realty extends JavaPlugin {
         String version = getPluginMeta().getVersion();
         var helpCommand = new HelpCommand(messageContainer);
 
+        RegionRights regionRights = new RegionRights(this.actorContexts, this.logic, executorState);
         SubregionWand subregionWand = new SubregionWand(this, this.settings);
         SubregionWandManager subregionWandManager = new SubregionWandManager();
         RedefineReplies redefineReplies = new RedefineReplies(messageContainer, this.eventDispatch);
         SubregionDialog subregionDialog = new SubregionDialog(paperApi, executorState,
                 this.database, subregionWandManager, this.settings, this.realtyTags,
-                messageContainer, this.actorContexts, redefineReplies);
+                messageContainer, this.actorContexts, regionRights, redefineReplies, this.partyNames);
         PluginManager pluginManager = getServer().getPluginManager();
         pluginManager.registerEvents(
                 new SubregionWandListener(this, subregionWand, subregionWandManager,
@@ -1155,14 +1159,16 @@ public final class Realty extends JavaPlugin {
                 getLogger());
         List<CustomCommandBean> commands = List.of(
                 new VersionCommand(version),
-                new AddCommand(getServer(), messageContainer),
-                new AgentInviteCommand(getServer(), paperApi, this.actorContexts, executorState, messageContainer,
+                new AddCommand(getServer(), regionRights, executorState, messageContainer),
+                new AgentInviteCommand(getServer(), paperApi, this.actorContexts, regionRights, executorState, messageContainer,
                         this.eventDispatch, this.partyNames),
                 new AgentInviteAcceptCommand(paperApi, this.actorContexts, executorState, messageContainer,
                         this.eventDispatch),
                 new AgentInviteRejectCommand(paperApi, messageContainer, this.eventDispatch),
-                new AgentInviteWithdrawCommand(getServer(), paperApi, messageContainer, this.eventDispatch, this.partyNames),
-                new AgentRemoveCommand(getServer(), paperApi, messageContainer, this.eventDispatch, this.partyNames),
+                new AgentInviteWithdrawCommand(getServer(), paperApi, regionRights, executorState, messageContainer,
+                        this.eventDispatch, this.partyNames),
+                new AgentRemoveCommand(getServer(), paperApi, regionRights, executorState, messageContainer,
+                        this.eventDispatch, this.partyNames),
                 new AuctionCommandGroup(paperApi,
                         this.actorContexts,
                         executorState,
@@ -1211,6 +1217,7 @@ public final class Realty extends JavaPlugin {
                 new RentableCommand(paperApi, this.actorContexts, executorState, messageContainer),
                 new UnrentCommand(paperApi, messageContainer, this.eventDispatch),
                 new SchematicCommandGroup(this.logic,
+                        regionRights,
                         this.executorState,
                         new TickScheduler.Bukkit(this),
                         this.captureCooldown,
@@ -1225,14 +1232,15 @@ public final class Realty extends JavaPlugin {
                         this.eventDispatch, this.partyNames),
                 new TerminateCommand(paperApi, this.actorContexts, executorState, messageContainer,
                         this.eventDispatch),
-                new TransferCommand(getServer(), paperApi, messageContainer, this.eventDispatch, this.partyNames),
+                new TransferCommand(paperApi, regionRights, this.partyResolver, partySuggestions,
+                        executorState, messageContainer, this.eventDispatch, this.partyNames),
                 new UnsetCommandGroup(paperApi, messageContainer, setRouter),
                 new ModuleCommandGroup(this.moduleManager, executorState, messageContainer),
                 new ReloadCommand(executorState, () -> {
                     performReload();
                     return null;
                 }, messageContainer),
-                new RemoveCommand(getServer(), messageContainer),
+                new RemoveCommand(getServer(), regionRights, executorState, messageContainer),
                 new SignCommand(getServer(), paperApi, this.actorContexts, executorState, messageContainer),
                 new TeleportCommand(getServer(), getLogger(), paperApi, this.settings, messageContainer, safeLocationFinder),
                 new SubregionCommandGroup(subregionWand, subregionWandManager, subregionDialog,

@@ -33,6 +33,7 @@ public final class MessageKeys {
     public static final String PARTY_AMBIGUOUS_NAME = "party.ambiguous-name";
     public static final String PARTY_NOT_FOUND = "party.not-found";
     public static final String PARTY_INVALID_ID = "party.invalid-id";
+    public static final String PARTY_HOLDING_ACCOUNT = "party.holding-account";
     public static final String PARTY_UNKNOWN_ID = "party.unknown-id";
     public static final String PARTY_NOT_ACCEPTED = "party.not-accepted";
     public static final String PARTY_PLAYER_NOT_FOUND = "party.player-not-found";
@@ -74,6 +75,7 @@ public final class MessageKeys {
     public static final String AGENT_INVITE_ACCEPT_SUCCESS = "agent-invite-accept.success";
     public static final String AGENT_INVITE_ACCEPT_NOT_FOUND = "agent-invite-accept.not-found";
     public static final String AGENT_INVITE_ACCEPT_ALREADY_AGENT = "agent-invite-accept.already-agent";
+    public static final String AGENT_INVITE_ACCEPT_IS_TITLEHOLDER = "agent-invite-accept.is-titleholder";
     public static final String AGENT_INVITE_ACCEPT_IS_AUTHORITY = "agent-invite-accept.is-authority";
     public static final String AGENT_INVITE_ACCEPT_ERROR = "agent-invite-accept.error";
 
@@ -135,6 +137,7 @@ public final class MessageKeys {
 
     // cancel-auction
     public static final String CANCEL_AUCTION_NO_AUCTION = "cancel-auction.no-auction";
+    public static final String CANCEL_AUCTION_NO_PERMISSION = "cancel-auction.no-permission";
     public static final String CANCEL_AUCTION_SUCCESS = "cancel-auction.success";
     public static final String CANCEL_AUCTION_ERROR = "cancel-auction.error";
 
@@ -456,6 +459,7 @@ public final class MessageKeys {
     public static final String SET_AUTHORITY_UPDATE_FAILED = "set-authority.update-failed";
 
     // set-titleholder
+    public static final String SET_TITLEHOLDER_NOT_ALLOWED_TO_GIVE = "set-titleholder.not-allowed-to-give";
     public static final String SET_TITLEHOLDER_SUCCESS = "set-titleholder.success";
     public static final String SET_TITLEHOLDER_NO_FREEHOLD_CONTRACT = "set-titleholder.no-freehold-contract";
     public static final String SET_TITLEHOLDER_UPDATE_FAILED = "set-titleholder.update-failed";
@@ -464,6 +468,7 @@ public final class MessageKeys {
     public static final String SET_TITLEHOLDER_SALE_IN_PAYMENT = "set-titleholder.sale-in-payment";
 
     // transfer
+    public static final String TRANSFER_NOT_ALLOWED_TO_GIVE = "transfer.not-allowed-to-give";
     public static final String TRANSFER_SUCCESS = "transfer.success";
     public static final String TRANSFER_NO_FREEHOLD_CONTRACT = "transfer.no-freehold-contract";
     public static final String TRANSFER_UPDATE_FAILED = "transfer.update-failed";
@@ -511,6 +516,7 @@ public final class MessageKeys {
     public static final String SUBREGION_REGION_EXISTS = "subregion.region-exists";
     public static final String SUBREGION_INVALID_NAME = "subregion.invalid-name";
     public static final String SUBREGION_NO_FREEHOLD = "subregion.no-freehold";
+    public static final String SUBREGION_PARENT_TITLE_CHANGED = "subregion.parent-title-changed";
     public static final String SUBREGION_NOT_TITLEHOLDER = "subregion.not-titleholder";
     public static final String SUBREGION_EXCEEDS_BOUNDS = "subregion.exceeds-bounds";
     public static final String SUBREGION_OVERLAPS_SIBLING = "subregion.overlaps-sibling";

@@ -3,6 +3,7 @@ package io.github.md5sha256.realty.party;
 import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.RealtyBackend;
+import io.github.md5sha256.realty.economy.HoldingAccount;
 import io.github.md5sha256.realty.economy.TestAccounts;
 import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.party.PartyResolver.Resolution.Resolved;
@@ -13,6 +14,7 @@ import org.bukkit.OfflinePlayer;
 import org.bukkit.Server;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -42,6 +44,9 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class PartyResolverTest {
 
+    /** The account Realty holds instalments in. */
+    private static final HoldingAccount HOLDING = HoldingAccount.of(Party.account(900, AccountKind.SYSTEM));
+
     @Mock
     private Server server;
 
@@ -70,14 +75,14 @@ class PartyResolverTest {
 
     @BeforeEach
     void setUp() {
-        resolver = new PartyResolver(server, treasury, backend, FirmLookup.NONE);
+        resolver = new PartyResolver(server, treasury, backend, FirmLookup.NONE, HOLDING);
         withBusiness = new PartyResolver(server, treasury, backend, () -> {
             firmReads.incrementAndGet();
             return Optional.of(firmName -> {
                 Integer id = firms.get(firmName);
                 return id != null ? OptionalInt.of(id) : OptionalInt.empty();
             });
-        });
+        }, HOLDING);
     }
 
 
@@ -120,6 +125,31 @@ class PartyResolverTest {
         when(onlinePlayer.getUniqueId()).thenReturn(uuid);
     }
 
+    // --- The account Realty holds instalments in ---
+
+    private void holdingAccountExists() {
+        Account account = org.mockito.Mockito.mock(Account.class);
+        when(account.getAccountType()).thenReturn(AccountType.SYSTEM);
+        org.mockito.Mockito.lenient().when(account.getAccountId()).thenReturn(900);
+        when(treasury.getAccountById(900)).thenReturn(account);
+    }
+
+    @Test
+    void holdingAccount_byId_isRefused() {
+        holdingAccountExists();
+
+        Assertions.assertEquals(refused(MessageKeys.PARTY_HOLDING_ACCOUNT, "#900"), resolve("#900"));
+        Assertions.assertEquals(refused(MessageKeys.PARTY_HOLDING_ACCOUNT, "#900"), resolve("sys:#900"));
+    }
+
+    @Test
+    void holdingAccount_throughAGroup_isRefused() {
+        holdingAccountExists();
+        when(backend.findGroupParty("bankers")).thenReturn(Party.group("bankers", 900, AccountKind.SYSTEM));
+
+        Assertions.assertEquals(refused(MessageKeys.PARTY_HOLDING_ACCOUNT, "bankers"), resolve("grp:bankers"));
+    }
+
     // --- plr: a player ---
 
     @Test
@@ -150,7 +180,7 @@ class PartyResolverTest {
 
     @Test
     void bareName_withoutTreasury_isAPlayer() {
-        PartyResolver noTreasury = new PartyResolver(server, null, backend, FirmLookup.NONE);
+        PartyResolver noTreasury = new PartyResolver(server, null, backend, FirmLookup.NONE, HOLDING);
         UUID uuid = UUID.randomUUID();
         stubOnlinePlayer("Steve", uuid);
 
@@ -160,21 +190,21 @@ class PartyResolverTest {
 
     @Test
     void bareName_withoutTreasury_notAPlayer_isNotFound_asWithTreasury() {
-        PartyResolver noTreasury = new PartyResolver(server, null, backend, FirmLookup.NONE);
+        PartyResolver noTreasury = new PartyResolver(server, null, backend, FirmLookup.NONE, HOLDING);
 
         assertEquals(refused(MessageKeys.PARTY_NOT_FOUND, "Ghost"), resolve(noTreasury, "Ghost", null));
     }
 
     @Test
     void playerPrefix_withoutTreasury_notAPlayer_isPlayerNotFound() {
-        PartyResolver noTreasury = new PartyResolver(server, null, backend, FirmLookup.NONE);
+        PartyResolver noTreasury = new PartyResolver(server, null, backend, FirmLookup.NONE, HOLDING);
 
         assertEquals(playerNotFound("Ghost"), resolve(noTreasury, "plr:Ghost", null));
     }
 
     @Test
     void bareName_withoutTreasury_underAccountsOnly_needsTreasury() {
-        PartyResolver noTreasury = new PartyResolver(server, null, backend, FirmLookup.NONE);
+        PartyResolver noTreasury = new PartyResolver(server, null, backend, FirmLookup.NONE, HOLDING);
 
         assertEquals(refused(MessageKeys.PARTY_REQUIRES_TREASURY, "Steve"),
                 noTreasury.resolve(name("Steve"), PartyType.ACCOUNTS, null));
@@ -183,7 +213,7 @@ class PartyResolverTest {
 
     @Test
     void groupPrefix_withoutTreasury_needsTreasury() {
-        PartyResolver noTreasury = new PartyResolver(server, null, backend, FirmLookup.NONE);
+        PartyResolver noTreasury = new PartyResolver(server, null, backend, FirmLookup.NONE, HOLDING);
 
         assertEquals(refused(MessageKeys.PARTY_REQUIRES_TREASURY, "Builders"),
                 resolve(noTreasury, "grp:Builders", null));
@@ -192,7 +222,7 @@ class PartyResolverTest {
 
     @Test
     void prefixedName_withoutTreasury_needsTreasury() {
-        PartyResolver noTreasury = new PartyResolver(server, null, backend, FirmLookup.NONE);
+        PartyResolver noTreasury = new PartyResolver(server, null, backend, FirmLookup.NONE, HOLDING);
 
         assertEquals(refused(MessageKeys.PARTY_REQUIRES_TREASURY, "GovSecurity"),
                 resolve(noTreasury, "gov:GovSecurity", UUID.randomUUID()));
@@ -200,7 +230,7 @@ class PartyResolverTest {
 
     @Test
     void id_withoutTreasury_needsTreasury() {
-        PartyResolver noTreasury = new PartyResolver(server, null, backend, FirmLookup.NONE);
+        PartyResolver noTreasury = new PartyResolver(server, null, backend, FirmLookup.NONE, HOLDING);
 
         assertEquals(refused(MessageKeys.PARTY_REQUIRES_TREASURY, "#12"), resolve(noTreasury, "#12", null));
     }

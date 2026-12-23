@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.api;
 
+import io.github.md5sha256.realty.database.entity.FreeholdContractEntity;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -69,6 +70,24 @@ public record ActorContext(@Nullable UUID player,
      */
     public boolean mayReassign(@NotNull Party party) {
         return this.bypass || this.reassigns.contains(party);
+    }
+
+    /**
+     * Whether the actor may dispose of the freehold: price it, or hand its title on. An account's
+     * members only manage its land; this takes an authorizer. While the freehold has no titleholder,
+     * any manager of its authority may.
+     */
+    public boolean mayDispose(@NotNull FreeholdContractEntity freehold) {
+        Party titleHolder = freehold.titleHolderParty();
+        return titleHolder != null ? mayReassign(titleHolder) : mayManage(freehold.authority());
+    }
+
+    /**
+     * Whether the actor may spend {@code party}'s money. The bypass plays no part: holding an admin
+     * permission is not consent to use a party's funds.
+     */
+    public boolean maySpend(@NotNull Party party) {
+        return this.reassigns.contains(party);
     }
 
     private static @NotNull Set<Party> withPlayer(@NotNull Set<Party> parties, @Nullable UUID player) {

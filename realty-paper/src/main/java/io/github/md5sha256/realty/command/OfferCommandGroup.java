@@ -170,7 +170,8 @@ public record OfferCommandGroup(
                                 sender.sendMessage(messages.messageFor(MessageKeys.OFFER_NOT_ACCEPTING,
                                         Placeholder.unparsed("region", regionId)));
                         case RealtyBackend.OfferResult.IsOwner ignored ->
-                                sender.sendMessage(messages.messageFor(MessageKeys.OFFER_IS_OWNER));
+                                sender.sendMessage(messages.messageFor(MessageKeys.OFFER_IS_OWNER,
+                                        Placeholder.unparsed("region", regionId)));
                         case RealtyBackend.OfferResult.AlreadyHasOffer ignored ->
                                 sender.sendMessage(messages.messageFor(MessageKeys.OFFER_ALREADY_HAS_OFFER,
                                         Placeholder.unparsed("region", regionId)));

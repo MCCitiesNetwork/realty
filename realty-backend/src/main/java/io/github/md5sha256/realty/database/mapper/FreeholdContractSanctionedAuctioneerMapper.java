@@ -39,4 +39,7 @@ public interface FreeholdContractSanctionedAuctioneerMapper {
 
     int deleteAllByRegion(@NotNull String worldGuardRegionId,
                           @NotNull UUID worldId);
+
+    /** @return the number of rows deleted */
+    int deleteAllByRegionId(int realtyRegionId);
 }

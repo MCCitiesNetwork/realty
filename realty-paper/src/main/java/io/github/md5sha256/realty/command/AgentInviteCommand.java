@@ -1,5 +1,7 @@
 package io.github.md5sha256.realty.command;
 
+import com.sk89q.worldguard.bukkit.WorldGuardPlugin;
+import io.github.md5sha256.realty.api.ActorContext;
 import io.github.md5sha256.realty.api.ExecutorState;
 import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.api.RealtyPaperApi;
@@ -8,6 +10,7 @@ import io.github.md5sha256.realty.api.event.AgentInviteEvent;
 import io.github.md5sha256.realty.api.event.AgentInvitedEvent;
 import io.github.md5sha256.realty.api.event.RealtyNotificationEvent;
 import io.github.md5sha256.realty.auth.ActorContexts;
+import io.github.md5sha256.realty.auth.RegionRights;
 import io.github.md5sha256.realty.command.util.AuthorityParser;
 import io.github.md5sha256.realty.command.util.WorldGuardRegionResolver;
 import io.github.md5sha256.realty.event.RealtyEventDispatch;
@@ -23,6 +26,7 @@ import org.incendo.cloud.Command;
 import org.incendo.cloud.context.CommandContext;
 import org.incendo.cloud.paper.util.sender.Source;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.UUID;
@@ -39,6 +43,7 @@ import java.util.concurrent.CompletableFuture;
 public record AgentInviteCommand(@NotNull Server server,
                                   @NotNull RealtyPaperApi api,
                                   @NotNull ActorContexts actors,
+                                  @NotNull RegionRights rights,
                                   @NotNull ExecutorState executorState,
                                   @NotNull MessageContainer messages,
                                   @NotNull RealtyEventDispatch events,
@@ -70,29 +75,47 @@ public record AgentInviteCommand(@NotNull Server server,
             return;
         }
         String regionId = region.region().getId();
+        RegionRights.Owns owns = RegionRights.Owns.of(region, WorldGuardPlugin.inst().wrapPlayer(player));
+        Player onlineInvitee = server.getPlayer(inviteeId);
+        OfflinePlayer invitee = onlineInvitee != null ? onlineInvitee : server.getOfflinePlayer(inviteeId);
+        CompletableFuture.supplyAsync(() -> {
+            RegionRights.Decision inviter = rights.decide(player, false, region, owns, RegionRights.Tier.DISPOSE);
+            return new Checked(inviter, inviter.may() ? actors.forRegion(invitee, false, region) : null);
+        }, executorState.dbExec()).thenAcceptAsync(checked -> {
+            if (!checked.inviter().may()) {
+                sender.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_NOT_TITLEHOLDER,
+                        Placeholder.unparsed("region", regionId)));
+                return;
+            }
+            invite(player, region, inviteeId, checked.inviter().actor(), checked.invitee());
+        }, executorState.mainThreadExec()).exceptionally(ex -> {
+            Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+            sender.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_ERROR,
+                    Placeholder.unparsed("error", String.valueOf(cause.getMessage()))));
+            return null;
+        });
+    }
+
+    /** @param invitee {@code null} when the inviter was refused */
+    private record Checked(@NotNull RegionRights.Decision inviter, @Nullable ActorContext invitee) {}
+
+    private void invite(@NotNull Player player, @NotNull WorldGuardRegion region, @NotNull UUID inviteeId,
+                        @NotNull ActorContext inviter, @NotNull ActorContext invited) {
+        String regionId = region.region().getId();
         UUID worldId = region.world().getUID();
         String inviteeName = partyNames.display(inviteeId);
-        if (!region.region().getOwners().contains(player.getUniqueId())) {
-            sender.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_NOT_TITLEHOLDER,
-                    Placeholder.unparsed("region", regionId)));
-            return;
-        }
         if (!events.fireSync(new AgentInviteEvent(region, player.getUniqueId(), inviteeId))) {
-            sender.sendMessage(messages.messageFor(MessageKeys.COMMON_ACTION_CANCELLED));
+            player.sendMessage(messages.messageFor(MessageKeys.COMMON_ACTION_CANCELLED));
             return;
         }
         // An offline invitee's permissions, and possibly their groups, are unknown; accepting checks again.
         Player onlineInvitee = server.getPlayer(inviteeId);
         boolean bypassConflict = onlineInvitee != null
                 && onlineInvitee.hasPermission("realty.bypass.conflict-of-interest");
-        OfflinePlayer invitee = onlineInvitee != null ? onlineInvitee : server.getOfflinePlayer(inviteeId);
-        CompletableFuture.supplyAsync(() -> actors.forRegion(invitee, false, region), executorState.dbExec())
-                .thenComposeAsync(inviteeContext -> api.inviteAgent(regionId, worldId, player.getUniqueId(),
-                        inviteeContext, bypassConflict), executorState.mainThreadExec())
-                .thenAccept(result -> {
+        api.inviteAgent(regionId, worldId, inviter, invited, bypassConflict).thenAccept(result -> {
             switch (result) {
                 case RealtyBackend.InviteAgentResult.Success() -> {
-                    sender.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_SUCCESS,
+                    player.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_SUCCESS,
                             Placeholder.unparsed("player", inviteeName),
                             Placeholder.unparsed("region", regionId)));
                     events.fireSync(new RealtyNotificationEvent(List.of(inviteeId),
@@ -103,30 +126,30 @@ public record AgentInviteCommand(@NotNull Server server,
                     events.fireSync(new AgentInvitedEvent(region, player.getUniqueId(), inviteeId));
                 }
                 case RealtyBackend.InviteAgentResult.NoFreeholdContract() ->
-                        sender.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_NO_FREEHOLD,
+                        player.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_NO_FREEHOLD,
                                 Placeholder.unparsed("region", regionId)));
                 case RealtyBackend.InviteAgentResult.IsTitleHolder() ->
-                        sender.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_IS_TITLEHOLDER,
+                        player.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_IS_TITLEHOLDER,
                                 Placeholder.unparsed("player", inviteeName),
                                 Placeholder.unparsed("region", regionId)));
                 case RealtyBackend.InviteAgentResult.IsAuthority() ->
-                        sender.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_IS_AUTHORITY,
+                        player.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_IS_AUTHORITY,
                                 Placeholder.unparsed("player", inviteeName),
                                 Placeholder.unparsed("region", regionId)));
                 case RealtyBackend.InviteAgentResult.AlreadyAgent() ->
-                        sender.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_ALREADY_AGENT,
+                        player.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_ALREADY_AGENT,
                                 Placeholder.unparsed("player", inviteeName),
                                 Placeholder.unparsed("region", regionId)));
                 case RealtyBackend.InviteAgentResult.AlreadyInvited() ->
-                        sender.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_ALREADY_INVITED,
+                        player.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_ALREADY_INVITED,
                                 Placeholder.unparsed("player", inviteeName),
                                 Placeholder.unparsed("region", regionId)));
                 case RealtyBackend.InviteAgentResult.NotTitleHolder() ->
-                        sender.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_NOT_TITLEHOLDER,
+                        player.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_NOT_TITLEHOLDER,
                                 Placeholder.unparsed("region", regionId)));
             }
         }).exceptionally(ex -> {
-            sender.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_ERROR,
+            player.sendMessage(messages.messageFor(MessageKeys.AGENT_INVITE_ERROR,
                     Placeholder.unparsed("error", ex.getMessage())));
             return null;
         });

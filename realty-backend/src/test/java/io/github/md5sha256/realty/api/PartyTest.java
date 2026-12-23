@@ -44,4 +44,23 @@ class PartyTest {
             Assertions.assertEquals(PartyKind.of(kind), Party.account(7, kind).partyKind());
         }
     }
+
+    @Test
+    void aGroupAndItsAccount_shareAWallet() {
+        Party account = Party.account(5, AccountKind.GOVERNMENT);
+        Party group = Party.group("police", 5, AccountKind.GOVERNMENT);
+        Assertions.assertTrue(group.sharesWallet(account));
+        Assertions.assertTrue(account.sharesWallet(group));
+        Assertions.assertTrue(group.sharesWallet(Party.group("fire", 5, AccountKind.GOVERNMENT)));
+        Assertions.assertFalse(account.sharesWallet(Party.account(6, AccountKind.GOVERNMENT)));
+        Assertions.assertFalse(account.sharesWallet(Party.personal(UUID.randomUUID())));
+    }
+
+    @Test
+    void aPlayer_sharesAWalletWithNobodyElse() {
+        Party player = Party.personal(UUID.randomUUID());
+        Assertions.assertTrue(player.sharesWallet(player));
+        Assertions.assertFalse(player.sharesWallet(Party.personal(UUID.randomUUID())));
+        Assertions.assertFalse(player.sharesWallet(Party.account(5, AccountKind.BUSINESS)));
+    }
 }

@@ -2,7 +2,9 @@ package io.github.md5sha256.realty.command;
 
 import com.sk89q.worldguard.bukkit.WorldGuardPlugin;
 import com.sk89q.worldguard.protection.regions.ProtectedRegion;
+import io.github.md5sha256.realty.api.ExecutorState;
 import io.github.md5sha256.realty.api.WorldGuardRegion;
+import io.github.md5sha256.realty.auth.RegionRights;
 import io.github.md5sha256.realty.command.util.RegionOrFlagParser;
 import io.github.md5sha256.realty.command.util.WorldGuardRegionResolver;
 import io.github.md5sha256.realty.localisation.MessageContainer;
@@ -33,7 +35,8 @@ import java.util.function.Function;
  * <p>Base permission: {@code realty.command.remove}.
  * Acting on another player's region additionally requires {@code realty.command.remove.others}.</p>
  */
-public record RemoveCommand(@NotNull Server server, @NotNull MessageContainer messages) implements CustomCommandBean.Single {
+public record RemoveCommand(@NotNull Server server, @NotNull RegionRights rights, @NotNull ExecutorState executorState,
+                         @NotNull MessageContainer messages) implements CustomCommandBean.Single {
 
     @Override
     public @NotNull Command<? extends Source> command(@NotNull Command.Builder<Source> builder) {
@@ -72,14 +75,27 @@ public record RemoveCommand(@NotNull Server server, @NotNull MessageContainer me
             sender.sendMessage(messages.messageFor(MessageKeys.ERROR_NO_REGION));
             return;
         }
-        String regionId = region.region().getId();
-
-        if (sender instanceof Player player
-                && !AddCommand.mayEditMembers(region.region(), WorldGuardPlugin.inst().wrapPlayer(player),
-                        sender.hasPermission("realty.command.remove.others"))) {
-            sender.sendMessage(messages.messageFor(MessageKeys.REMOVE_NO_PERMISSION));
+        if (!(sender instanceof Player player) || sender.hasPermission("realty.command.remove.others")) {
+            remove(sender, region, playerOrGroup, isGroup);
             return;
         }
+        RegionRights.Owns owns = RegionRights.Owns.of(region, WorldGuardPlugin.inst().wrapPlayer(player));
+        rights.may(player, region, owns, RegionRights.Tier.MANAGE).thenAcceptAsync(may -> {
+            if (!may) {
+                sender.sendMessage(messages.messageFor(MessageKeys.REMOVE_NO_PERMISSION));
+                return;
+            }
+            remove(sender, region, playerOrGroup, isGroup);
+        }, executorState.mainThreadExec()).exceptionally(ex -> {
+            Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+            sender.sendMessage(messages.messageFor(MessageKeys.COMMON_ERROR,
+                    Placeholder.unparsed("error", String.valueOf(cause.getMessage()))));
+            return null;
+        });
+    }
+
+    private void remove(@NotNull CommandSender sender, @NotNull WorldGuardRegion region,
+                     @NotNull String playerOrGroup, boolean isGroup) {
         ProtectedRegion protectedRegion = region.region();
         if (isGroup) {
             protectedRegion.getMembers().removeGroup(playerOrGroup);
@@ -89,7 +105,7 @@ public record RemoveCommand(@NotNull Server server, @NotNull MessageContainer me
         }
         sender.sendMessage(messages.messageFor(MessageKeys.REMOVE_SUCCESS,
                 Placeholder.unparsed("target", playerOrGroup),
-                Placeholder.unparsed("region", regionId)));
+                Placeholder.unparsed("region", protectedRegion.getId())));
     }
 
 }

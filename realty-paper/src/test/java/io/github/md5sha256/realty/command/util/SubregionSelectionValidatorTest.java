@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 class SubregionSelectionValidatorTest {
 
@@ -54,6 +55,15 @@ class SubregionSelectionValidatorTest {
 
     private static final List<BlockVector2> TRIANGLE =
             List.of(BlockVector2.at(0, 0), BlockVector2.at(10, 0), BlockVector2.at(5, 12));
+
+    @Test
+    void candidateParents_areTheRegionsThatContainTheSelection_whoeverOwnsThem() {
+        Assertions.assertEquals(Set.of(parent, childA),
+                Set.copyOf(SubregionSelectionValidator.candidateParents(selection(12, 15), manager)));
+        Assertions.assertEquals(List.of(parent),
+                SubregionSelectionValidator.candidateParents(selection(15, 30), manager));
+        Assertions.assertEquals(List.of(), SubregionSelectionValidator.candidateParents(selection(95, 120), manager));
+    }
 
     @Test
     void toProtectedRegionBuildsOnlyCuboidsAndPolygons() {

@@ -107,6 +107,16 @@ public final class HoldingAccount {
     }
 
     /**
+     * Whether {@code party} pays from and is paid into the holding account, as a group mapped to it
+     * does. Such a party may hold no role: its money would be mixed with instalments held for others.
+     * Vault's escrow player is a player like any other, so is not refused.
+     */
+    public boolean isPaidInto(@NotNull Party party) {
+        return party().filter(held -> !(held instanceof Party.Personal)).filter(held -> held.sharesWallet(party))
+                .isPresent();
+    }
+
+    /**
      * Whether the holding account can be used now. With Treasury this asks Treasury whether the
      * account still exists, is not archived, is still a SYSTEM account and needs no authorization;
      * the answer is reused for a few seconds, so hot paths ask Treasury at most that often.
