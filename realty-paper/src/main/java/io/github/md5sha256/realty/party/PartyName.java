@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.party;
 
+import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.util.Digits;
 import org.jetbrains.annotations.NotNull;
@@ -107,6 +108,26 @@ public sealed interface PartyName extends ParsedPartyName
 
     /** What a sender types for this name, which {@link #parse} reads back as it: {@code bus:"Acme Inc."}. */
     @NotNull String typed();
+
+    /**
+     * Whether this names {@code party}, for a command that already knows which parties it can act on.
+     *
+     * @param shown the party's own name, which a name must equal, see {@link #same}
+     */
+    default boolean fits(@NotNull Party party, @NotNull String shown) {
+        PartyType type = switch (party) {
+            case Party.Personal _ -> PartyType.PLAYER;
+            case Party.Account account -> PartyType.of(account.kind());
+            case Party.Group _ -> PartyType.GROUP;
+        };
+        return switch (this) {
+            case Bare bare -> same(bare.name(), shown);
+            case Typed typed -> typed.type() == type && same(typed.name(), shown);
+            case Id id -> party instanceof Party.Account account && account.accountId() == id.accountId();
+            case TypedId id -> id.type() == type && party instanceof Party.Account account
+                    && account.accountId() == id.accountId();
+        };
+    }
 
     /** Parses what a sender typed. Does no I/O. */
     static @NotNull ParsedPartyName parse(@NotNull String typed) {

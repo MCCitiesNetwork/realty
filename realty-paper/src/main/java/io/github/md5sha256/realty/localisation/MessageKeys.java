@@ -31,6 +31,7 @@ public final class MessageKeys {
     public static final String PARTY_EMPTY_NAME = "party.empty-name";
     public static final String PARTY_PERSONAL_ACCOUNT_ID = "party.personal-account-id";
     public static final String PARTY_AMBIGUOUS_NAME = "party.ambiguous-name";
+    public static final String PARTY_OFFERER_NEEDS_PREFIX = "party.offerer-needs-prefix";
     public static final String PARTY_NOT_FOUND = "party.not-found";
     public static final String PARTY_INVALID_ID = "party.invalid-id";
     public static final String SYNC_STARTED = "sync.started";
@@ -53,6 +54,7 @@ public final class MessageKeys {
     public static final String GROUP_UNMAPPED = "group.unmapped";
     public static final String GROUP_NOT_MAPPED = "group.not-mapped";
     public static final String GROUP_STILL_IN_USE = "group.still-in-use";
+    public static final String GROUP_MONEY_MOVING = "group.money-moving";
     public static final String GROUP_LIST_ENTRY = "group.list-entry";
     public static final String GROUP_LIST_EMPTY = "group.list-empty";
 
@@ -149,6 +151,11 @@ public final class MessageKeys {
     public static final String BUY_PAYMENT_FAILED = "buy.payment-failed";
     public static final String BUY_SUCCESS = "buy.success";
     public static final String BUY_TRANSFER_FAILED = "buy.transfer-failed";
+
+    // buy-as
+    public static final String BUY_AS_NOT_ALLOWED = "buy-as.not-allowed";
+    public static final String BUY_AS_NOT_ANOTHER_PLAYER = "buy-as.not-another-player";
+    public static final String BUY_AS_HINT = "buy-as.hint";
 
     // cancel-auction
     public static final String CANCEL_AUCTION_NO_AUCTION = "cancel-auction.no-auction";
@@ -294,12 +301,14 @@ public final class MessageKeys {
     public static final String OFFERS_INBOUND_NO_OFFERS = "offers-inbound.no-offers";
     public static final String OFFERS_INBOUND_HEADER = "offers-inbound.header";
     public static final String OFFERS_INBOUND_ENTRY = "offers-inbound.entry";
+    public static final String OFFERS_INBOUND_ENTRY_HELD_BY = "offers-inbound.entry-held-by";
     public static final String OFFERS_INBOUND_ERROR = "offers-inbound.error";
 
     // offers-list
     public static final String OFFERS_LIST_NO_OFFERS = "offers-list.no-offers";
     public static final String OFFERS_LIST_HEADER = "offers-list.header";
     public static final String OFFERS_LIST_ENTRY = "offers-list.entry";
+    public static final String OFFERS_LIST_ENTRY_AS = "offers-list.entry-as";
     public static final String OFFERS_LIST_ERROR = "offers-list.error";
 
     // pay-bid

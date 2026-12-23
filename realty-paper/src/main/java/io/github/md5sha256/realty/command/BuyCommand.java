@@ -8,7 +8,7 @@ import io.github.md5sha256.realty.api.RealtyPaperApi;
 import io.github.md5sha256.realty.api.WorldGuardRegion;
 import io.github.md5sha256.realty.api.event.RegionBoughtEvent;
 import io.github.md5sha256.realty.api.event.RegionBuyEvent;
-import io.github.md5sha256.realty.auth.ActorContexts;
+import io.github.md5sha256.realty.command.util.BuyingParty;
 import io.github.md5sha256.realty.command.util.FeePreview;
 import io.github.md5sha256.realty.command.util.FeeQuoteFormatter;
 import io.github.md5sha256.realty.command.util.RegionOrFlagParser;
@@ -28,12 +28,11 @@ import org.incendo.cloud.parser.standard.DoubleParser;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.function.Function;
 
 /**
- * Handles {@code /realty buy [region] [--confirm]}.
+ * Handles {@code /realty buy [region] [--as <party>] [--confirm <total>]}.
  *
  * <p>Performs a fixed-price purchase at the listed price without requiring
  * approval from the current title holder. When the sale carries fees, the buyer is first shown
@@ -45,7 +44,7 @@ import java.util.function.Function;
  */
 public record BuyCommand(
         @NotNull RealtyPaperApi api,
-        @NotNull ActorContexts actors,
+        @NotNull BuyingParty buying,
         @NotNull ExecutorState executorState,
         @NotNull MessageContainer messages,
         @NotNull RealtyEventDispatch events,
@@ -58,6 +57,7 @@ public record BuyCommand(
                 .literal("buy")
                 .permission("realty.command.buy")
                 .optional("region", RegionOrFlagParser.of(WorldGuardRegionResolver.worldGuardRegionResolver(WorldGuardRegionResolver.Operation.BUY)))
+                .flag(buying.flag())
                 .flag(CONFIRM_FLAG)
                 .handler(this::execute)
                 .build();
@@ -68,9 +68,14 @@ public record BuyCommand(
             .withComponent(DoubleParser.doubleParser(0, Double.MAX_VALUE))
             .build();
 
-    /** The command the confirmation link runs: this buy again, confirmed at {@code total}. */
-    static @NotNull String confirmCommand(@NotNull String regionId, double total) {
-        return "/realty buy " + regionId + " --confirm " + Money.format(total);
+    /**
+     * The command the confirmation link runs: this buy again, confirmed at {@code total}. It repeats
+     * {@code --as}, so that confirming cannot change who pays.
+     *
+     * @param as the name to type for the buying party, or {@code null} when the player buys for themself
+     */
+    static @NotNull String confirmCommand(@NotNull String regionId, @Nullable String as, double total) {
+        return "/realty buy " + regionId + (as == null ? "" : " --as " + as) + " --confirm " + Money.format(total);
     }
 
     /** What a buy does once the fees are looked up. */
@@ -96,9 +101,10 @@ public record BuyCommand(
 
     /** The post-event for a completed buy, carrying the fees the sale paid. */
     static @NotNull RegionBoughtEvent boughtEvent(@NotNull WorldGuardRegion region,
-                                                  @NotNull java.util.UUID buyerId,
+                                                  @NotNull Party buyer,
+                                                  @NotNull UUID placedBy,
                                                   @NotNull RealtyPaperApi.BuyResult.Success success) {
-        return new RegionBoughtEvent(region, Party.personal(buyerId), buyerId, success.previousTitleHolder(),
+        return new RegionBoughtEvent(region, buyer, placedBy, success.previousTitleHolder(),
                 success.price(), success.fees());
     }
 
@@ -107,26 +113,29 @@ public record BuyCommand(
             ctx.sender().source().sendMessage(messages.messageFor(MessageKeys.COMMON_PLAYERS_ONLY));
             return;
         }
-        WorldGuardRegion region = ctx.<Optional<WorldGuardRegion>>optional("region")
-                .flatMap(Function.identity())
-                .orElseGet(() -> WorldGuardRegionResolver.resolveAtLocation(sender.getLocation()));
+        WorldGuardRegion region = RegionOrFlagParser.regionOrHere(ctx, sender);
         if (region == null) {
             sender.sendMessage(messages.messageFor(MessageKeys.ERROR_NO_REGION));
             return;
         }
         Double confirmedTotal = ctx.flags().getValue(CONFIRM_FLAG, null);
+        buying.resolve(sender, BuyingParty.typed(ctx), region, buyer -> showOrBuy(sender, region, buyer, confirmedTotal));
+    }
+
+    private void showOrBuy(@NotNull Player sender, @NotNull WorldGuardRegion region, @NotNull BuyingParty.Chosen buyer,
+                           @Nullable Double confirmedTotal) {
         // A sale with fees is shown first and bought only once confirmed at the total shown; one
         // without goes through. A confirmed buy is looked at again, in case the fees changed.
         String regionId = region.region().getId();
         api.getFreeholdContract(regionId, region.world().getUID())
                 .thenCompose(freehold -> freehold == null || freehold.price() == null
                         ? CompletableFuture.<FeePreview>completedFuture(null)
-                        : FeePreview.of(api, region, sender.getUniqueId(), freehold.price()))
+                        : FeePreview.of(api, region, buyer.party(), freehold.price()))
                 .thenAcceptAsync(preview -> {
                     // No asking price: the buy itself says why it cannot go ahead.
                     Step step = preview == null ? Step.BUY : step(confirmedTotal, preview);
                     if (step == Step.BUY) {
-                        buy(sender, region);
+                        buy(sender, region, buyer);
                         return;
                     }
                     Component breakdown = messages.messageFor(MessageKeys.FEES_BREAKDOWN_HEADER_BUY,
@@ -137,7 +146,7 @@ public record BuyCommand(
                                     partyNames::display))
                             .appendNewline()
                             .append(messages.commandLink(MessageKeys.BUY_CONFIRM_FEES,
-                                    confirmCommand(regionId, preview.quote().buyerTotal())));
+                                    confirmCommand(regionId, buyer.typed(), preview.quote().buyerTotal())));
                     sender.sendMessage(step == Step.SHOW_CHANGED
                             ? messages.messageFor(MessageKeys.BUY_TOTAL_CHANGED).appendNewline().append(breakdown)
                             : breakdown);
@@ -150,25 +159,24 @@ public record BuyCommand(
                 });
     }
 
-    private void buy(@NotNull Player sender, @NotNull WorldGuardRegion region) {
+    private void buy(@NotNull Player sender, @NotNull WorldGuardRegion region, @NotNull BuyingParty.Chosen buyer) {
         // Cancellable pre-event (main thread); a veto stops the action before the API is called.
-        if (!events.fireSync(new RegionBuyEvent(region, sender.getUniqueId()))) {
+        if (!events.fireSync(new RegionBuyEvent(region, buyer.party(), sender.getUniqueId()))) {
             sender.sendMessage(messages.messageFor(MessageKeys.COMMON_ACTION_CANCELLED));
             return;
         }
         boolean bypassConflict = sender.hasPermission("realty.bypass.conflict-of-interest");
-        // The context names the authority when the buyer acts for it: the authority may not buy its own land.
-        CompletableFuture.supplyAsync(() -> actors.forRegion(sender, false, region), executorState.dbExec())
-                .thenComposeAsync(buyer -> api.buy(region, buyer, bypassConflict), executorState.mainThreadExec())
-                .thenAccept(result -> {
+        api.buy(region, buyer.actor(), buyer.party(), bypassConflict).thenAccept(result -> {
             switch (result) {
                 case RealtyPaperApi.BuyResult.Success success -> {
                     sender.sendMessage(messages.messageFor(MessageKeys.BUY_SUCCESS,
                             Placeholder.unparsed("price", CurrencyFormatter.format(success.price())),
                             Placeholder.unparsed("region", success.regionId())));
                     // Post-event; fireSync hops to the main thread. RegionNotificationListener notifies the seller.
-                    events.fireSync(boughtEvent(region, sender.getUniqueId(), success));
+                    events.fireSync(boughtEvent(region, buyer.party(), sender.getUniqueId(), success));
                 }
+                case RealtyPaperApi.BuyResult.NotAuthorizedToSpend refused ->
+                        sender.sendMessage(buying.notAllowed(refused.party()));
                 case RealtyPaperApi.BuyResult.NoFreeholdContract noContract ->
                         sender.sendMessage(messages.messageFor(MessageKeys.BUY_NO_FREEHOLD_CONTRACT,
                                 Placeholder.unparsed("region", noContract.regionId())));

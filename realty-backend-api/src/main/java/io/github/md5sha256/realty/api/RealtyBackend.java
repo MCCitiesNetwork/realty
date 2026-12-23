@@ -195,6 +195,8 @@ public interface RealtyBackend {
     // --- Bid ---
 
     sealed interface BidResult {
+        /** The actor is not an authorizer of the party named. Nothing was written. */
+        record NotAuthorizedToSpend() implements BidResult {}
         record Success(@Nullable Placed previousBidder) implements BidResult {}
         record NoAuction() implements BidResult {}
         record IsOwner() implements BidResult {}
@@ -211,14 +213,26 @@ public interface RealtyBackend {
      * Places a bid. A bidder who may not deal with the freehold's authority (see {@link #executeBuy}),
      * its titleholder and its auctioneer are refused with {@link BidResult.IsOwner}.
      *
-     * @param bidder         the bidding player and the parties they act for
-     * @param bypassConflict whether the bidder holds {@code realty.bypass.conflict-of-interest}
+     * @param ctx            the player bidding; its admin bypass plays no part
+     * @param bidder         whose money is bid, which the player must be allowed to spend
+     * @param bypassConflict whether the player holds {@code realty.bypass.conflict-of-interest}
      */
     @NotNull BidResult performBid(@NotNull String worldGuardRegionId,
                                   @NotNull UUID worldId,
-                                  @NotNull ActorContext bidder,
+                                  @NotNull ActorContext ctx,
+                                  @NotNull Party bidder,
                                   double bidAmount,
                                   boolean bypassConflict);
+
+    /** {@link #performBid(String, UUID, ActorContext, Party, double, boolean)} as the player themself. */
+    default @NotNull BidResult performBid(@NotNull String worldGuardRegionId,
+                                          @NotNull UUID worldId,
+                                          @NotNull ActorContext bidder,
+                                          double bidAmount,
+                                          boolean bypassConflict) {
+        return performBid(worldGuardRegionId, worldId, bidder, Party.personal(bidder.requirePlayer()), bidAmount,
+                bypassConflict);
+    }
 
     // --- Set Price ---
 
@@ -528,6 +542,8 @@ public interface RealtyBackend {
     // --- Buy (fixed-price) ---
 
     sealed interface BuyResult {
+        /** The actor is not an authorizer of the party named. Nothing was written. */
+        record NotAuthorizedToSpend() implements BuyResult {}
         /**
          * @param undo what {@link #rollbackBuy} needs to put the region back as it was
          * @param fees the fees on the sale, worked out under the reservation; nothing is saved
@@ -573,13 +589,23 @@ public interface RealtyBackend {
      * authority is refused too, unless {@code bypassConflict} is set. Bids, offers and agent
      * invites follow the same rule.</p>
      *
-     * @param buyer          the buying player and the parties they act for; its admin bypass plays no part
-     * @param bypassConflict whether the buyer holds {@code realty.bypass.conflict-of-interest}
+     * @param ctx            the player buying; its admin bypass plays no part
+     * @param buyer          who pays and receives the title, whose money the player must be allowed to spend
+     * @param bypassConflict whether the player holds {@code realty.bypass.conflict-of-interest}
      */
     @NotNull BuyResult executeBuy(@NotNull String worldGuardRegionId,
                                   @NotNull UUID worldId,
-                                  @NotNull ActorContext buyer,
+                                  @NotNull ActorContext ctx,
+                                  @NotNull Party buyer,
                                   boolean bypassConflict);
+
+    /** {@link #executeBuy(String, UUID, ActorContext, Party, boolean)} as the player themself. */
+    default @NotNull BuyResult executeBuy(@NotNull String worldGuardRegionId,
+                                          @NotNull UUID worldId,
+                                          @NotNull ActorContext buyer,
+                                          boolean bypassConflict) {
+        return executeBuy(worldGuardRegionId, worldId, buyer, Party.personal(buyer.requirePlayer()), bypassConflict);
+    }
 
     /**
      * Undoes a reservation made by {@link #executeBuy} that was not paid for. The region
@@ -1085,6 +1111,8 @@ public interface RealtyBackend {
         record Created(@NotNull Party.Group group) implements MapGroupResult {}
         record Changed(@NotNull Party.Group previous, @NotNull Party.Group current) implements MapGroupResult {}
         record NoChange(@NotNull Party.Group group) implements MapGroupResult {}
+        /** Money is on its way to or from the group: see {@link #mapGroup(String, Party.Account, boolean)}. */
+        record MoneyMoving(@NotNull Party.Group group, int count) implements MapGroupResult {}
     }
 
     /**
@@ -1092,8 +1120,19 @@ public interface RealtyBackend {
      * has one is changed in place: its party id stays, so every contract that names the group
      * keeps naming it and pays or is paid through the new account from now on. The name is
      * stored in lower case.
+     *
+     * <p>Refused while money is on its way: while the group is paying for a bid or an offer, or is
+     * owed a refund or a line of a sale. The rest would go to or come from the new account, and a
+     * refund would reach an account that never paid.</p>
+     *
+     * @param accountClosed whether the group's present account can no longer pay or be paid. Such
+     *                      money is stuck until the group has another account, so it does not refuse
      */
-    @NotNull MapGroupResult mapGroup(@NotNull String groupName, @NotNull Party.Account account);
+    @NotNull MapGroupResult mapGroup(@NotNull String groupName, @NotNull Party.Account account, boolean accountClosed);
+
+    default @NotNull MapGroupResult mapGroup(@NotNull String groupName, @NotNull Party.Account account) {
+        return mapGroup(groupName, account, false);
+    }
 
     sealed interface UnmapGroupResult {
         record Success(@NotNull Party.Group group) implements UnmapGroupResult {}
@@ -1212,19 +1251,61 @@ public interface RealtyBackend {
 
     // --- Offers ---
 
-    @NotNull List<OutboundOfferView> listOutboundOffers(@NotNull UUID offererId);
+    /** The open offers made by any of {@code offerers}, newest first. */
+    @NotNull List<OutboundOfferView> listOutboundOffers(@NotNull Set<Party> offerers);
 
-    @NotNull List<InboundOfferView> listInboundOffers(@NotNull UUID titleHolderId);
+    default @NotNull List<OutboundOfferView> listOutboundOffers(@NotNull UUID offererId) {
+        return listOutboundOffers(Set.of(Party.personal(offererId)));
+    }
+
+    /** The open offers on the regions held by any of {@code titleHolders}, newest first. */
+    @NotNull List<InboundOfferView> listInboundOffers(@NotNull Set<Party> titleHolders);
+
+    default @NotNull List<InboundOfferView> listInboundOffers(@NotNull UUID titleHolderId) {
+        return listInboundOffers(Set.of(Party.personal(titleHolderId)));
+    }
+
+    /**
+     * Who has an open offer on the region, for someone who may answer one. Offers are private, so
+     * the list is empty for anyone else.
+     */
+    @NotNull List<Placed> listOfferers(@NotNull String worldGuardRegionId, @NotNull UUID worldId,
+                                       @NotNull ActorContext ctx);
+
+    /**
+     * Who is buying the region.
+     *
+     * @param bidPayer        whose won bid is being paid, or {@code null}
+     * @param offerPayer      whose accepted offer is being paid, or {@code null}
+     * @param pendingOfferers whose offers are not yet answered
+     */
+    record Buyers(@Nullable Party bidPayer, @Nullable Party offerPayer, @NotNull List<Party> pendingOfferers) {
+    }
+
+    /** Tells anyone who asks: show a sender only the parties they act for. */
+    @NotNull Buyers findBuyers(@NotNull String worldGuardRegionId, @NotNull UUID worldId);
 
     sealed interface WithdrawOfferResult {
+        /** The actor is not an authorizer of the party named. Nothing was written. */
+        record NotAuthorizedToSpend() implements WithdrawOfferResult {}
         record Success(@Nullable Party titleHolder) implements WithdrawOfferResult {}
         record NoOffer() implements WithdrawOfferResult {}
         record OfferAccepted() implements WithdrawOfferResult {}
     }
 
+    /** Takes back the offer made by {@code offerer}, whose money the actor must be allowed to spend. */
     @NotNull WithdrawOfferResult withdrawOffer(@NotNull String worldGuardRegionId,
                                                @NotNull UUID worldId,
-                                               @NotNull UUID offererId);
+                                               @NotNull ActorContext ctx,
+                                               @NotNull Party offerer);
+
+    /** {@link #withdrawOffer(String, UUID, ActorContext, Party)} for a player's own offer. */
+    default @NotNull WithdrawOfferResult withdrawOffer(@NotNull String worldGuardRegionId,
+                                                       @NotNull UUID worldId,
+                                                       @NotNull UUID offererId) {
+        return withdrawOffer(worldGuardRegionId, worldId, ActorContext.player(offererId, false),
+                Party.personal(offererId));
+    }
 
     sealed interface RejectOfferResult {
         record Success(@NotNull Placed offerer) implements RejectOfferResult {}
@@ -1258,6 +1339,8 @@ public interface RealtyBackend {
                                                    @NotNull ActorContext ctx);
 
     sealed interface OfferResult {
+        /** The actor is not an authorizer of the party named. Nothing was written. */
+        record NotAuthorizedToSpend() implements OfferResult {}
         record Success(@Nullable Party titleHolder) implements OfferResult {}
         record NoFreeholdContract() implements OfferResult {}
         record NotAcceptingOffers() implements OfferResult {}
@@ -1273,14 +1356,26 @@ public interface RealtyBackend {
      * Places an offer. An offerer who may not deal with the freehold's authority (see
      * {@link #executeBuy}) and its titleholder are refused with {@link OfferResult.IsOwner}.
      *
-     * @param offerer        the offering player and the parties they act for
-     * @param bypassConflict whether the offerer holds {@code realty.bypass.conflict-of-interest}
+     * @param ctx            the player making the offer; its admin bypass plays no part
+     * @param offerer        whose money is offered, which the player must be allowed to spend
+     * @param bypassConflict whether the player holds {@code realty.bypass.conflict-of-interest}
      */
     @NotNull OfferResult placeOffer(@NotNull String worldGuardRegionId,
                                     @NotNull UUID worldId,
-                                    @NotNull ActorContext offerer,
+                                    @NotNull ActorContext ctx,
+                                    @NotNull Party offerer,
                                     double price,
                                     boolean bypassConflict);
+
+    /** {@link #placeOffer(String, UUID, ActorContext, Party, double, boolean)} as the player themself. */
+    default @NotNull OfferResult placeOffer(@NotNull String worldGuardRegionId,
+                                            @NotNull UUID worldId,
+                                            @NotNull ActorContext offerer,
+                                            double price,
+                                            boolean bypassConflict) {
+        return placeOffer(worldGuardRegionId, worldId, offerer, Party.personal(offerer.requirePlayer()), price,
+                bypassConflict);
+    }
 
     sealed interface ToggleOffersResult {
         record Success(boolean acceptingOffers) implements ToggleOffersResult {}
@@ -1361,6 +1456,8 @@ public interface RealtyBackend {
      * Amounts are rounded to cents, half up, and compared in whole cents.
      */
     sealed interface PayOfferResult {
+        /** The actor is not an authorizer of the party named. Nothing was written. */
+        record NotAuthorizedToSpend() implements PayOfferResult {}
         record Success(double newTotal, double remaining,
                        @NotNull Party authority, @Nullable Party titleHolder,
                        boolean oldRules) implements PayOfferResult {}
@@ -1379,10 +1476,24 @@ public interface RealtyBackend {
         record InvalidAmount() implements PayOfferResult {}
     }
 
+    /**
+     * Counts an instalment towards {@code offerer}'s accepted offer. Any player allowed to spend
+     * the offerer's money may pay, not only the one who made the offer.
+     */
     @NotNull PayOfferResult payOffer(@NotNull String worldGuardRegionId,
                                      @NotNull UUID worldId,
-                                     @NotNull UUID offererId,
+                                     @NotNull ActorContext ctx,
+                                     @NotNull Party offerer,
                                      double amount);
+
+    /** {@link #payOffer(String, UUID, ActorContext, Party, double)} for a player's own offer. */
+    default @NotNull PayOfferResult payOffer(@NotNull String worldGuardRegionId,
+                                             @NotNull UUID worldId,
+                                             @NotNull UUID offererId,
+                                             double amount) {
+        return payOffer(worldGuardRegionId, worldId, ActorContext.player(offererId, false),
+                Party.personal(offererId), amount);
+    }
 
     /**
      * Confirms an instalment {@link #payOffer} counted as pending, once its money has moved into
@@ -1425,6 +1536,8 @@ public interface RealtyBackend {
      * Amounts are rounded to cents, half up, and compared in whole cents.
      */
     sealed interface PayBidResult {
+        /** The actor is not an authorizer of the party named. Nothing was written. */
+        record NotAuthorizedToSpend() implements PayBidResult {}
         record Success(double newTotal, double remaining,
                        @NotNull Party authority, @Nullable Party titleHolder,
                        boolean oldRules) implements PayBidResult {}
@@ -1443,10 +1556,21 @@ public interface RealtyBackend {
         record InvalidAmount() implements PayBidResult {}
     }
 
+    /** As {@link #payOffer(String, UUID, ActorContext, Party, double)}, for a won auction. */
     @NotNull PayBidResult payBid(@NotNull String worldGuardRegionId,
                                  @NotNull UUID worldId,
-                                 @NotNull UUID bidderId,
+                                 @NotNull ActorContext ctx,
+                                 @NotNull Party bidder,
                                  double amount);
+
+    /** {@link #payBid(String, UUID, ActorContext, Party, double)} for a player's own bid. */
+    default @NotNull PayBidResult payBid(@NotNull String worldGuardRegionId,
+                                         @NotNull UUID worldId,
+                                         @NotNull UUID bidderId,
+                                         double amount) {
+        return payBid(worldGuardRegionId, worldId, ActorContext.player(bidderId, false), Party.personal(bidderId),
+                amount);
+    }
 
     /** As {@link #confirmPayOffer}, for an auction payment. */
     boolean confirmPayBid(@NotNull String worldGuardRegionId, @NotNull UUID worldId, @NotNull Party bidder,

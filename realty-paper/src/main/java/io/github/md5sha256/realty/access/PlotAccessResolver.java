@@ -102,9 +102,9 @@ public final class PlotAccessResolver {
                     ? this.staff.forAccount(entry.accountId()) : new FirmStaff.Result.NoFirm();
             String shown = firm instanceof FirmStaff.Result.Staff staffed ? staffed.name()
                     : this.accountNames.apply(entry.accountId());
-            if (PartyName.same(entry.roleName(), name.role()) && names(name.name(), entry, shown)) {
-                found.add(new AccessTarget.Entry(new Party.Account(entry.accountId(), entry.accountKind()),
-                        entry.roleName(), shown));
+            Party.Account account = new Party.Account(entry.accountId(), entry.accountKind());
+            if (PartyName.same(entry.roleName(), name.role()) && name.name().fits(account, shown)) {
+                found.add(new AccessTarget.Entry(account, entry.roleName(), shown));
             }
         }
         Optional<String> playerName = playerName(name);
@@ -139,17 +139,6 @@ public final class PlotAccessResolver {
             case AccessTarget.Entry entry -> new PlotAccessName(new PartyName.TypedId(
                     PartyType.of(entry.account().kind()), entry.account().accountId()), entry.role()).typed();
             case AccessTarget.Refused refused -> refused.refusal().name();
-        };
-    }
-
-    /** @param shown the entry's firm or account name */
-    private static boolean names(@NotNull PartyName name, @NotNull PlotAccessEntity entry, @NotNull String shown) {
-        PartyType type = PartyType.of(entry.accountKind());
-        return switch (name) {
-            case PartyName.Id id -> id.accountId() == entry.accountId();
-            case PartyName.TypedId id -> id.accountId() == entry.accountId() && id.type() == type;
-            case PartyName.Typed typed -> typed.type() == type && PartyName.same(typed.name(), shown);
-            case PartyName.Bare bare -> PartyName.same(bare.name(), shown);
         };
     }
 

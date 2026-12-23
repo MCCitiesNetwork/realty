@@ -2,6 +2,7 @@ package io.github.md5sha256.realty.command;
 
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldguard.protection.regions.ProtectedCuboidRegion;
+import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.FeeLine;
 import io.github.md5sha256.realty.api.FeeQuote;
 import io.github.md5sha256.realty.api.FeeSide;
@@ -31,7 +32,7 @@ class BuyCommandTest {
                 List.of(new FeeLine("agent", Party.personal(UUID.randomUUID()), FeeSide.SELLER, 3, 30)),
                 1000, 970);
 
-        RegionBoughtEvent event = BuyCommand.boughtEvent(region, buyer,
+        RegionBoughtEvent event = BuyCommand.boughtEvent(region, Party.personal(buyer), buyer,
                 new RealtyPaperApi.BuyResult.Success(1000, "plot", Party.personal(seller), quote));
 
         Assertions.assertEquals(quote, event.getFees());
@@ -41,9 +42,30 @@ class BuyCommandTest {
 
     @Test
     void confirmLink_runsTheSameBuyConfirmedAtTheTotalShown() {
-        Assertions.assertEquals("/realty buy c404 --confirm 1050.00", BuyCommand.confirmCommand("c404", 1050));
-        Assertions.assertEquals("/realty buy c404 --confirm 1050.38", BuyCommand.confirmCommand("c404", 1050.376));
-        Assertions.assertEquals("/realty buy c404 --confirm 1234567.50", BuyCommand.confirmCommand("c404", 1234567.5));
+        Assertions.assertEquals("/realty buy c404 --confirm 1050.00", BuyCommand.confirmCommand("c404", null, 1050));
+        Assertions.assertEquals("/realty buy c404 --confirm 1050.38", BuyCommand.confirmCommand("c404", null, 1050.376));
+        Assertions.assertEquals("/realty buy c404 --confirm 1234567.50", BuyCommand.confirmCommand("c404", null, 1234567.5));
+    }
+
+    @Test
+    void confirmLink_keepsWhoBuys() {
+        Assertions.assertEquals("/realty buy c404 --as bus:\"Acme Inc.\" --confirm 1050.00",
+                BuyCommand.confirmCommand("c404", "bus:\"Acme Inc.\"", 1050));
+    }
+
+    @Test
+    void buyAsAnAccount_eventNamesTheAccountAndThePlayer() {
+        WorldGuardRegion region = new WorldGuardRegion(
+                new ProtectedCuboidRegion("plot", BlockVector3.at(0, 0, 0), BlockVector3.at(10, 10, 10)),
+                Mockito.mock(World.class));
+        Party firm = Party.account(7, AccountKind.BUSINESS);
+        UUID player = UUID.randomUUID();
+
+        RegionBoughtEvent event = BuyCommand.boughtEvent(region, firm, player,
+                new RealtyPaperApi.BuyResult.Success(1000, "plot", null, FeeQuote.none(1000)));
+
+        Assertions.assertEquals(firm, event.getNewTitleHolder());
+        Assertions.assertEquals(player, event.getPlacedBy());
     }
 
     private static FeePreview preview(double price, double total) {

@@ -8,10 +8,11 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 /**
- * Read-only view of an offer received on a region where the querying player is the authority.
+ * Read-only view of an offer received on a region.
  *
  * @param worldGuardRegionId WG region ID (from RealtyRegion)
  * @param worldId            World UUID (from RealtyRegion)
+ * @param titleHolder        Party that holds the region, or null when nobody does
  * @param offerer            Party that made the offer
  * @param placedBy           Player who placed it for that party
  * @param offerPrice         Offered price
@@ -22,6 +23,7 @@ import java.util.UUID;
 public record InboundOfferView(
         @NotNull String worldGuardRegionId,
         @NotNull UUID worldId,
+        @Nullable Party titleHolder,
         @NotNull Party offerer,
         @NotNull UUID placedBy,
         double offerPrice,

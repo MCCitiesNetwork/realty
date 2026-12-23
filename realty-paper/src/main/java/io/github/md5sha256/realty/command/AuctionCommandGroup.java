@@ -9,10 +9,12 @@ import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.api.RealtyPaperApi;
 import io.github.md5sha256.realty.api.WorldGuardRegion;
 import io.github.md5sha256.realty.auth.ActorContexts;
+import io.github.md5sha256.realty.command.util.BuyingParty;
 import io.github.md5sha256.realty.command.util.Deadlines;
 import io.github.md5sha256.realty.command.util.DurationParser;
 import io.github.md5sha256.realty.command.util.FeePreview;
 import io.github.md5sha256.realty.command.util.ParseBounds;
+import io.github.md5sha256.realty.command.util.RegionOrFlagParser;
 import io.github.md5sha256.realty.command.util.WorldGuardRegionResolver;
 import io.github.md5sha256.realty.database.entity.FreeholdContractAuctionEntity;
 import io.github.md5sha256.realty.database.entity.FreeholdContractBid;
@@ -46,13 +48,14 @@ import java.util.concurrent.atomic.AtomicReference;
  * <ul>
  *   <li>{@code /realty auction <bidDuration> <paymentDuration> <minBid> <minBidStep> <region>} — create</li>
  *   <li>{@code /realty auction cancel [region]}</li>
- *   <li>{@code /realty auction bid <amount> <region>}</li>
- *   <li>{@code /realty auction paybid <amount> <region>}</li>
+ *   <li>{@code /realty auction bid <amount> [region] [--as <party>]}</li>
+ *   <li>{@code /realty auction paybid <amount> [region] [--as <party>]}</li>
  * </ul>
  */
 public record AuctionCommandGroup(
         @NotNull RealtyPaperApi api,
         @NotNull ActorContexts actors,
+        @NotNull BuyingParty buying,
         @NotNull ExecutorState executorState,
         @NotNull AtomicReference<Settings> settings,
         @NotNull MessageContainer messages,
@@ -87,13 +90,15 @@ public record AuctionCommandGroup(
                         .permission("realty.command.auction.bid")
                         .required("bid", DoubleParser.doubleParser(ParseBounds.MIN_STRICTLY_POSITIVE,
                                 Double.MAX_VALUE))
-                        .optional("region", WorldGuardRegionResolver.worldGuardRegionResolver())
+                        .optional("region", RegionOrFlagParser.regionOrFlag())
+                        .flag(buying.flag())
                         .handler(this::executeBid)
                         .build(),
                 base.literal("paybid")
                         .permission("realty.command.auction.paybid")
                         .required("amount", DoubleParser.doubleParser(0, Double.MAX_VALUE))
-                        .optional("region", WorldGuardRegionResolver.worldGuardRegionResolver())
+                        .optional("region", RegionOrFlagParser.regionOrFlag())
+                        .flag(buying.flag())
                         .handler(this::executePayBid)
                         .build()
         );
@@ -243,7 +248,7 @@ public record AuctionCommandGroup(
         });
     }
 
-    // ── /realty auction bid <amount> <region> ──
+    // ── /realty auction bid <amount> [region] [--as <party>] ──
 
     private void executeBid(@NotNull CommandContext<Source> ctx) {
         if (!(ctx.sender().source() instanceof Player sender)) {
@@ -251,17 +256,19 @@ public record AuctionCommandGroup(
             return;
         }
         double bidAmount = ctx.<Double>get("bid");
-        WorldGuardRegion region = ctx.<WorldGuardRegion>optional("region")
-                .orElseGet(() -> WorldGuardRegionResolver.resolveAtLocation(sender.getLocation()));
+        WorldGuardRegion region = RegionOrFlagParser.regionOrHere(ctx, sender);
         if (region == null) {
             sender.sendMessage(messages.messageFor(MessageKeys.ERROR_NO_REGION));
             return;
         }
+        buying.resolve(sender, BuyingParty.typed(ctx), region, bidder -> bid(sender, region, bidder, bidAmount));
+    }
+
+    private void bid(@NotNull Player sender, @NotNull WorldGuardRegion region, @NotNull BuyingParty.Chosen bidder,
+                     double bidAmount) {
         String regionId = region.region().getId();
         boolean bypassConflict = sender.hasPermission("realty.bypass.conflict-of-interest");
-        CompletableFuture.supplyAsync(() -> actors.forRegion(sender, false, region), executorState.dbExec())
-                .thenComposeAsync(bidder -> api.performBid(regionId, region.world().getUID(), bidder,
-                        bidAmount, bypassConflict), executorState.mainThreadExec())
+        api.performBid(regionId, region.world().getUID(), bidder.actor(), bidder.party(), bidAmount, bypassConflict)
                 .thenAccept(result -> {
                     switch (result) {
                         case RealtyBackend.BidResult.Success ignored -> {
@@ -269,7 +276,7 @@ public record AuctionCommandGroup(
                                     Placeholder.unparsed("amount", CurrencyFormatter.format(bidAmount)),
                                     Placeholder.unparsed("region", regionId));
                             // The bid stands either way; a failed preview only leaves out the breakdown.
-                            FeePreview.of(api, region, sender.getUniqueId(), bidAmount)
+                            FeePreview.of(api, region, bidder.party(), bidAmount)
                                     .thenAccept(preview -> sender.sendMessage(preview.appendTo(placed,
                                             MessageKeys.FEES_BREAKDOWN_HEADER_BID, messages, partyNames)))
                                     .exceptionally(ex -> {
@@ -277,6 +284,8 @@ public record AuctionCommandGroup(
                                         return null;
                                     });
                         }
+                        case RealtyBackend.BidResult.NotAuthorizedToSpend ignored ->
+                                sender.sendMessage(buying.notAllowed(bidder.party()));
                         case RealtyBackend.BidResult.Cancelled ignored ->
                                 sender.sendMessage(messages.messageFor(MessageKeys.COMMON_ACTION_CANCELLED));
                         case RealtyBackend.BidResult.NoAuction ignored ->
@@ -302,7 +311,7 @@ public record AuctionCommandGroup(
                 });
     }
 
-    // ── /realty auction paybid <amount> <region> ──
+    // ── /realty auction paybid <amount> [region] [--as <party>] ──
 
     private void executePayBid(@NotNull CommandContext<Source> ctx) {
         if (!(ctx.sender().source() instanceof Player sender)) {
@@ -310,14 +319,17 @@ public record AuctionCommandGroup(
             return;
         }
         double amount = ctx.get("amount");
-        WorldGuardRegion region = ctx.<WorldGuardRegion>optional("region")
-                .orElseGet(() -> WorldGuardRegionResolver.resolveAtLocation(sender.getLocation()));
+        WorldGuardRegion region = RegionOrFlagParser.regionOrHere(ctx, sender);
         if (region == null) {
             sender.sendMessage(messages.messageFor(MessageKeys.ERROR_NO_REGION));
             return;
         }
-        String regionId = region.region().getId();
-        api.payBid(region, sender.getUniqueId(), amount).thenAccept(result -> {
+        buying.resolve(sender, BuyingParty.typed(ctx), region, payer -> payBid(sender, region, payer, amount));
+    }
+
+    private void payBid(@NotNull Player sender, @NotNull WorldGuardRegion region, @NotNull BuyingParty.Chosen payer,
+                        double amount) {
+        api.payBid(region, payer.actor(), payer.party(), amount).thenAccept(result -> {
             switch (result) {
                 case RealtyPaperApi.PayBidResult.Success success ->
                         paymentDeadline(region).thenAccept(deadline ->
@@ -338,10 +350,13 @@ public record AuctionCommandGroup(
                                         ? MessageKeys.PAY_FINALIZE_PENDING_PAID_TO_SELLER
                                         : MessageKeys.PAY_FINALIZE_PENDING,
                                 Placeholder.unparsed("region", pending.regionId())));
+                case RealtyPaperApi.PayBidResult.NotAuthorizedToSpend refused ->
+                        sender.sendMessage(buying.notAllowed(refused.party()));
                 case RealtyPaperApi.PayBidResult.InvalidAmount ignored ->
                         sender.sendMessage(messages.messageFor(MessageKeys.PAY_INVALID_AMOUNT));
                 case RealtyPaperApi.PayBidResult.NoPaymentRecord noPayment ->
-                        sender.sendMessage(messages.messageFor(MessageKeys.PAY_BID_NO_PAYMENT_RECORD,
+                        buying.replyNoBidToPay(sender, payer, region, messages.messageFor(
+                                MessageKeys.PAY_BID_NO_PAYMENT_RECORD,
                                 Placeholder.unparsed("region", noPayment.regionId())));
                 case RealtyPaperApi.PayBidResult.PaymentExpired expired ->
                         sender.sendMessage(messages.messageFor(MessageKeys.PAY_BID_PAYMENT_EXPIRED,

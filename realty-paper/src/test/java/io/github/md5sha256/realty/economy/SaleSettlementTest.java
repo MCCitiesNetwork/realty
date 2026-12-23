@@ -330,6 +330,23 @@ class SaleSettlementTest {
     }
 
     @Test
+    void refundToAnArchivedAccount_staysPending_andTheLogNamesTheAccount() {
+        Party firm = Party.account(77, AccountKind.BUSINESS);
+        economy.failingRecipients.add(firm);
+        when(backend.claimRefund(7)).thenReturn(OptionalInt.of(0), OptionalInt.of(1));
+        RealtyBackend.Placed buyer = new RealtyBackend.Placed(firm, BUYER_ID);
+
+        settlement.settleExpiry(7, buyer, 300, "plot", WORLD_ID, "bid-expired");
+        when(backend.dueRefunds()).thenReturn(List.of(
+                new DueRefund(7, firm, BUYER_ID, 300, "plot", WORLD_ID, "bid-expired", 1)));
+        settlement.retryRefunds();
+
+        verify(backend, org.mockito.Mockito.times(2)).markRefundFailed(7, "Account #42 is archived");
+        Assertions.assertEquals(1, logged.size(), "the first failure only, not every retry");
+        Assertions.assertTrue(logged.getFirst().getMessage().contains("accountId=77"), logged.getFirst().getMessage());
+    }
+
+    @Test
     void expiry_refundFails_recordsPendingRefund_eventSaysNotPaid() {
         economy.failingRecipients.add(BUYER);
         when(backend.claimRefund(7)).thenReturn(OptionalInt.of(0));

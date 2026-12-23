@@ -29,15 +29,25 @@ public final class AccessNames {
         return typed(Party.account(entry.accountId(), entry.accountKind()), entry.roleName());
     }
 
+    /** A firm's own name or an account's name, or {@code #<id>} when neither is known. */
+    public @NotNull String plainName(@NotNull Party.Account account) {
+        return account.kind() == AccountKind.BUSINESS
+                && this.staff.forAccount(account.accountId()) instanceof FirmStaff.Result.Staff firm ? firm.name()
+                : this.accountNames.apply(account.accountId());
+    }
+
     private @NotNull String typed(@NotNull Party.Account account, @NotNull String role) {
+        return new PlotAccessName(name(account), role).typed();
+    }
+
+    private @NotNull PartyName name(@NotNull Party.Account account) {
         // A firm is named by its own name, as its account's name would find nothing.
         String name = account.kind() == AccountKind.BUSINESS
                 ? this.staff.forAccount(account.accountId()) instanceof FirmStaff.Result.Staff firm ? firm.name() : "#"
                 : this.accountNames.apply(account.accountId());
         PartyType type = PartyType.of(account.kind());
-        PartyName party = name.startsWith("#") ? new PartyName.TypedId(type, account.accountId())
+        return name.startsWith("#") ? new PartyName.TypedId(type, account.accountId())
                 : new PartyName.Typed(type, name);
-        return new PlotAccessName(party, role).typed();
     }
 
     /** The same for who a command acted on. */

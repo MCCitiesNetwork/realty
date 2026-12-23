@@ -30,6 +30,8 @@ party:
     empty-name: '<prefix> <red>Write a name after <yellow><name></yellow>.'
     personal-account-id: '<prefix> <red>Account <yellow><name></yellow> is a player''s personal account. Name the player instead.'
     ambiguous-name: '<prefix> <red><yellow><name></yellow> could mean more than one party: <yellow><choices></yellow>. Write one of them.'
+    offerer-needs-prefix: '<prefix> <red>No player named <yellow><name></yellow> has an offer here, but an account or a
+        group does. To answer that offer, write <yellow><choices></yellow>.'
     not-found: '<prefix> <red>No player, account or group named <yellow><name></yellow> was found.'
     invalid-id: '<prefix> <red><yellow><name></yellow> is not an account id: write <yellow>#</yellow> and then digits only.'
     unknown-id: '<prefix> <red>No account has the id <yellow><name></yellow>.'
@@ -52,6 +54,8 @@ group:
     unmapped: <prefix> Group <yellow><group></yellow> no longer has an account.
     not-mapped: <prefix> <red>The group <yellow><group></yellow> has no account.
     still-in-use: <prefix> <red>The group <yellow><group></yellow> is still named by <contracts> contracts and <history> history entries. You can change its account with <yellow>/realty group map</yellow>.
+    money-moving: '<prefix> <red>The group <yellow><group></yellow> still pays or is paid through <yellow><account></yellow>:
+        <count> payments, refunds or fees are not settled. Change its account once they are.'
     list-entry: <yellow><group></yellow> → <green><account></green> (<contracts> contracts)
     list-empty: <prefix> No group has an account yet.
 accept-offer:
@@ -137,6 +141,12 @@ buy:
     payment-failed: '<prefix> <red>Payment failed: <error>'
     transfer-failed: <prefix> <red>Failed to transfer region <region>.
     error: '<prefix> <red>Failed to buy region: <error>'
+buy-as:
+    not-allowed: <prefix> <red>Only an authorizer of</red> <yellow><party></yellow> <red>can
+        spend its money.
+    not-another-player: <prefix> <red>You cannot buy as another player.
+    hint: '<prefix> You have none yourself, but <yellow><party></yellow> does. To act
+        for it, add <yellow><example></yellow>.'
 bid:
     no-auction: <prefix> That region is not currently up for auction!
     is-owner: <prefix> You own <region>, or act for its owner, so you cannot bid on
@@ -239,12 +249,16 @@ offers-list:
     header: <prefix> Offers Outbox
     entry: ' <dark_grey>-</dark_grey> <grey>[<status>]</grey> You have offered <green>$<price></green>
         for <yellow><region></yellow> '
+    entry-as: ' <dark_grey>-</dark_grey> <grey>[<status>]</grey> <blue><party></blue>
+        has offered <green>$<price></green> for <yellow><region></yellow> '
     error: '<prefix> Failed to list offers: <error>'
 offers-inbound:
     no-offers: <prefix> You have no inbound offers. <red>:(
     header: <prefix> Offers Inbox
     entry: ' <dark_grey>-</dark_grey> <grey>[<status>]</grey> <blue><player></blue>
         is offering <green>$<price></green> for <yellow><region></yellow> '
+    entry-held-by: ' <dark_grey>-</dark_grey> <grey>[<status>]</grey> <blue><player></blue>
+        is offering <green>$<price></green> for <yellow><region></yellow>, held by <blue><holder></blue> '
     error: '<prefix> Failed to list inbound offers: <error>'
 offer:
     no-holding-account: <prefix> <red>Offers can't be accepted until an admin sets up or fixes the holding account.

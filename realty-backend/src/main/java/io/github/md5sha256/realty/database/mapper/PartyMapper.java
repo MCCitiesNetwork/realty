@@ -64,6 +64,12 @@ public interface PartyMapper {
     /** How many history entries, sale fee lines and pending refunds name the party. */
     int countHistoryNaming(int partyId);
 
+    /**
+     * How many payments, refunds and fee lines still to be settled name the party: the purchases it
+     * is paying for, the refunds it is owed, and the sale lines not yet paid to it.
+     */
+    int countMoneyMoving(int partyId);
+
     /** Every group that has an account, ordered by group name. */
     @NotNull List<GroupMapping> selectGroupMappings();
 

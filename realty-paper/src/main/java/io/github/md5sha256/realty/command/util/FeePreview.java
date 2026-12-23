@@ -14,7 +14,6 @@ import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
 import java.util.Locale;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -43,10 +42,10 @@ public record FeePreview(@NotNull FeeQuote quote, int buyerPlots,
     /** Looks up the quote and the plot count together, on the database executor. */
     public static @NotNull CompletableFuture<FeePreview> of(@NotNull RealtyPaperApi api,
                                                             @NotNull WorldGuardRegion region,
-                                                            @NotNull UUID buyerId,
+                                                            @NotNull Party buyer,
                                                             double price) {
-        return api.previewFees(region, buyerId, price)
-                .thenCombine(api.listOwnedRegions(Party.personal(buyerId), 1, 0),
+        return api.previewFees(region, buyer, price)
+                .thenCombine(api.listOwnedRegions(buyer, 1, 0),
                         (quote, owned) -> new FeePreview(quote, owned.totalCount()));
     }
 
@@ -57,12 +56,12 @@ public record FeePreview(@NotNull FeeQuote quote, int buyerPlots,
      */
     public static @NotNull CompletableFuture<FeePreview> ofOffer(@NotNull RealtyPaperApi api,
                                                                  @NotNull WorldGuardRegion region,
-                                                                 @NotNull UUID buyerId,
+                                                                 @NotNull Party buyer,
                                                                  double price) {
         CompletableFuture<List<RealtyBackend.FeeListing>> agentFees = api.listFees(region)
                 .thenApply(FeePreview::approvedAgentFees)
                 .exceptionally(ex -> List.of());
-        return of(api, region, buyerId, price).thenCombine(agentFees,
+        return of(api, region, buyer, price).thenCombine(agentFees,
                 (preview, agents) -> new FeePreview(preview.quote(), preview.buyerPlots(), agents));
     }
 
