@@ -16,6 +16,7 @@ import io.github.md5sha256.realty.access.PlotAccessSync;
 import io.github.md5sha256.realty.access.TitleOwners;
 import io.github.md5sha256.realty.api.ChunkSignBatcher;
 import io.github.md5sha256.realty.api.CurrencyFormatter;
+import io.github.md5sha256.realty.api.DatabaseExecutor;
 import io.github.md5sha256.realty.api.ExecutorState;
 import io.github.md5sha256.realty.api.LevyCatalog;
 import io.github.md5sha256.realty.api.Party;
@@ -203,6 +204,7 @@ public final class Realty extends JavaPlugin {
 
     /** How long a property tax cycle waits for closed firms to pass on their plots. */
     private static final Duration CLOSED_FIRMS_TAX_WAIT = Duration.ofSeconds(60);
+    private static final Duration EXECUTOR_STOP_WAIT = Duration.ofSeconds(30);
 
     private final MessageContainer messageContainer = new MessageContainer();
     private final AtomicReference<Settings> settings = new AtomicReference<>();
@@ -243,6 +245,7 @@ public final class Realty extends JavaPlugin {
     private SquirrelIdUsernameResolver nameResolver;
     private PlayerNameService playerNameService;
     private ExecutorState executorState;
+    private DatabaseExecutor databaseExecutor;
     private final CaptureRegistry captureRegistry = new CaptureRegistry();
     /** Shared by the schematic command and the rename, which moves a region's cooldown to its new name. */
     private final CaptureCooldown captureCooldown = new CaptureCooldown(Instant::now);
@@ -367,9 +370,10 @@ public final class Realty extends JavaPlugin {
             thread.setContextClassLoader(pluginClassLoader);
             return thread;
         };
+        this.databaseExecutor = new DatabaseExecutor(4, threadFactory);
         this.executorState = new ExecutorState(getServer().getScheduler()
                 .getMainThreadExecutor(this),
-                Executors.newFixedThreadPool(4, threadFactory),
+                this.databaseExecutor,
                 Executors.newThreadPerTaskExecutor(threadFactory));
         this.accountNameExecutor = TreasuryAccountNameService.newExecutor(threadFactory);
         try {
@@ -532,20 +536,7 @@ public final class Realty extends JavaPlugin {
             this.profileApplicator.cancel();
         }
         if (this.executorState != null) {
-            try (ExecutorService dbService = this.executorState.dbExec();
-                 ExecutorService networkService = this.executorState.networkExec()) {
-                dbService.shutdownNow();
-                networkService.shutdownNow();
-                if (!dbService.awaitTermination(30, TimeUnit.SECONDS)) {
-                    getLogger().severe("Failed to await database threadpool shutdown!");
-                }
-                if (!networkService.awaitTermination(30, TimeUnit.SECONDS)) {
-                    getLogger().severe("Failed to await network threadpool shutdown!");
-                }
-            } catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
-                ex.printStackTrace();
-            }
+            stopExecutors();
         }
         if (this.accountNameExecutor != null) {
             // Not waited for: it only reads names, through Treasury's and Business's own connections.
@@ -559,6 +550,35 @@ public final class Realty extends JavaPlugin {
             }
         }
         getLogger().info("Plugin disabled successfully");
+    }
+
+    /**
+     * Lets the database finish what follows a payment, then undoes what was stored for a payment that
+     * never started. The main thread runs nothing more for this plugin, so no payment can start now.
+     */
+    private void stopExecutors() {
+        ExecutorService networkService = this.executorState.networkExec();
+        networkService.shutdownNow();
+        boolean interrupted = false;
+        try {
+            if (!this.databaseExecutor.stop(EXECUTOR_STOP_WAIT)) {
+                getLogger().severe("Failed to await database threadpool shutdown!");
+            }
+            if (!networkService.awaitTermination(EXECUTOR_STOP_WAIT.toSeconds(), TimeUnit.SECONDS)) {
+                getLogger().severe("Failed to await network threadpool shutdown!");
+            }
+        } catch (InterruptedException ex) {
+            this.databaseExecutor.shutdownNow();
+            interrupted = true;
+            getLogger().log(Level.SEVERE, "Interrupted while waiting for the threadpools to shut down", ex);
+        }
+        if (this.paperApi != null) {
+            this.paperApi.undoUnpaidReservations();
+        }
+        if (interrupted) {
+            // Only now: an interrupted thread cannot take a database connection for the undo.
+            Thread.currentThread().interrupt();
+        }
     }
 
     private void registerTreasuryTaxProvider() {

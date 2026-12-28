@@ -87,6 +87,16 @@ seller. That changes the dual-write failure modes:
 
 ## Design notes / invariants
 
+- **Every flow that stores first and pays second goes through `reserveThenPay`** (buy, rent, extend,
+  unrent, bid and offer instalments). Between the two steps it is an `UnpaidReservations` entry, which
+  is settled once: its payment starts, or it is undone.
+- **A server stop undoes what was not paid for.** Paper marks the plugin disabled before `onDisable`,
+  so a payment step can no longer be queued on the main thread, and one already queued never runs. A
+  refused step undoes its reservation at once; `onDisable` undoes the rest after the database threads
+  finish and before the database closes.
+- **Work that follows a payment uses `afterPaymentExec`, not `dbExec()`.** At a stop,
+  `DatabaseExecutor` drops queued work, because its main-thread half could not run, but still runs what
+  was queued through `afterPaymentExec`: fee records, access clean-up and rollbacks of failed payments.
 - **"Winner locked in" is detected by the bid-payment record existing**, not by a null
   `paymentDeadline` (`FreeholdContractAuctionEntity.paymentDeadline` is always set).
 - **`selectActiveByRegionForUpdate` and `selectByRegionForUpdate` join `RealtyRegion`**, so MariaDB
