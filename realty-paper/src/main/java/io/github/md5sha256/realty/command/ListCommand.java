@@ -3,6 +3,7 @@ package io.github.md5sha256.realty.command;
 import io.github.md5sha256.realty.api.DurationFormatter;
 import io.github.md5sha256.realty.api.ExecutorState;
 import io.github.md5sha256.realty.api.Party;
+import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.api.RealtyPaperApi;
 import io.github.md5sha256.realty.command.util.PartyArguments;
 import io.github.md5sha256.realty.command.util.PartyNameParser;
@@ -46,6 +47,7 @@ import java.util.function.Function;
  */
 public record ListCommand(
         @NotNull RealtyPaperApi api,
+        @NotNull RealtyBackend backend,
         @NotNull PartyResolver partyResolver,
         @NotNull SuggestionProvider<Source> partySuggestions,
         @NotNull ExecutorState executorState,
@@ -256,9 +258,9 @@ public record ListCommand(
     }
 
     /**
-     * Appends rented regions with time-left info. Calls
-     * {@link RealtyPaperApi#getLeaseholdContract} via {@code .join()} for each region.
-     * This is safe because the callback runs on the db executor thread.
+     * Appends rented regions with time-left info, reading each lease on the calling database thread.
+     * Never wait here for {@link RealtyPaperApi}: it answers on the same few threads, so a listing on
+     * every one of them would leave none to answer.
      */
     private void appendRentedCategory(@NotNull TextComponent.Builder builder,
                                       @NotNull List<RealtyRegionEntity> regions) {
@@ -268,8 +270,8 @@ public record ListCommand(
         builder.appendNewline()
                 .append(categoryHeading(messages, Category.RENTED));
         for (RealtyRegionEntity region : regions) {
-            LeaseholdContractEntity leasehold = api.getLeaseholdContract(
-                    region.worldGuardRegionId(), region.worldId()).join();
+            LeaseholdContractEntity leasehold = backend.getLeaseholdContract(
+                    region.worldGuardRegionId(), region.worldId());
             String timeLeft = DurationFormatter.formatTimeLeft(leasehold != null ? leasehold.endDate() : null);
             builder.appendNewline()
                     .append(parseMiniMessage(

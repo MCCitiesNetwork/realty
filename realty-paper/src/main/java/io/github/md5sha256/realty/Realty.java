@@ -1303,7 +1303,7 @@ public final class Realty extends JavaPlugin {
                         this.logic,
                         accessNames,
                         getLogger()),
-                new ListCommand(paperApi, this.partyResolver, partySuggestions, executorState,
+                new ListCommand(paperApi, this.logic, this.partyResolver, partySuggestions, executorState,
                         messageContainer, this.partyNames),
                 new OfferCommandGroup(getServer(),
                         paperApi,

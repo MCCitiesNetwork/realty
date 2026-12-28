@@ -82,6 +82,8 @@ dependencies {
 tasks {
     test {
         useJUnitPlatform()
+        // CI keeps no test report, so its log must say why a test failed.
+        testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
 
     withType(JavaCompile::class) {

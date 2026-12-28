@@ -424,7 +424,7 @@ class ConcurrencyTest extends AbstractDatabaseTest {
     class NewParty {
 
         private static final int THREADS = 8;
-        private static final int ROUNDS = 10;
+        private static final int ROUNDS = 50;
 
         /**
          * Every caller creates its own region and names the same party that no row
@@ -478,6 +478,35 @@ class ConcurrencyTest extends AbstractDatabaseTest {
                 UUID player = UUID.randomUUID();
                 nameOneNewPartyAtOnce(Party.personal(player), "SELECT COUNT(*) FROM PersonalParty WHERE playerUuid = '" + player + "'");
             }
+        }
+
+        /** The winner's row cannot be read until it commits, which the loser must wait out. */
+        @Test
+        @DisplayName("a caller succeeds while another is still creating the same party")
+        void partyStillBeingCreated_isWaitedFor() throws Exception {
+            Party landlord = Party.personal(UUID.randomUUID());
+            String regionId = uniqueRegionId();
+            AtomicReference<Object> outcome = new AtomicReference<>();
+            Thread loser;
+            int winnersPartyId;
+            try (SqlSessionWrapper winner = database.openSession()) {
+                winnersPartyId = winner.partyMapper().findOrInsert(landlord);
+                loser = Thread.ofVirtual().start(() -> {
+                    try {
+                        outcome.set(logic.createLeasehold(regionId, WORLD_ID, 200.0, 86400, 5, landlord));
+                    } catch (Exception ex) {
+                        outcome.set(ex);
+                    }
+                });
+                Thread.sleep(100);
+                winner.session().commit();
+            }
+            loser.join(10_000);
+
+            Assertions.assertEquals(true, outcome.get());
+            Assertions.assertEquals(winnersPartyId, queryInt(
+                    "SELECT landlordPartyId FROM LeaseholdContract lc JOIN RealtyRegion r"
+                            + " ON r.realtyRegionId = lc.realtyRegionId WHERE r.worldGuardRegionId = '" + regionId + "'"));
         }
 
         /**
