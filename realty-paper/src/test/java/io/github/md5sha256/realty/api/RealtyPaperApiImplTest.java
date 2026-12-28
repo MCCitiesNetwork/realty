@@ -88,6 +88,7 @@ import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.text.SimpleDateFormat;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -98,6 +99,8 @@ import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
@@ -604,6 +607,271 @@ class RealtyPaperApiImplTest {
             Assertions.assertInstanceOf(RealtyPaperApi.BuyResult.Success.class, result);
             verify(economyProvider).transfer(eq(BUYER), eq(GOVERNMENT), eq(1000.0), any(), eq(BUYER_ID));
             verify(realtyApi, never()).rollbackBuy(any(), any(), any(), any());
+        }
+    }
+
+    // ═══════════════════════════════════════════════════
+    // the server stops during a purchase or a tenancy
+    // ═══════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("the server stops during a payment")
+    class ServerStops {
+
+        /** What waits for the main thread. Once the plugin is disabled the scheduler never runs it. */
+        private final java.util.Queue<Runnable> mainThread = new java.util.concurrent.ConcurrentLinkedQueue<>();
+        private final AtomicBoolean disabled = new AtomicBoolean();
+        private final DatabaseExecutor databaseThreads = new DatabaseExecutor(1, Thread::new);
+        private RealtyPaperApiImpl stopping;
+
+        @BeforeEach
+        void useRealDatabaseThreads() {
+            lenient().when(server.isPrimaryThread()).thenReturn(true);
+            lenient().when(realtyApi.getRegionPlaceholders(REGION_ID, WORLD_ID)).thenReturn(Map.of());
+            ExecutorState executors = new ExecutorState(task -> {
+                if (disabled.get()) {
+                    // What Paper's scheduler does for a disabled plugin.
+                    throw new IllegalStateException("Plugin attempted to register task while disabled");
+                }
+                mainThread.add(task);
+            }, databaseThreads, MoreExecutors.newDirectExecutorService());
+            stopping = new RealtyPaperApiImpl(server, realtyApi, economyProvider,
+                    executors, database, regionProfileService, signTextApplicator, signCache,
+                    () -> 604800, () -> MIN_VOLUME, new SafeLocationFinder(), stubPlayerNameService(),
+                    accountId -> CompletableFuture.completedFuture(Optional.empty()),
+                    new ActorContexts(treasury, null,
+                            new AtomicReference<>(new Settings(null, null, null, null,
+                                    new SimpleDateFormat("yyyy"), 0, 0, 0, 0, List.of(), null,
+                                    0, 0, 0, 0, AccountManagers.MEMBERS, 300)),
+                            realtyApi), new TitleOwners(treasury), events, holding, settlement, regionRemoval,
+                    regionContainer, regionRename, regionRedefine, captureRegistry, captureCooldown, LOG);
+        }
+
+        @AfterEach
+        void stopDatabaseThreads() {
+            databaseThreads.shutdownNow();
+        }
+
+        /** Occupies the only database thread until the returned latch is released. */
+        private CountDownLatch holdTheDatabase() throws InterruptedException {
+            CountDownLatch started = new CountDownLatch(1);
+            CountDownLatch release = new CountDownLatch(1);
+            databaseThreads.execute(() -> {
+                started.countDown();
+                try {
+                    release.await();
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            Assertions.assertTrue(started.await(5, TimeUnit.SECONDS));
+            return release;
+        }
+
+        private void awaitDatabase() throws Exception {
+            databaseThreads.submit(() -> { }).get(5, TimeUnit.SECONDS);
+        }
+
+        /** The order of onDisable. {@code release} lets a held database go once the stop has begun. */
+        private void stopServer(CountDownLatch release) throws InterruptedException {
+            disabled.set(true);
+            Thread releaser = new Thread(() -> {
+                while (!databaseThreads.isShutdown() || !onlyWorkThatMustFinishIsQueued()) {
+                    Thread.onSpinWait();
+                }
+                release.countDown();
+            });
+            releaser.setDaemon(true);
+            releaser.start();
+            Assertions.assertTrue(databaseThreads.stop(Duration.ofSeconds(5)));
+            stopping.undoUnpaidReservations();
+        }
+
+        private boolean onlyWorkThatMustFinishIsQueued() {
+            return databaseThreads.getQueue().stream()
+                    .allMatch(task -> task.getClass().getSimpleName().equals("MustFinish"));
+        }
+
+        private void stopServer() throws InterruptedException {
+            stopServer(new CountDownLatch(1));
+        }
+
+        private void verifyNoMoneyMoved() {
+            verify(economyProvider, never()).transfer(any(), any(), anyDouble(), any(), any());
+        }
+
+        @Test
+        @DisplayName("a purchase still queued for the database is dropped")
+        void queuedPurchaseIsDropped() throws Exception {
+            CountDownLatch release = holdTheDatabase();
+            stopping.buy(wgRegion, BUYER_CTX, false);
+
+            stopServer(release);
+
+            verify(realtyApi, never()).executeBuy(any(), any(), any(), any(), anyBoolean());
+            verifyNoMoneyMoved();
+        }
+
+        @Test
+        @DisplayName("a tenancy still queued for the database is dropped")
+        void queuedTenancyIsDropped() throws Exception {
+            CountDownLatch release = holdTheDatabase();
+            stopping.rent(wgRegion, TENANT_ID);
+
+            stopServer(release);
+
+            verify(realtyApi, never()).rentRegion(any(), any(), any());
+            verifyNoMoneyMoved();
+        }
+
+        @Test
+        @DisplayName("a purchase whose payment waits for the main thread is undone, once")
+        void purchaseWaitingForPaymentIsUndone() throws Exception {
+            when(realtyApi.executeBuy(REGION_ID, WORLD_ID, BUYER_CTX, BUYER, false)).thenReturn(RESERVED);
+            stopping.buy(wgRegion, BUYER_CTX, false);
+            awaitDatabase();
+            Assertions.assertEquals(1, mainThread.size());
+
+            stopServer();
+            stopping.undoUnpaidReservations();
+            // Even if the payment ran after all, it must not charge for what was undone.
+            mainThread.poll().run();
+
+            verify(realtyApi).rollbackBuy(REGION_ID, WORLD_ID, BUYER, RESERVED);
+            verifyNoMoneyMoved();
+        }
+
+        @Test
+        @DisplayName("a tenancy whose payment waits for the main thread is undone")
+        void tenancyWaitingForPaymentIsUndone() throws Exception {
+            when(realtyApi.rentRegion(REGION_ID, WORLD_ID, TENANT_ID)).thenReturn(LET);
+            stopping.rent(wgRegion, TENANT_ID);
+            awaitDatabase();
+            Assertions.assertEquals(1, mainThread.size());
+
+            stopServer();
+            mainThread.poll().run();
+
+            verify(realtyApi).rollbackRent(REGION_ID, WORLD_ID, TENANT_ID, LET);
+            verifyNoMoneyMoved();
+        }
+
+        @Test
+        @DisplayName("a purchase stored after the plugin was disabled is undone before its region is let go")
+        void purchaseRefusedByTheMainThreadIsUndone() throws Exception {
+            when(realtyApi.executeBuy(REGION_ID, WORLD_ID, BUYER_CTX, BUYER, false)).thenAnswer(ignored -> {
+                disabled.set(true);
+                return RESERVED;
+            });
+
+            RealtyPaperApi.BuyResult result = stopping.buy(wgRegion, BUYER_CTX, false).get(5, TimeUnit.SECONDS);
+
+            Assertions.assertInstanceOf(RealtyPaperApi.BuyResult.Error.class, result);
+            verify(realtyApi).rollbackBuy(REGION_ID, WORLD_ID, BUYER, RESERVED);
+            stopServer();
+            verify(realtyApi).rollbackBuy(REGION_ID, WORLD_ID, BUYER, RESERVED);
+            verifyNoMoneyMoved();
+        }
+
+        @Test
+        @DisplayName("a tenancy stored after the plugin was disabled is undone before its region is let go")
+        void tenancyRefusedByTheMainThreadIsUndone() throws Exception {
+            when(realtyApi.rentRegion(REGION_ID, WORLD_ID, TENANT_ID)).thenAnswer(ignored -> {
+                disabled.set(true);
+                return LET;
+            });
+
+            RealtyPaperApi.RentResult result = stopping.rent(wgRegion, TENANT_ID).get(5, TimeUnit.SECONDS);
+
+            Assertions.assertInstanceOf(RealtyPaperApi.RentResult.Error.class, result);
+            verify(realtyApi).rollbackRent(REGION_ID, WORLD_ID, TENANT_ID, LET);
+            verifyNoMoneyMoved();
+        }
+
+        @Test
+        @DisplayName("a paid purchase still records its fees, and is not undone")
+        void paidPurchaseIsRecorded() throws Exception {
+            when(realtyApi.executeBuy(REGION_ID, WORLD_ID, BUYER_CTX, BUYER, false)).thenReturn(RESERVED);
+            when(economyProvider.getBalance(BUYER)).thenReturn(5000.0);
+            when(economyProvider.transfer(any(), any(), anyDouble(), any(), any()))
+                    .thenReturn(new PaymentResult.Success());
+            stopping.buy(wgRegion, BUYER_CTX, false);
+            awaitDatabase();
+            CountDownLatch release = holdTheDatabase();
+            mainThread.poll().run();
+            verify(realtyApi, never()).recordBuyFees(any(), any(), any(), any(), any(), any());
+
+            stopServer(release);
+
+            verify(realtyApi).clearPlotAccess(REGION_ID, WORLD_ID);
+            verify(realtyApi).recordBuyFees(eq(REGION_ID), eq(WORLD_ID), eq(BUYER), eq(BUYER_ID), any(), any());
+            verify(realtyApi, never()).rollbackBuy(any(), any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("a paid tenancy still clears the old access, and is not undone")
+        void paidTenancyIsFinished() throws Exception {
+            when(realtyApi.rentRegion(REGION_ID, WORLD_ID, TENANT_ID)).thenReturn(LET);
+            when(economyProvider.getBalance(TENANT)).thenReturn(5000.0);
+            when(economyProvider.transfer(any(), any(), anyDouble(), any(), any()))
+                    .thenReturn(new PaymentResult.Success());
+            stopping.rent(wgRegion, TENANT_ID);
+            awaitDatabase();
+            CountDownLatch release = holdTheDatabase();
+            mainThread.poll().run();
+
+            stopServer(release);
+
+            verify(realtyApi).clearPlotAccess(REGION_ID, WORLD_ID);
+            verify(realtyApi, never()).rollbackRent(any(), any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("the rollback of a purchase that could not be paid still runs, once")
+        void failedPaymentIsStillRolledBack() throws Exception {
+            when(realtyApi.executeBuy(REGION_ID, WORLD_ID, BUYER_CTX, BUYER, false)).thenReturn(RESERVED);
+            when(economyProvider.getBalance(BUYER)).thenReturn(0.0);
+            stopping.buy(wgRegion, BUYER_CTX, false);
+            awaitDatabase();
+            CountDownLatch release = holdTheDatabase();
+            mainThread.poll().run();
+
+            stopServer(release);
+
+            verify(realtyApi).rollbackBuy(REGION_ID, WORLD_ID, BUYER, RESERVED);
+        }
+
+        @Test
+        @DisplayName("an extension, an ended tenancy and instalments waiting for the main thread are undone")
+        void otherPaymentsAreUndone() throws Exception {
+            // Stubbed before the first call: the mocks are used from the database thread from then on.
+            when(realtyApi.renewLeasehold(REGION_ID, WORLD_ID, TENANT_ID)).thenReturn(RENEWED);
+            when(realtyApi.unrentRegion("unrented", WORLD_ID, TENANT_ID)).thenReturn(ENDED);
+            when(realtyApi.getRegionPlaceholders("unrented", WORLD_ID)).thenReturn(Map.of());
+            when(realtyApi.payBid("won", WORLD_ID, BUYER_CTX, BUYER, 75.0)).thenReturn(
+                    new RealtyBackend.PayBidResult.FullyPaid(GOVERNMENT, TITLE_HOLDER, FeeQuote.none(75), true, 9));
+            when(realtyApi.payOffer("offered", WORLD_ID, BUYER_CTX, BUYER, 75.0)).thenReturn(
+                    new RealtyBackend.PayOfferResult.FullyPaid(GOVERNMENT, TITLE_HOLDER, FeeQuote.none(75), true, 9));
+
+            stopping.extend(wgRegion, TENANT_ID);
+            stopping.unrent(regionNamed("unrented"), TENANT_ID);
+            stopping.payBid(regionNamed("won"), BUYER_CTX, BUYER, 75.0);
+            stopping.payOffer(regionNamed("offered"), BUYER_CTX, BUYER, 75.0);
+            awaitDatabase();
+            Assertions.assertEquals(4, mainThread.size());
+
+            stopServer();
+
+            verify(realtyApi).rollbackRenewLeasehold(REGION_ID, WORLD_ID, TENANT_ID, RENEWED);
+            verify(realtyApi).rollbackUnrent("unrented", WORLD_ID, TENANT_ID, ENDED);
+            verify(realtyApi).rollbackPayBid("won", WORLD_ID, BUYER, 75.0);
+            verify(realtyApi).rollbackPayOffer("offered", WORLD_ID, BUYER, 75.0);
+            verifyNoMoneyMoved();
+        }
+
+        private WorldGuardRegion regionNamed(String name) {
+            return new WorldGuardRegion(new ProtectedCuboidRegion(name,
+                    BlockVector3.at(0, 0, 0), BlockVector3.at(1, 1, 1)), world);
         }
     }
 
